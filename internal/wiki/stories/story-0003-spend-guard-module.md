@@ -11,7 +11,7 @@ updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/notes/methodology/agent-spending-methodology.md", "internal/notes/daily/2026-12-04/youtube-uAO3A9eZW9Y.md", "internal/wiki/product/features/feat-0002-evaluation-and-calibration.md", "internal/wiki/architecture/deployment.md", "https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/official-deployed-addresses.json", "https://docs.bloxchain.app/developers"]
 approved_by: "IrvinJang"
-approval_ref: "Claude Code session 2026-12-05: owner approved the draft in chat (replace with PR link)"
+approval_ref: "https://github.com/irvinGoVibe/LICENSR/pull/19"
 feature_ids: ["FEAT-0002", "FEAT-0003"]
 primary_feature: "FEAT-0002"
 feature_exemption: null
