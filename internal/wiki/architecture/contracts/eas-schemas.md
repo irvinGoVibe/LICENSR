@@ -38,16 +38,16 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007"]
 
 ## Сети
 
-| Параметр | Base Sepolia |
+| Параметр | Base mainnet |
 |---|---|
-| Chain ID | `84532` |
+| Chain ID | `8453` |
 | EAS | `0x4200000000000000000000000000000000000021` |
 | SchemaRegistry | `0x4200000000000000000000000000000000000020` |
-| Публичный RPC | `https://sepolia.base.org` |
-| UID схемы Issuer Accreditation | Не зарегистрирована |
-| UID схемы Master Certificate | Не зарегистрирована |
-| UID схемы Agent Certificate | Не зарегистрирована |
-| Доверенный адрес Licensr | Не создан |
+| Публичный RPC | `https://mainnet.base.org` |
+| UID схемы Issuer Accreditation | `0x4f4a158eb0d0042df2a9b83abfc5a2601df9b7ec717f6e5d0e15ed73d1618388` ([tx](https://basescan.org/tx/0x987a7f76bed99804186ed8fdc9b58566cea4010dfc69f4d5435c60b392a57ddd)) |
+| UID схемы Master Certificate | `0xb7e99f3bbba39c1aea3a6d2eed174a591602a1ed0ed6d093312a2032b1a84f8b` ([tx](https://basescan.org/tx/0xcc159b9b10d20e152fad8e3925987c771dc431cef85b36de174ef7896bbd7299)) |
+| UID схемы Agent Certificate | `0x526f1f9bebdcf632e39207eb72a9a249109cc5c236cc8e6b50f7a13e25565cd5` ([tx](https://basescan.org/tx/0x762587e53826c2942520e081e50f138ea53d25eca929272794a7e277becba6f4)) |
+| Доверенный адрес Licensr | `0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0` |
 
 UID схем и адрес Licensr вносятся после регистрации со ссылкой на транзакцию.
 Доверенный адрес Licensr — публичный параметр для акцепторов; перед подключением
@@ -55,5 +55,6 @@ UID схем и адрес Licensr вносятся после регистра�
 
 ## Основания и ограничения
 Адреса EAS и SchemaRegistry взяты из [списка развёртываний EAS](https://docs.attest.org/docs/quick--start/contracts),
-версия 1.2.0 для Base Sepolia. Chain ID и RPC — из документации Base, не сверены в этой сессии.
-Mainnet вне MVP.
+те же адреса у Base mainnet. Сверено 05.12.2026 запросами к `https://mainnet.base.org`: chain ID `8453`,
+оба контракта отвечают, EIP-712 домен EAS — версия `1.3.0` (SDK определяет её сам).
+С 05.12.2026 MVP работает на Base mainnet вместо Base Sepolia ([deployment](../deployment.md#среды)).

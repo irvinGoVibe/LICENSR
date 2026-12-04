@@ -51,6 +51,12 @@ async function wrap<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Confirmations to wait for on every write. The public RPC is load-balanced and a node can lag
+ * a block or two, so a read right after a 1-confirmation write may miss it (~2 s per block).
+ */
+const CONFIRMATIONS = 3;
+
 export function createEasChain(opts: { rpcUrl: string; easAddress: string; privateKey: string }): Chain {
   const provider = new JsonRpcProvider(opts.rpcUrl);
   const wallet = new Wallet(opts.privateKey, provider);
@@ -79,13 +85,13 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
     attest: (p) =>
       wrap(async () => {
         const tx = await eas.attest({ schema: p.schema, data: { ...p, revocable: true, value: 0n } });
-        const uid = await tx.wait();
+        const uid = await tx.wait(CONFIRMATIONS);
         return { uid, txHash: tx.receipt!.hash };
       }),
     revoke: (schema, uid) =>
       wrap(async () => {
         const tx = await eas.revoke({ schema, data: { uid, value: 0n } });
-        await tx.wait();
+        await tx.wait(CONFIRMATIONS);
         return { uid, txHash: tx.receipt!.hash };
       }),
     attestByDelegation: (p, attester, signature, deadline) =>
@@ -97,13 +103,13 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
           signature,
           deadline,
         });
-        const uid = await tx.wait();
+        const uid = await tx.wait(CONFIRMATIONS);
         return { uid, txHash: tx.receipt!.hash };
       }),
     revokeByDelegation: (schema, uid, revoker, signature, deadline) =>
       wrap(async () => {
         const tx = await eas.revokeByDelegation({ schema, data: { uid, value: 0n }, revoker, signature, deadline });
-        await tx.wait();
+        await tx.wait(CONFIRMATIONS);
         return { uid, txHash: tx.receipt!.hash };
       }),
   };

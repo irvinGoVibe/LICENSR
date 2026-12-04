@@ -1,6 +1,6 @@
 import { EAS } from '../src/sdk.js';
 import { JsonRpcProvider, Wallet, type BaseWallet } from 'ethers';
-import { BASE_SEPOLIA, requireEnv, type SchemaUids } from '../src/config.js';
+import { BASE, requireEnv, type SchemaUids } from '../src/config.js';
 import type { SignCtx } from '../src/issuer.js';
 
 export function schemaUidsFromEnv(): SchemaUids {
@@ -13,8 +13,8 @@ export function schemaUidsFromEnv(): SchemaUids {
 
 /** Read-only EAS access for the issuer: nonce and EIP-712 domain. The issuer needs no ETH. */
 export function issuerSigner(wallet: BaseWallet) {
-  const eas = new EAS(process.env.EAS_ADDRESS || BASE_SEPOLIA.easAddress);
-  eas.connect(new JsonRpcProvider(process.env.RPC_URL || BASE_SEPOLIA.rpcUrl));
+  const eas = new EAS(process.env.EAS_ADDRESS || BASE.easAddress);
+  eas.connect(new JsonRpcProvider(process.env.RPC_URL || BASE.rpcUrl));
   const schemaUids = schemaUidsFromEnv();
   return async (ttlSeconds = 3600): Promise<SignCtx> => ({
     delegated: await eas.getDelegated(),
