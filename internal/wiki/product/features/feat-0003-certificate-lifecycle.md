@@ -65,6 +65,6 @@ Licensr аккредитует эмитента на выпуск Master Certifi
 
 Что считается изменением агента, решено в [DEC-0001](../../decisions/dec-0001-agent-manifest-and-black-box-assessment.md): любое изменение манифеста.
 
-Not decided: [post-issuance-monitoring] Как обнаружить, что агент после выдачи изменился или стал работать хуже порогов Master Certificate, и как это ведёт к отзыву? Манифест в MVP только заявлен, а модель провайдера может измениться без участия владельца.
+Как обнаружить изменение или деградацию агента после выдачи и как это ведёт к отзыву — [надзор](feat-0006-post-issuance-monitoring.md).
 
 Not decided: [issuer-and-revocation-authority] Как привязываются и меняются ключи эмитента?
