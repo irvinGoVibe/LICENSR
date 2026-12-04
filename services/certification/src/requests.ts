@@ -2,6 +2,7 @@ import type { Delegated, Signature } from '@ethereum-attestation-service/eas-sdk
 import { ZERO_ADDRESS } from './sdk.js';
 import type { SchemaUids } from './config.js';
 import type { AttestParams } from './eas.js';
+import { manifestDigest, type Manifest } from './manifest.js';
 import { canonicalJson, encodeAgent, encodeMaster, reportHash, type Criterion, type Results } from './schemas.js';
 
 /**
@@ -32,7 +33,8 @@ export interface AgentFields {
   masterCertificateUid: string;
   report: Report;
   agentId: string;
-  codeDigest: string;
+  /** Agent manifest v0; the service computes codeDigest from it. */
+  manifest: Manifest;
   presentationKey: string;
   results: Results;
   expiresAt: number;
@@ -60,7 +62,7 @@ export function agentAttestParams(f: AgentFields, uids: SchemaUids): AttestParam
     recipient: f.presentationKey,
     expirationTime: BigInt(f.expiresAt),
     refUID: f.masterCertificateUid,
-    data: encodeAgent({ agentId: f.agentId, codeDigest: f.codeDigest, reportHash: reportHash(f.report), results: canonicalJson(f.results) }),
+    data: encodeAgent({ agentId: f.agentId, codeDigest: manifestDigest(f.manifest), reportHash: reportHash(f.report), results: canonicalJson(f.results) }),
   };
 }
 

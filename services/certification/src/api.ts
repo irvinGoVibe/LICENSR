@@ -28,6 +28,9 @@ import {
   type Results,
 } from './schemas.js';
 import { eq, verifyChain, type ChainLinks } from './verify.js';
+import { holderConsentSigner } from './consent.js';
+import { easGraphqlIndexer, IndexerError, type HolderIndexer } from './holders.js';
+import { manifestDigest, manifestError, type Manifest } from './manifest.js';
 
 // API v0 — internal/wiki/architecture/contracts/certification-api.md
 
@@ -68,9 +71,9 @@ function time(b: Body, k: string): number {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw bad(`${k} must be Unix seconds (0 = no expiry)`);
   return v;
 }
-function sig(b: Body): Signature {
-  const s = b.signature as Body | undefined;
-  if (!s || typeof s !== 'object' || typeof s.v !== 'number') throw bad('signature must be { v, r, s }');
+function sig(b: Body, k = 'signature'): Signature {
+  const s = b[k] as Body | undefined;
+  if (!s || typeof s !== 'object' || typeof s.v !== 'number') throw bad(`${k} must be { v, r, s }`);
   return { v: s.v, r: b32(s, 'r'), s: b32(s, 's') };
 }
 
@@ -89,14 +92,23 @@ export interface AppDeps {
   chain: Chain;
   /** Current Unix time in seconds; injectable for tests. */
   now?: () => bigint;
+  /** Lists agent certificates by presentation key; default — EAS GraphQL indexer of Base. */
+  holderIndexer?: HolderIndexer;
 }
 
-export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.now() / 1000)) }: AppDeps) {
+export function createApp({
+  config,
+  chain,
+  now = () => BigInt(Math.floor(Date.now() / 1000)),
+  holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
+}: AppDeps) {
   const app = new Hono();
   const uids = config.schemaUids;
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
+    if (err instanceof IndexerError)
+      return c.json({ error: { code: 'indexer_unavailable', message: err.message } }, 502);
     if (err instanceof ChainError)
       return c.json({ error: { code: 'chain_unavailable', message: `RPC or EAS failed: ${err.message}` } }, 502);
     console.error(err);
@@ -186,12 +198,15 @@ export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.no
       masterCertificateUid: b32(b, 'masterCertificateUid'),
       report,
       agentId: str(b, 'agentId'),
-      codeDigest: b32(b, 'codeDigest'),
+      manifest: b.manifest as Manifest,
       presentationKey: addr(b, 'presentationKey'),
       results: b.results as Results,
       expiresAt: time(b, 'expiresAt'),
     };
     const issuer = addr(b, 'issuer');
+    const me = manifestError(f.manifest);
+    if (me) throw new ApiError(400, 'manifest_invalid', me);
+    const codeDigest = manifestDigest(f.manifest);
     if (report.outcome !== 'passed')
       throw new ApiError(422, 'report_not_passed', `report outcome is "${String(report.outcome)}", issuance needs "passed"`);
 
@@ -202,19 +217,46 @@ export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.no
     if (
       report.agentId !== f.agentId ||
       typeof report.codeDigest !== 'string' ||
-      !eq(report.codeDigest, f.codeDigest) ||
+      !eq(report.codeDigest, codeDigest) ||
       report.assessmentId !== m.assessmentId ||
       report.assessmentVersion !== m.assessmentVersion
     )
       throw new ApiError(422, 'report_mismatch', 'report agentId, codeDigest or assessment differ from the certificate');
     const re = resultsError(parseJson<Criterion[]>(m.criteria) ?? [], f.results);
     if (re) throw new ApiError(422, 'results_invalid', re);
+    checkHolderConsent(b, f, codeDigest, issuer);
 
     const acc = await chain.getAttestation(master.refUID);
     if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
     checkParents({ accreditation: acc, master }, issuer);
     const r = await delegatedAttest(issuer, agentAttestParams(f, uids), b);
     return c.json({ ...r, reportHash: reportHash(report) }, 201);
+  });
+
+  /** The presentation key owner must have signed HolderConsent for exactly this issuance. */
+  function checkHolderConsent(b: Body, f: AgentFields, codeDigest: string, issuer: string) {
+    const fail = (why: string) => new ApiError(403, 'holder_consent_invalid', why);
+    const deadline = b.holderDeadline;
+    if (typeof deadline !== 'number' || !Number.isSafeInteger(deadline) || deadline < 0)
+      throw fail('holderSignature and holderDeadline (Unix seconds) are required');
+    let signature: Signature;
+    try {
+      signature = sig(b, 'holderSignature');
+    } catch {
+      throw fail('holderSignature must be { v, r, s }');
+    }
+    if (BigInt(deadline) < now()) throw fail('holder consent has expired');
+    const consent = { masterCertificateUid: f.masterCertificateUid, agentId: f.agentId, codeDigest, issuer, deadline };
+    const signer = holderConsentSigner(consent, signature);
+    if (!signer || !eq(signer, f.presentationKey))
+      throw fail('holder consent is not signed by presentationKey for this master certificate, agent, version and issuer');
+  }
+
+  // GET /holders/:address/certificates — public
+  app.get('/holders/:address/certificates', async (c) => {
+    const address = c.req.param('address');
+    if (!ADDRESS.test(address)) throw bad('address must be a 0x address');
+    return c.json({ certificates: await holderIndexer(address) });
   });
 
   // POST /revocations — issuer
