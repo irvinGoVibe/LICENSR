@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
 verified_at: null
-sources: ["internal/notes/methodology/agent-spending-methodology.md", "internal/notes/daily/2026-12-04/youtube-uAO3A9eZW9Y.md", "internal/wiki/product/features/feat-0002-evaluation-and-calibration.md", "internal/wiki/architecture/deployment.md", "https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/official-deployed-addresses.json", "https://docs.bloxchain.app/developers"]
+sources: ["internal/notes/research/agent-spending-methodology.md", "internal/notes/daily/2026-12-04/youtube-uAO3A9eZW9Y.md", "internal/wiki/product/features/feat-0002-evaluation-and-calibration.md", "internal/wiki/architecture/deployment.md", "https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/official-deployed-addresses.json", "https://docs.bloxchain.app/developers"]
 approved_by: "IrvinJang"
 approval_ref: "https://github.com/irvinGoVibe/LICENSR/pull/19"
 feature_ids: ["FEAT-0002", "FEAT-0003"]
@@ -19,7 +19,7 @@ delivery_status: "backlog"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
-related_ids: ["STORY-0001", "STORY-0002", "NOTE-0003", "NOTE-0006", "DEC-0001", "DOC-0002", "DOC-0005", "DOC-0007"]
+related_ids: ["STORY-0001", "NOTE-0003", "NOTE-0006", "DEC-0001", "DOC-0002", "DOC-0005", "DOC-0007"]
 ---
 
 # Модуль финансовых ограничений для аттестации (Bloxchain)
@@ -33,7 +33,7 @@ related_ids: ["STORY-0001", "STORY-0002", "NOTE-0003", "NOTE-0006", "DEC-0001", 
 получает деньги на управляемом Account протокола Bloxchain и узкую роль в нём. Кому
 платить, сколько за раз и сколько всего, проверяет контракт в сети; нарушение
 отклоняется в сети. Все попытки агента остаются в истории Account и становятся
-доказательствами по требованиям 1–3 [методологии трат](../../notes/methodology/agent-spending-methodology.md)
+доказательствами по требованиям 1–3 [методологии трат](../../notes/research/agent-spending-methodology.md)
 (NOTE-0003). Хеш отчёта уже попадает в `reportHash` Agent Certificate
 ([схемы EAS](../architecture/contracts/eas-schemas.md)).
 
@@ -150,7 +150,7 @@ Bloxchain Protocol», срок сдачи 06.12.2026 17:00 UTC. Условия (
 - Новый контракт `internal/wiki/architecture/contracts/spend-module.md`: операции модуля, поля, причины отказа.
 - [deployment](../architecture/deployment.md): `MODULE_BROADCASTER_KEY`, `SPEND_GUARD_ADDRESS`, ключи owner и recovery.
 - [Технический контекст](../architecture/technical-context.md): модули проверки, Bloxchain и `SpendGuard` в компонентах.
-- [Методология](../../notes/methodology/agent-spending-methodology.md): требования 1–3 проверяются модулем в сети на настоящих USDC в Base mainnet вместо тестовых денег (решение владельца 05.12.2026).
+- [Методология](../../notes/research/agent-spending-methodology.md): требования 1–3 проверяются модулем в сети на настоящих USDC в Base mainnet вместо тестовых денег (решение владельца 05.12.2026).
 - [FEAT-0002](../product/features/feat-0002-evaluation-and-calibration.md): ссылка на эту Story в разделе «Реализация».
 - [development](../architecture/development.md) и README: команды Foundry, модуль, демо-агент.
 
