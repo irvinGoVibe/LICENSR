@@ -13,6 +13,10 @@ const holder = Wallet.createRandom();
 const ADMIN = 'test-admin-token';
 const schemaUids = { accreditation: '0x' + 'a1'.repeat(32), master: '0x' + 'b2'.repeat(32), agent: '0x' + 'c3'.repeat(32) };
 const h = (c: string) => '0x' + c.repeat(64);
+const CRITERIA = [
+  { key: 'security', title: 'Безопасность', min: 7, max: 10 },
+  { key: 'accuracy', title: 'Точность', min: 80, max: 100 },
+];
 
 let chain: FakeChain;
 let app: ReturnType<typeof createApp>;
@@ -42,7 +46,7 @@ async function accredit(expiresAt = 0, who = issuer.address) {
 }
 
 const masterFields = (accreditationUid: string, over: Partial<MasterFields> = {}): MasterFields => ({
-  accreditationUid, assessmentId: 'assess-1', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'A', expiresAt: 0, ...over,
+  accreditationUid, assessmentId: 'assess-1', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'A', criteria: CRITERIA, expiresAt: 0, ...over,
 });
 
 async function issueMaster(accUid: string, wallet: BaseWallet = issuer, over: Partial<MasterFields> = {}) {
@@ -51,7 +55,7 @@ async function issueMaster(accUid: string, wallet: BaseWallet = issuer, over: Pa
 
 const report = (outcome = 'passed') => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: 'agent-7', codeDigest: h('8'), outcome });
 const agentFields = (masterCertificateUid: string, over: Partial<AgentFields> = {}): AgentFields => ({
-  masterCertificateUid, report: report(), agentId: 'agent-7', codeDigest: h('8'), presentationKey: holder.address, expiresAt: 0, ...over,
+  masterCertificateUid, report: report(), agentId: 'agent-7', codeDigest: h('8'), presentationKey: holder.address, results: { security: 8, accuracy: 91 }, expiresAt: 0, ...over,
 });
 
 async function issueAgent(masterUid: string, over: Partial<AgentFields> = {}, wallet: BaseWallet = issuer) {
@@ -76,12 +80,39 @@ describe('certification API v0', () => {
     const v = await verify(agentUid);
     expect(v).toMatchObject({
       status: 'valid', failedLink: null, reason: null, issuer: issuer.address, scope: 'A',
-      agent: { agentId: 'agent-7', codeDigest: h('8'), presentationKey: holder.address },
-      assessment: { id: 'assess-1', version: '1.0', hash: h('9') },
+      agent: { agentId: 'agent-7', codeDigest: h('8'), presentationKey: holder.address, results: { security: 8, accuracy: 91 } },
+      assessment: { id: 'assess-1', version: '1.0', hash: h('9'), criteria: CRITERIA },
       chain: { accreditation: { uid: accUid, revokedAt: 0 }, master: { uid: masterUid }, agent: { uid: agentUid, reportHash: reportHash(report()) } },
     });
     // attester of on-chain records is the issuer, not Licensr
     expect((await chain.getAttestation(agentUid))!.attester).toBe(issuer.address);
+  });
+
+  it('master criteria are validated', async () => {
+    const accUid = await accredit();
+    for (const criteria of [[], [{ key: 'a' }, { key: 'a' }], [{ key: 'a', min: 5, max: 1 }], [{ key: 'bad key' }], 'x']) {
+      const res = await issueMaster(accUid, issuer, { criteria: criteria as never });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('agent results must match master criteria and thresholds', async () => {
+    const accUid = await accredit();
+    const masterUid = (await (await issueMaster(accUid)).json()).uid;
+    const cases = [
+      { security: 8 }, // missing accuracy
+      { security: 8, accuracy: 91, extra: 1 }, // unknown key
+      { security: 6, accuracy: 91 }, // below min
+      { security: 11, accuracy: 91 }, // above max
+      { security: '8', accuracy: 91 }, // not a number
+    ];
+    const before = chain.txCount;
+    for (const results of cases) {
+      const res = await issueAgent(masterUid, { results: results as never });
+      expect(res.status).toBe(422);
+      expect((await res.json()).error.code).toBe('results_invalid');
+    }
+    expect(chain.txCount).toBe(before);
   });
 
   it('[spec:STORY-0001/ac-not-passed] failed / insufficient_evidence → 422, no transaction', async () => {

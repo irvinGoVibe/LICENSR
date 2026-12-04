@@ -4,8 +4,8 @@ import { keccak256, toUtf8Bytes } from 'ethers';
 // Schema strings — original: internal/wiki/architecture/contracts/eas-schemas.md
 export const SCHEMAS = {
   accreditation: 'string methodologyId,string scope',
-  master: 'string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope',
-  agent: 'string agentId,bytes32 codeDigest,bytes32 reportHash',
+  master: 'string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope,string criteria',
+  agent: 'string agentId,bytes32 codeDigest,bytes32 reportHash,string results',
 } as const;
 
 export type SchemaKind = keyof typeof SCHEMAS;
@@ -19,12 +19,26 @@ export interface MasterData {
   assessmentVersion: string;
   assessmentHash: string;
   scope: string;
+  /** Canonical JSON of Criterion[]. */
+  criteria: string;
 }
 export interface AgentData {
   agentId: string;
   codeDigest: string;
   reportHash: string;
+  /** Canonical JSON of Results. */
+  results: string;
 }
+
+/** A field the issuer defines in a Master Certificate; agent certificates carry a score for each. */
+export interface Criterion {
+  key: string;
+  title?: string;
+  min?: number;
+  max?: number;
+}
+/** Scores of one agent: criterion key → number. */
+export type Results = Record<string, number>;
 
 const encoders = {
   accreditation: new SchemaEncoder(SCHEMAS.accreditation),
@@ -68,3 +82,50 @@ export function canonicalJson(value: unknown): string {
 }
 
 export const reportHash = (report: unknown) => keccak256(toUtf8Bytes(canonicalJson(report)));
+
+const KEY = /^[A-Za-z0-9_.-]{1,64}$/;
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Validates master criteria; returns an error message or null. */
+export function criteriaError(value: unknown): string | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 50) return 'criteria must be a non-empty array (max 50)';
+  const seen = new Set<string>();
+  for (const c of value as Criterion[]) {
+    if (!c || typeof c !== 'object' || typeof c.key !== 'string' || !KEY.test(c.key))
+      return 'each criterion needs key: 1-64 chars of letters, digits, _ . -';
+    if (seen.has(c.key)) return `duplicate criterion key ${c.key}`;
+    seen.add(c.key);
+    if (c.title !== undefined && typeof c.title !== 'string') return `criterion ${c.key}: title must be a string`;
+    if (c.min !== undefined && !isNum(c.min)) return `criterion ${c.key}: min must be a number`;
+    if (c.max !== undefined && !isNum(c.max)) return `criterion ${c.key}: max must be a number`;
+    if (isNum(c.min) && isNum(c.max) && c.min > c.max) return `criterion ${c.key}: min > max`;
+    const extra = Object.keys(c).filter((k) => !['key', 'title', 'min', 'max'].includes(k));
+    if (extra.length) return `criterion ${c.key}: unknown fields ${extra.join(', ')}`;
+  }
+  return null;
+}
+
+/** Checks agent scores against the master criteria; returns an error message or null. */
+export function resultsError(criteria: Criterion[], value: unknown): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'results must be an object { criterionKey: number }';
+  const r = value as Record<string, unknown>;
+  const keys = new Set(criteria.map((c) => c.key));
+  const extra = Object.keys(r).filter((k) => !keys.has(k));
+  if (extra.length) return `results have keys not in the master certificate: ${extra.join(', ')}`;
+  for (const c of criteria) {
+    const v = r[c.key];
+    if (!isNum(v)) return `results.${c.key} must be a number`;
+    if (isNum(c.min) && v < c.min) return `results.${c.key} = ${v} is below min ${c.min}`;
+    if (isNum(c.max) && v > c.max) return `results.${c.key} = ${v} is above max ${c.max}`;
+  }
+  return null;
+}
+
+/** Parses a JSON string field read from chain; null if broken. */
+export function parseJson<T>(s: string): T | null {
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
+}

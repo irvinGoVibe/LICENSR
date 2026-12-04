@@ -30,8 +30,11 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007"]
 | Запись | Строка схемы | Подписант | `recipient` | `refUID` |
 |---|---|---|---|---|
 | Issuer Accreditation | `string methodologyId,string scope` | Licensr | Кошелёк эмитента | — |
-| Master Certificate | `string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope` | Эмитент | `0x000…000` | Issuer Accreditation |
-| Agent Certificate | `string agentId,bytes32 codeDigest,bytes32 reportHash` | Эмитент | Ключ предъявления сертификанта | Master Certificate |
+| Master Certificate | `string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope,string criteria` | Эмитент | `0x000…000` | Issuer Accreditation |
+| Agent Certificate | `string agentId,bytes32 codeDigest,bytes32 reportHash,string results` | Эмитент | Ключ предъявления сертификанта | Master Certificate |
+
+`criteria` и `results` — канонический JSON (ключи по алфавиту, без пробелов): поля аттестации
+и оценки агента по ним ([контракт API](certification-api.md)).
 
 Срок — поле `expirationTime` записи. Изменение строки схемы даёт новый UID схемы:
 это breaking change, нужна Story.
@@ -45,13 +48,17 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007"]
 | SchemaRegistry | `0x4200000000000000000000000000000000000020` |
 | Публичный RPC | `https://mainnet.base.org` |
 | UID схемы Issuer Accreditation | `0x4f4a158eb0d0042df2a9b83abfc5a2601df9b7ec717f6e5d0e15ed73d1618388` ([tx](https://basescan.org/tx/0x987a7f76bed99804186ed8fdc9b58566cea4010dfc69f4d5435c60b392a57ddd)) |
-| UID схемы Master Certificate | `0xb7e99f3bbba39c1aea3a6d2eed174a591602a1ed0ed6d093312a2032b1a84f8b` ([tx](https://basescan.org/tx/0xcc159b9b10d20e152fad8e3925987c771dc431cef85b36de174ef7896bbd7299)) |
-| UID схемы Agent Certificate | `0x526f1f9bebdcf632e39207eb72a9a249109cc5c236cc8e6b50f7a13e25565cd5` ([tx](https://basescan.org/tx/0x762587e53826c2942520e081e50f138ea53d25eca929272794a7e277becba6f4)) |
+| UID схемы Master Certificate | `0xe0eebbfac7ed6842364baab3321401b4c22c0b207f23192a56690c08a8a969a5` ([tx](https://basescan.org/tx/0x9f8b1c3c8ce06d6617da5d25ebd6042cb4ad945b52a166fdbf5cc3fd33206faa)) |
+| UID схемы Agent Certificate | `0x27716f1b316ff6415050a4012a3002f18794163f5776643ad2c35836b7671b83` ([tx](https://basescan.org/tx/0x5f636d07889fd2c834e3f3c8df242bd2a3831bb341be33170a2e30504aead842)) |
 | Доверенный адрес Licensr | `0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0` |
 
 UID схем и адрес Licensr вносятся после регистрации со ссылкой на транзакцию.
 Доверенный адрес Licensr — публичный параметр для акцепторов; перед подключением
 внешних акцепторов эту таблицу нужно опубликовать в `public/`.
+
+## История схем
+С 05.12.2026 Master Certificate и Agent Certificate получили поля `criteria` и `results`.
+Прежние схемы (`0xb7e99f3b…`, `0x526f1f9b…`) остались в сети, сервис их не читает.
 
 ## Основания и ограничения
 Адреса EAS и SchemaRegistry взяты из [списка развёртываний EAS](https://docs.attest.org/docs/quick--start/contracts),
