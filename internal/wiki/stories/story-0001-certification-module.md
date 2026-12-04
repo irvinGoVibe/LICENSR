@@ -4,14 +4,14 @@ id: "STORY-0001"
 project: "licensr"
 kind: "story"
 title: "MVP модуля сертификации: аккредитация, выпуск, отзыв и проверка в EAS"
-status: "draft"
+status: "approved"
 authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/architecture/technical-context.md", "internal/wiki/product/first-release-modules.md", "internal/wiki/product/glossary.md"]
-approved_by: null
-approval_ref: null
+approved_by: "IrvinJang"
+approval_ref: "https://github.com/irvinGoVibe/LICENSR/pull/9"
 feature_ids: ["FEAT-0003"]
 primary_feature: "FEAT-0003"
 feature_exemption: null
