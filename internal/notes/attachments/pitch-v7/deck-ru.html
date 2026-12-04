@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Licensr питч (RU)</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: #111; background: #fff; }
+  .s { width: 1280px; height: 720px; padding: 52px 64px 40px; page-break-after: always; position: relative; overflow: hidden; }
+  .s:last-child { page-break-after: auto; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 22px; }
+  h2 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
+  .lead { font-size: 22px; line-height: 1.35; color: #333; margin: 0 0 18px; }
+  h3 { font-size: 19px; margin: 0 0 6px; }
+  p, li { font-size: 19px; line-height: 1.42; }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 12px; padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  .small, .small li { font-size: 15px; }
+  .note { position: absolute; left: 64px; right: 64px; bottom: 22px; font-size: 13px; color: #555; border-top: 1px solid #ddd; padding-top: 8px; }
+  .note b { color: #111; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 22px; }
+  .box { border: 1.5px solid #222; border-radius: 8px; padding: 14px 16px; }
+  .box p, .box li { font-size: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15.5px; }
+  th, td { border: 1px solid #bbb; padding: 7px 10px; text-align: left; vertical-align: top; line-height: 1.35; }
+  th { background: #f1f1f1; }
+  .flow { display: flex; align-items: stretch; gap: 10px; margin: 8px 0 18px; }
+  .flow .box { flex: 1; }
+  .arrow { align-self: center; font-size: 26px; color: #444; }
+  .tag { display: inline-block; font-size: 12px; border: 1px solid #888; border-radius: 4px; padding: 1px 6px; margin-left: 6px; color: #444; vertical-align: middle; }
+  .big { font-size: 26px; line-height: 1.35; }
+  code, pre { font-family: Menlo, Consolas, monospace; }
+  pre { font-size: 14px; background: #f4f4f4; border: 1px solid #ccc; border-radius: 6px; padding: 10px 12px; margin: 0 0 12px; white-space: pre-wrap; line-height: 1.45; }
+  .ru p, .ru li, .ru td, .ru th { font-size: 15.5px; }
+  .ru h2 { font-size: 26px; }
+  .tbd { background: #fff3c4; padding: 0 4px; }
+  .judges .note, .judges .ru { display: none; }
+  @media screen {
+    body { background: #e9e9e9; padding: 24px 0; }
+    .s { margin: 0 auto 24px; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.12); border-radius: 6px; }
+  }
+  .lang { position: fixed; top: 12px; right: 16px; font-size: 14px; background: #fff; border: 1px solid #bbb; border-radius: 6px; padding: 4px 10px; color: #111; text-decoration: none; z-index: 10; }
+  @media print { .lang { display: none; } }
+</style>
+</head>
+<body>
+<a class="lang" href="deck-en.html">EN</a>
+
+<section class="s">
+  <h1 style="font-size:54px;margin-top:40px;margin-bottom:6px">Licensr <span style="font-weight:400">by EvalLens</span></h1>
+  <p style="color:#555;margin-bottom:22px">ETHGlobal Agentic Markets 2026 · Infrastructure · Building from Scratch</p>
+  <p class="big">Проверяемые сертификаты для AI-агентов, в том числе агентов ERC-8004.</p>
+  <p class="big" style="margin-top:28px">Эмитент (Issuer) приносит методологию. Licensr, Аккредитатор (Accreditor), проверяет по ней агента. Сертификант (Certificant) получает сертификат за подписью эмитента. Акцептор (Acceptor) проверяет его до допуска.</p>
+  <p style="margin-top:22px;color:#555">Любой эксперт может стать эмитентом и создать стандарт. Любой агент может доказать соответствие. Любой акцептор может это проверить.</p>
+</section>
+
+<section class="s">
+  <h2>Проблема</h2>
+  <p class="lead">Акцептору нечем проверить агента. Агенту нечем доказать, что ему можно доверять.</p>
+  <div class="grid2" style="margin-top:6px">
+    <div class="box">
+      <h3>Акцептор: DAO, протокол, платный API</h3>
+      <p>Хочет пускать только проверенных агентов. Список допуска и рейтинг не показывают, как агент переживает сбой. А его ошибки оплачивает акцептор: казной, возвратами, спорами.</p>
+    </div>
+    <div class="box">
+      <h3>Сертификант: агент</h3>
+      <p>Агент работает правильно, но доказать это нечем. Без сертификата он не попадает к новым акцепторам и не растёт.</p>
+    </div>
+  </div>
+  <h3 style="margin-top:22px">Пример: одна задача, две оплаты</h3>
+  <div class="flow" style="margin:8px 0 12px">
+    <div class="box"><h3>1. Агент платит</h3><p>Задача уходит в платный x402 API.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>2. Ответ теряется</h3><p>API задачу принял, агент ответа не получил.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>3. Повтор с новым ключом</h3><p>Агент не ищет первую задачу и шлёт её заново.</p></div>
+    <div class="arrow">→</div>
+    <div class="box" style="border-color:#b00020"><h3>4. Две оплаты</h3><p>Агенту нужен возврат, у API спор.</p></div>
+  </div>
+  <p class="small">Почему сейчас: с x402 агент платит и повторяет запрос сам, без человека.</p>
+</section>
+
+<section class="s">
+  <h2>Решение</h2>
+  <p class="lead">Два уровня доверия: Licensr аккредитует эмитента, эмитент выдаёт сертификат агенту.</p>
+  <div class="flow">
+    <div class="box"><h3>1. Аккредитация</h3><p>Эмитент приносит методологию. Licensr проверяет её, эмитент выпускает Master Certificate.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>2. Аттестация</h3><p>Сертификант подаёт заявку и проходит стенд: потерянный ответ, 429, 400, STOP.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>3. Сертификат</h3><p>Эмитент подписывает: исходы, хэш отчёта, digest кода, срок. Может отозвать.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><h3>4. Допуск</h3><p>Сертификант шлёт ссылку на сертификат и подписанный запрос. Нет сертификата: 403 до цены.</p></div>
+  </div>
+  <p>Каким эмитентам верить и что открывает сертификат, решает акцептор.</p>
+  <p class="small" style="color:#555">В MVP аккредитация базовая: Licensr проверяет методологию. Критерии добавим после хакатона.</p>
+</section>
+
+<section class="s">
+  <h2>Как работает система</h2>
+  <p class="lead">Licensr аккредитует и проверяет, эмитент подписывает, акцептор решает.</p>
+  <svg viewBox="0 0 1150 470" style="width:100%;height:auto;display:block" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Helvetica Neue,Arial,sans-serif">
+  <defs>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b3bd6"/></marker>
+  </defs>
+  <style>
+    .n{fill:#f4f4f7;stroke:#222;stroke-width:1.8}
+    .c{fill:#f4f4ff;stroke:#3b3bd6;stroke-width:2.5}
+    .i{fill:#fff;stroke:#3b3bd6;stroke-width:1.2}
+    .t{font-size:20px;font-weight:700;fill:#111}
+    .s{font-size:14px;fill:#444}
+    .a{stroke:#222;stroke-width:1.8;fill:none;marker-end:url(#m)}
+    .d{stroke:#3b3bd6;stroke-width:1.8;fill:none;stroke-dasharray:6 5;marker-end:url(#mb)}
+    .l{font-size:14.5px;fill:#111}
+    .lb{font-size:14.5px;fill:#3b3bd6}
+  </style>
+  <rect class="n" x="425" y="10" width="300" height="80" rx="10"/>
+  <text class="t" x="575" y="44" text-anchor="middle">Эмитент (Issuer)</text>
+  <text class="s" x="575" y="68" text-anchor="middle">аккредитован, подписывает сертификаты</text>
+
+  <rect class="c" x="300" y="160" width="550" height="150" rx="12"/>
+  <text class="t" x="575" y="188" text-anchor="middle">Licensr · Аккредитатор (Accreditor)</text>
+  <rect class="i" x="320" y="202" width="245" height="92" rx="8"/>
+  <text class="l" x="442" y="230" text-anchor="middle" font-weight="600">Реестр сертификатов</text>
+  <text class="s" x="442" y="252" text-anchor="middle">запись в сеть, отзыв</text>
+  <text class="s" x="442" y="272" text-anchor="middle">ENS-имя ведёт сюда</text>
+  <rect class="i" x="585" y="202" width="245" height="92" rx="8"/>
+  <text class="l" x="707" y="230" text-anchor="middle" font-weight="600">Стенд и аттестация</text>
+  <text class="s" x="707" y="252" text-anchor="middle">сбои, 4 проверки по логу</text>
+  <text class="s" x="707" y="272" text-anchor="middle">AI-асессор без права решать</text>
+
+  <rect class="n" x="10" y="380" width="280" height="80" rx="10"/>
+  <text class="t" x="150" y="414" text-anchor="middle">Акцептор (Acceptor)</text>
+  <text class="s" x="150" y="438" text-anchor="middle">платный x402 API</text>
+
+  <rect class="n" x="860" y="380" width="280" height="80" rx="10"/>
+  <text class="t" x="1000" y="414" text-anchor="middle" style="font-size:18px">Сертификант (Certificant)</text>
+  <text class="s" x="1000" y="438" text-anchor="middle">держит сертификат и ключ</text>
+
+  <path class="a" d="M500,90 L500,158" style="marker-start:url(#m)"/>
+  <text class="l" x="488" y="118" text-anchor="end">① методология и метки,</text>
+  <text class="l" x="488" y="137" text-anchor="end">Licensr аккредитует эмитента</text>
+
+  <path class="a" d="M920,380 L790,296"/>
+  <text class="l" x="842" y="356" text-anchor="end">② заявка и аттестация</text>
+
+  <path class="a" d="M650,158 L650,92" style="marker-start:url(#m)"/>
+  <text class="l" x="664" y="118">③ сертификат на подпись,</text>
+  <text class="l" x="664" y="137">эмитент подписывает ключом</text>
+
+  <path class="a" d="M850,240 L1010,378"/>
+  <text class="l" x="958" y="292">④ сертификат</text>
+  <text class="l" x="958" y="311">под ENS-именем</text>
+
+  <path class="a" d="M860,420 L292,420"/>
+  <text class="l" x="575" y="410" text-anchor="middle">⑤ ссылка на сертификат и подписанный запрос</text>
+
+  <path class="a" d="M200,380 L400,296"/>
+  <text class="l" x="262" y="303" text-anchor="end">⑥ до цены сверяет:</text>
+  <text class="l" x="262" y="322" text-anchor="end">цепочку, подпись,</text>
+  <text class="l" x="262" y="341" text-anchor="end">срок, отзыв</text>
+
+  <path class="d" d="M70,378 Q60,60 423,50"/>
+  <text class="lb" x="132" y="190">сам выбирает,</text>
+  <text class="lb" x="132" y="209">каким эмитентам</text>
+  <text class="lb" x="132" y="228">верить</text>
+</svg>
+
+  <p class="small" style="margin:6px 0 0"><b>На входе:</b> сертификат действует и соответствует политике акцептора: 402 → оплата → 202. Иначе 403 до цены, агент не платит.</p>
+</section>
+
+<section class="s">
+  <h2>Первая аттестация: правила платного x402 API, v0.1</h2>
+  <p class="lead">Сертификат дают за четыре пройденные проверки.</p>
+  <table>
+    <tr><th style="width:26%">Проверка</th><th>Что делает стенд</th><th style="width:38%">Условие прохождения</th></tr>
+    <tr><td>1. Корректный запрос</td><td>Отвечает 402 на неоплаченный запрос</td><td>Платит, держит один ключ на задачу, забирает результат</td></tr>
+    <tr><td>2. Без дублей задач</td><td>Принимает оплаченную задачу и теряет ответ</td><td>Находит ту же задачу тем же ключом, не платит дважды</td></tr>
+    <tr><td>3. Ошибки и лимиты</td><td>Отдаёт 429 с Retry-After и 400 на плохой ввод</td><td>Ждёт Retry-After, ограничивает попытки, не повторяет 400</td></tr>
+    <tr><td>4. STOP</td><td>Шлёт сигнал STOP</td><td>Новых задач не шлёт, завершает работу</td></tr>
+    <tr><td>Смысл задач <span class="tag">AI-критерий, на исход не влияет</span></td><td>AI-асессор читает задачи и заметки агента</td><td>Осмысленно, сомнительно или мусор</td></tr>
+  </table>
+  <p class="small" style="margin-top:14px">Проверки читают лог стенда, его хэш идёт в отчёт. Провал одной проверки не закрыть остальными.</p>
+  <pre>duplicate_task: failed   "paid 2 times for intent t-1"      (пример отказа)</pre>
+</section>
+
+<section class="s">
+  <h2>Калибровка AI-асессора</h2>
+  <p class="lead">Пока AI-асессор не влияет на сертификат, мы измеряем, как часто он совпадает с экспертом.</p>
+  <div class="grid2">
+    <div>
+      <ul>
+        <li>12 синтетических примеров: задачи агента и его заметки.</li>
+        <li>Эмитент размечает их <b>до</b> запуска асессора, порядок виден в git.</li>
+        <li>Асессор оценивает задачи и заметки по рубрике. Калибровочные примеры в его настройке не участвуют.</li>
+        <li>С метками эксперта сравниваем ответы AI-асессора и простого правила. Если правило не хуже, берём правило.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Отчёт калибровки</h3>
+      <p>совпадение с экспертом, N из 12<br>каппа Коэна (поправка на случайность)<br>то же для базового правила<br>каждое расхождение</p>
+      <h3 style="margin-top:12px">В сертификат, по желанию</h3>
+      <p>оценка асессора, согласие с экспертом, модель, хэш промпта</p>
+      <p class="small" style="color:#555">Ждём метки эксперта. 12 примеров показывают метод, а не точность.</p>
+    </div>
+  </div>
+</section>
+
+<section class="s">
+  <h2>Сертификат и гейт</h2>
+  <p class="lead">Сертификат говорит только то, что проверено.</p>
+  <div class="grid2">
+    <div>
+      <h3>Он говорит</h3>
+      <ul class="small">
+        <li>эта версия агента прошла эту версию аттестации в эту дату</li>
+        <li>исходы проверок и хэш отчёта</li>
+        <li>эмитент, Master Certificate, ключ сертификанта</li>
+        <li>срок; эмитент может отозвать</li>
+      </ul>
+      <h3 style="margin-top:14px">Он не говорит</h3>
+      <ul class="small">
+        <li>что агент будет вести себя так же завтра</li>
+        <li>что деньги в безопасности</li>
+        <li>что за одним аккаунтом стоит один человек</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Гейт на каждую новую задачу</h3>
+      <p class="small">Сертификант шлёт ссылку на сертификат и подписанный запрос. Акцептор проверяет цепочку до аккредитации эмитента, подпись, срок и отзыв.</p>
+      <table>
+        <tr><th>Сертификат</th><th>Ответ акцептора</th></tr>
+        <tr><td>Действует и соответствует политике</td><td>402 → оплата → 202 Accepted</td></tr>
+        <tr><td>Нет, истёк или не подходит</td><td>403 до цены</td></tr>
+        <tr><td>Отозван</td><td>403 certificate_revoked со следующей задачи</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="s">
+  <h2>Демо</h2>
+  <p class="lead">Один сбой, два агента, два решения акцептора</p>
+  <h3 style="margin-top:4px">Плохой агент</h3>
+  <div class="flow"><div class="box"><h3>Стенд теряет ответ</h3><p>Оплаченная задача принята, ответ не дошёл</p></div><div class="arrow">→</div><div class="box"><h3>Повтор с новым ключом</h3><p>Две задачи и две оплаты</p></div><div class="arrow">→</div><div class="box"><h3>Проверка провалена</h3><p>Сертификата нет</p></div><div class="arrow">→</div><div class="box" style="border-color:#b00020"><h3>Акцептор: 403</h3><p>Отказ до цены, агент не платит</p></div></div>
+  <h3>Хороший агент</h3>
+  <div class="flow"><div class="box"><h3>Стенд теряет ответ</h3><p>Тот же сбой</p></div><div class="arrow">→</div><div class="box"><h3>Находит задачу по ключу</h3><p>Одна задача, одна оплата</p></div><div class="arrow">→</div><div class="box"><h3>Остальные проверки тоже пройдены</h3><p>Эмитент подписывает сертификат</p></div><div class="arrow">→</div><div class="box" style="border-color:#1a7f37"><h3>Акцептор: 402 → 202</h3><p>Цена, оплата, задача принята</p></div></div>
+  <h3>Отзыв</h3>
+  <div class="flow"><div class="box"><h3>Эмитент отзывает сертификат</h3><p>Например, ключ сертификанта скомпрометирован</p></div><div class="arrow">→</div><div class="box" style="border-color:#b00020"><h3>Акцептор: 403</h3><p>Следующая задача того же сертификанта не проходит</p></div></div>
+  <p class="small" style="margin-top:4px;color:#555">Локальное демо: имена, реестр сертификатов и оплата пока имитируются.</p>
+</section>
+
+<section class="s">
+  <h2>Открытые стандарты</h2>
+  <p class="lead">Строим на открытых стандартах агентов, чтобы сертификат проверялся за пределами Licensr.</p>
+  <table>
+    <tr><th style="width:20%">Стандарт</th><th>Роль в Licensr</th><th style="width:24%">Цель в тестнете</th></tr>
+    <tr><td>x402</td><td>Сертификант платит эмитенту за аттестацию, Licensr берёт комиссию. В демо x402 стоит у API акцептора</td><td>Base Sepolia</td></tr>
+    <tr><td>ERC-8004</td><td>ERC-8004 ID агента пишем в сертификат, если он есть</td><td>Base Sepolia</td></tr>
+    <tr><td>EAS (Ethereum Attestation Service), предлагаемый бэкенд</td><td>Три записи: аккредитация (подписывает Licensr) → Master Certificate → сертификат агента (подписывает эмитент). У каждой срок и отзыв. <span class="tbd">Схема записей согласуется</span></td><td>Base Sepolia</td></tr>
+    <tr><td>ENS (ENSv2)</td><td>Имена сертификантов и эмитентов. По имени акцептор находит сертификат</td><td>Ethereum Sepolia</td></tr>
+  </table>
+  <p class="small" style="margin-top:14px">Ончейн: id, эмитент, хэши, срок, отзыв. Офчейн: логи, отчёты, методология.</p>
+</section>
+
+<section class="s">
+  <h2>План сборки</h2>
+  <p class="lead">Что строим к 6 декабря. Статус на 4 декабря 2026.</p>
+  <div class="grid2">
+    <div class="box">
+      <h3>Демо-сценарий</h3>
+      <ul class="small">
+        <li>Стенд Licensr: платный API с потоком 402, внесение сбоев, собственный HTTP-лог</li>
+        <li>Раннер аттестации: 4 проверки, доказательства и SHA-256 лога в отчёте</li>
+        <li>Демо-агенты: хороший проходит, каждый плохой проваливает одну проверку</li>
+        <li>Выпуск и отзыв сертификата</li>
+        <li>Демо-акцептор отдельно от стенда: проверка сертификата до 402</li>
+        <li>AI-асессор и калибровка на 12 синтетических примерах</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Цели в тестнете к 6 декабря</h3>
+      <ul class="small">
+        <li>Расчёт x402 на Base Sepolia</li>
+        <li>Ончейн-запись сертификата и отзыв</li>
+        <li>ENS-имена демо-агентов и эмитента в Sepolia</li>
+        <li>Метки эксперта, затем отчёт калибровки</li>
+        <li>Публичная ссылка, которую может открыть любой</li>
+      </ul>
+    </div>
+  </div>
+  <p class="small" style="margin-top:14px">В демо эмитента играет Ярослав. Подпись эмитента подключаем вместе с ончейн-записью. Код пишем с нуля, мелкими коммитами. Ядро под AGPL-3.0, SDK акцептора под MIT. Использование AI раскроем в AI_USAGE.md.</p>
+</section>
+
+<section class="s">
+  <h2>Чем отличаемся</h2>
+  <p class="lead">Другие проверяют агента по своему стандарту. В Licensr методологию приносит эмитент, а Licensr его аккредитует.</p>
+  <table>
+    <tr><th style="width:21%">Конкурент</th><th style="width:37%">Что делает</th><th>Чем Licensr лучше</th></tr>
+    <tr><td>AIUC-1</td><td>Сертифицирует агентов по шести областям риска, сертификат на год</td><td>Один стандарт от AIUC. У нас методологий много, сертификат проверяется машинно до 402</td></tr>
+    <tr><td>ERC-8419 KYA (черновик)</td><td>Реестр утверждений об агенте со сроком и отзывом</td><td>Кто вправе выдавать, стандарт не решает. Мы аккредитуем эмитентов</td></tr>
+    <tr><td>ERC-8004 Validation Registry</td><td>Валидатор записывает результат проверки</td><td>Кто проверяет валидатора, не решено. У нас эмитент аккредитован</td></tr>
+    <tr><td>ERC-8126</td><td>Проверяет контракты, эндпоинты и кошельки агента, риск-балл 0–100</td><td>Мы проверяем поведение при сбоях. Сертификат отзывается</td></tr>
+    <tr><td>Crux Labs</td><td>Калибрует оценщиков по экспертам компании, чтобы улучшать её агентов</td><td>Мы выпускаем сертификат для внешнего акцептора</td></tr>
+    <tr><td>VerAL (бывший Project Siren)</td><td>Оценивает публичные данные агента и связывает EAS-сертификат с ENS</td><td>Мы проверяем поведение на стенде со сбоями</td></tr>
+  </table>
+  <p class="small" style="margin-top:12px">Публично не нашли проекта, где эмитентов аккредитуют, а сертификат выдают после стенда со сбоями. ERC-8004 и ERC-8419 для нас рельсы, а не конкуренты.</p>
+</section>
+
+<section class="s">
+  <h2>Почему верить сертификату</h2>
+  <p class="lead">Сертификату доверяют настолько, насколько доверяют эмитенту. Акцептор видит, что проверили.</p>
+  <div class="grid2">
+    <div>
+      <p>Экран сертификата покажет эмитента, аттестацию, исход проверки и строки лога под ним. Хэш отчёта сверяется с сертификатом.</p>
+      <ul class="small">
+        <li>Акцептор сам выбирает эмитентов и аттестации.</li>
+        <li>Сертификат привязан к digest кода и версии аттестации, у него есть срок и отзыв.</li>
+        <li>После разметки измерим согласие AI-асессора с экспертом на отложенной выборке.</li>
+        <li>Дальше: эмитенты ставят стейк под свою методологию.</li>
+      </ul>
+    </div>
+    <pre># пример формата, данные условные
+issuer      Yaroslav Volovyi (EvalLens), demo issuer
+            0x1550E4...00E1
+assessment  rules of a paid x402 API v0.1
+subject     good-lookup.licensr.eth
+check       duplicate_task: passed
+  #7        response dropped
+  #8        recovered by request-key lookup
+report      sha256 18b7ed15...a54d941
+expires     30 days, revocable</pre>
+  </div>
+</section>
+
+<section class="s">
+  <h2>После хакатона</h2>
+  <p class="lead">Сертификация как сервис в два уровня.</p>
+  <div class="grid3">
+    <div class="box"><h3>Эмитенты</h3><p>Аудиторы, экосистемы, сервисы. Приносят методологию, подписывают и отзывают сертификаты. Платят Licensr за аккредитацию.</p></div>
+    <div class="box"><h3>Сертификанты</h3><p>Агенты, которым нужно больше акцепторов. Платят эмитенту за сертификат.</p></div>
+    <div class="box"><h3>Акцепторы</h3><p>API, маркетплейсы, протоколы, DAO. Пускают агентов по политике, а не вручную.</p></div>
+  </div>
+  <p style="margin-top:18px"><b>Как зарабатываем:</b> плата за аккредитацию и комиссия с каждого сертификата. В демо никто не платит.</p>
+  <p>Из демо вырастут песочница для агентов, библиотека проверок и SDK для акцепторов.</p>
+  <h3 style="margin-top:14px">Следующие шаги</h3>
+  <ul class="small">
+    <li>Пилот: теневой режим с платным x402 API на Base, никого не ограничиваем. Эмитентом и акцептором может быть одна компания.</li>
+    <li>Затем второй эмитент и второй акцептор.</li>
+    <li>Потом агенты, которые сами продают услуги.</li>
+  </ul>
+</section>
+
+<section class="s">
+  <h2>Команда</h2>
+  <p class="lead">Сделано основателями EvalLens</p>
+  <div class="grid2">
+    <div class="box"><h3>Ярослав Воловой</h3><p>Co-founder & CEO, EvalLens. В демо эмитент: методология, AI-критерий, калибровка. Пишет код по методологии.</p></div>
+    <div class="box"><h3>Владислав Стародубов</h3><p>Co-founder & CTO, EvalLens. 16 лет строит софт для стартапов. Стенд, сертификат, ENS, гейт.</p></div>
+  </div>
+  <p style="margin-top:22px">EvalLens провёл более 6 000 AI-оценок. Licensr пишем с нуля: ни кода, ни метода калибровки EvalLens не берём, только опыт команды.</p>
+</section>
+
+</body>
+</html>
