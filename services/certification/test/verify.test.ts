@@ -19,11 +19,11 @@ function chain(over: { acc?: Partial<Attestation>; master?: Partial<Attestation>
   const master: Attestation = {
     uid: h('2'), schema: uids.master, attester: ISSUER, recipient: '0x' + '0'.repeat(40), refUID: h('1'),
     expirationTime: 0n, revocationTime: 0n,
-    data: encodeMaster({ assessmentId: 'a', assessmentVersion: '1', assessmentHash: h('9'), scope: over.masterScope ?? 'A' }), ...over.master,
+    data: encodeMaster({ assessmentId: 'a', assessmentVersion: '1', assessmentHash: h('9'), scope: over.masterScope ?? 'A', criteria: '[]' }), ...over.master,
   };
   const agent: Attestation = {
     uid: h('3'), schema: uids.agent, attester: ISSUER, recipient: OTHER, refUID: h('2'),
-    expirationTime: 0n, revocationTime: 0n, data: encodeAgent({ agentId: 'ag', codeDigest: h('8'), reportHash: h('7') }), ...over.agent,
+    expirationTime: 0n, revocationTime: 0n, data: encodeAgent({ agentId: 'ag', codeDigest: h('8'), reportHash: h('7'), results: '{}' }), ...over.agent,
   };
   return { accreditation, master, agent };
 }

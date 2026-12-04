@@ -43,10 +43,10 @@ async function call(method: string, path: string, body?: unknown, admin = false)
 
 const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId: 'e2e-agent', codeDigest: h('8'), outcome });
 const masterFields = (accreditationUid: string, expiresAt = 0): MasterFields => ({
-  accreditationUid, assessmentId: 'e2e-assessment', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'e2e-scope-A', expiresAt,
+  accreditationUid, assessmentId: 'e2e-assessment', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'e2e-scope-A', criteria: [{ key: 'quality', min: 5, max: 10 }], expiresAt,
 });
 const agentFields = (masterCertificateUid: string, outcome = 'passed', expiresAt = 0): AgentFields => ({
-  masterCertificateUid, report: report(outcome), agentId: 'e2e-agent', codeDigest: h('8'), presentationKey: holder.address, expiresAt,
+  masterCertificateUid, report: report(outcome), agentId: 'e2e-agent', codeDigest: h('8'), presentationKey: holder.address, results: { quality: 8 }, expiresAt,
 });
 
 async function chainOf(expiresAt = 0) {

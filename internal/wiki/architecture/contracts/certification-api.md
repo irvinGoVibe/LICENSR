@@ -21,7 +21,8 @@ related_ids: ["STORY-0001", "DOC-0006", "DOC-0007"]
 ## Назначение
 HTTP API модуля сертификации: аккредитация эмитента, выпуск и отзыв сертификатов,
 проверка по UID. Версия контракта — `v0`, черновик. Реализован в
-[`services/certification/`](../../../../services/certification/README.md) (STORY-0001), не развёрнут.
+[`services/certification/`](../../../../services/certification/README.md) (STORY-0001), развёрнут на
+https://licensr-certification.vercel.app ([deployment](../deployment.md)).
 Consumers: Licensr (admin), эмитенты, акцепторы. Записи — по [схемам EAS](eas-schemas.md).
 
 ## Общие правила
@@ -47,6 +48,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 | 404 | `not_found` | UID не существует или схема не наша |
 | 422 | `report_not_passed` | Исход отчёта не `passed` |
 | 422 | `report_mismatch` | Данные отчёта не совпадают с данными сертификата |
+| 422 | `results_invalid` | Оценки не совпадают с полями Master Certificate или вне `min`/`max` |
 | 422 | `parent_invalid` | Родительская запись отозвана, истекла или вне области |
 | 502 | `chain_unavailable` | RPC или EAS не отвечает |
 
@@ -67,10 +69,14 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
   "accreditationUid": "0x…",
   "assessmentId": "string", "assessmentVersion": "string", "assessmentHash": "0x…",
   "scope": "string", "expiresAt": 0,
+  "criteria": [ { "key": "security", "title": "Безопасность", "min": 7, "max": 10 } ],
   "issuer": "0x…", "signature": { "v": 0, "r": "0x…", "s": "0x…" }, "deadline": 0
 }
 ```
 Сервис проверяет: аккредитация действительна, её `recipient` = `issuer`, `scope` равен её области.
+`criteria` — поля, которые эмитент задаёт для этой аттестации: от 1 до 50, `key` уникален
+(1–64 символа: буквы, цифры, `_ . -`), `title`, `min`, `max` необязательны, `min ≤ max`.
+Иначе `400 invalid_request`. В EAS пишется канонический JSON списка.
 `201 { "uid": "0x…", "txHash": "0x…" }`.
 
 ### `POST /agent-certificates` — эмитент
@@ -79,11 +85,14 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
   "masterCertificateUid": "0x…",
   "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed" },
   "agentId": "string", "codeDigest": "0x…", "presentationKey": "0x…", "expiresAt": 0,
+  "results": { "security": 8 },
   "issuer": "0x…", "signature": { "v": 0, "r": "0x…", "s": "0x…" }, "deadline": 0
 }
 ```
 Сервис проверяет: `report.outcome = passed`; `agentId`, `codeDigest` и версия аттестации
-совпадают с отчётом и Master Certificate; Master Certificate действителен и подписан `issuer`.
+совпадают с отчётом и Master Certificate; Master Certificate действителен и подписан `issuer`;
+`results` содержит число по каждому `key` из `criteria` Master Certificate, без лишних ключей,
+в пределах `min`/`max`, иначе `422 results_invalid`. В EAS пишется канонический JSON оценок.
 `reportHash` = `keccak256` канонического JSON отчёта (ключи по алфавиту, без пробелов).
 Отчёт в MVP — тестовый JSON; сервис его не хранит.
 `201 { "uid": "0x…", "txHash": "0x…", "reportHash": "0x…" }`.
@@ -103,8 +112,8 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
   "failedLink": "accreditation | master | agent | null",
   "reason": "string | null",
   "issuer": "0x…", "scope": "string",
-  "agent": { "agentId": "…", "codeDigest": "0x…", "presentationKey": "0x…" },
-  "assessment": { "id": "…", "version": "…", "hash": "0x…" },
+  "agent": { "agentId": "…", "codeDigest": "0x…", "presentationKey": "0x…", "results": { "security": 8 } },
+  "assessment": { "id": "…", "version": "…", "hash": "0x…", "criteria": [ { "key": "security", "min": 7, "max": 10 } ] },
   "chain": {
     "accreditation": { "uid": "0x…", "expiresAt": 0, "revokedAt": 0 },
     "master": { "uid": "0x…", "expiresAt": 0, "revokedAt": 0 },

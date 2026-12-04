@@ -2,7 +2,7 @@ import type { Delegated, Signature } from '@ethereum-attestation-service/eas-sdk
 import { ZERO_ADDRESS } from './sdk.js';
 import type { SchemaUids } from './config.js';
 import type { AttestParams } from './eas.js';
-import { encodeAgent, encodeMaster, reportHash } from './schemas.js';
+import { canonicalJson, encodeAgent, encodeMaster, reportHash, type Criterion, type Results } from './schemas.js';
 
 /**
  * Builders shared by the API and the issuer script, so that the issuer signs exactly
@@ -24,6 +24,7 @@ export interface MasterFields {
   assessmentVersion: string;
   assessmentHash: string;
   scope: string;
+  criteria: Criterion[];
   expiresAt: number;
 }
 
@@ -33,6 +34,7 @@ export interface AgentFields {
   agentId: string;
   codeDigest: string;
   presentationKey: string;
+  results: Results;
   expiresAt: number;
 }
 
@@ -47,6 +49,7 @@ export function masterAttestParams(f: MasterFields, uids: SchemaUids): AttestPar
       assessmentVersion: f.assessmentVersion,
       assessmentHash: f.assessmentHash,
       scope: f.scope,
+      criteria: canonicalJson(f.criteria),
     }),
   };
 }
@@ -57,7 +60,7 @@ export function agentAttestParams(f: AgentFields, uids: SchemaUids): AttestParam
     recipient: f.presentationKey,
     expirationTime: BigInt(f.expiresAt),
     refUID: f.masterCertificateUid,
-    data: encodeAgent({ agentId: f.agentId, codeDigest: f.codeDigest, reportHash: reportHash(f.report) }),
+    data: encodeAgent({ agentId: f.agentId, codeDigest: f.codeDigest, reportHash: reportHash(f.report), results: canonicalJson(f.results) }),
   };
 }
 
@@ -79,7 +82,7 @@ export const revokeMessage = (schema: string, uid: string, nonce: bigint, deadli
 });
 
 // The SDK keeps the version-specific EIP-712 types private; read them to verify locally.
-const typesOf = (d: Delegated, key: 'attestType' | 'revokeType') =>
+export const typesOf = (d: Delegated, key: 'attestType' | 'revokeType') =>
   (d as unknown as Record<string, { primaryType: string; types: Record<string, unknown> }>)[key];
 
 export function verifyAttestSignature(

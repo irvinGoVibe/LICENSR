@@ -6,7 +6,8 @@
 Модуль сертификации ([STORY-0001](../stories/story-0001-certification-module.md)) реализован
 в `services/certification/`: TypeScript, Node.js 22 LTS, npm, Hono, EAS SDK, сеть Base mainnet,
 хостинг Vercel Functions ([deployment](deployment.md)). Состояние: код и локальные тесты есть,
-схемы не зарегистрированы, сервис развёрнут на https://licensr-certification.vercel.app.
+схемы зарегистрированы в Base mainnet ([eas-schemas](contracts/eas-schemas.md)), сервис и демо-страница
+`/stand` развёрнуты на https://licensr-certification.vercel.app.
 
 Команды выполняются из `services/certification/`.
 

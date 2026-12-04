@@ -15,7 +15,18 @@ import {
   type MasterFields,
   type Report,
 } from './requests.js';
-import { decodeAccreditation, decodeAgent, decodeMaster, encodeAccreditation, reportHash } from './schemas.js';
+import {
+  criteriaError,
+  decodeAccreditation,
+  decodeAgent,
+  decodeMaster,
+  encodeAccreditation,
+  parseJson,
+  reportHash,
+  resultsError,
+  type Criterion,
+  type Results,
+} from './schemas.js';
 import { eq, verifyChain, type ChainLinks } from './verify.js';
 
 // API v0 — internal/wiki/architecture/contracts/certification-api.md
@@ -155,8 +166,11 @@ export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.no
       assessmentVersion: str(b, 'assessmentVersion'),
       assessmentHash: b32(b, 'assessmentHash'),
       scope: str(b, 'scope'),
+      criteria: b.criteria as Criterion[],
       expiresAt: time(b, 'expiresAt'),
     };
+    const ce = criteriaError(f.criteria);
+    if (ce) throw bad(ce);
     const issuer = addr(b, 'issuer');
     const acc = await load(f.accreditationUid, [uids.accreditation], 'accreditation');
     checkParents({ accreditation: acc }, issuer, f.scope);
@@ -174,6 +188,7 @@ export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.no
       agentId: str(b, 'agentId'),
       codeDigest: b32(b, 'codeDigest'),
       presentationKey: addr(b, 'presentationKey'),
+      results: b.results as Results,
       expiresAt: time(b, 'expiresAt'),
     };
     const issuer = addr(b, 'issuer');
@@ -192,6 +207,8 @@ export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.no
       report.assessmentVersion !== m.assessmentVersion
     )
       throw new ApiError(422, 'report_mismatch', 'report agentId, codeDigest or assessment differ from the certificate');
+    const re = resultsError(parseJson<Criterion[]>(m.criteria) ?? [], f.results);
+    if (re) throw new ApiError(422, 'results_invalid', re);
 
     const acc = await chain.getAttestation(master.refUID);
     if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
@@ -243,8 +260,13 @@ export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.no
       ...r,
       issuer: accreditation?.recipient ?? null,
       scope: accData?.scope ?? m?.scope ?? null,
-      agent: { agentId: ag?.agentId ?? null, codeDigest: ag?.codeDigest ?? null, presentationKey: agent.recipient },
-      assessment: m && { id: m.assessmentId, version: m.assessmentVersion, hash: m.assessmentHash },
+      agent: {
+        agentId: ag?.agentId ?? null,
+        codeDigest: ag?.codeDigest ?? null,
+        presentationKey: agent.recipient,
+        results: ag ? parseJson<Results>(ag.results) : null,
+      },
+      assessment: m && { id: m.assessmentId, version: m.assessmentVersion, hash: m.assessmentHash, criteria: parseJson<Criterion[]>(m.criteria) },
       chain: {
         accreditation: link(accreditation),
         master: link(master),

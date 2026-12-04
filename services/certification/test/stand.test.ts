@@ -1,4 +1,4 @@
-import { Wallet } from 'ethers';
+import { Signature, Wallet } from 'ethers';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/api.js';
 import { mountStand } from '../src/stand.js';
@@ -33,7 +33,7 @@ describe('demo stand', () => {
     const { app, call } = setup();
     const page = await app.request('/stand');
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('Стенд сертификации');
+    expect(await page.text()).toContain('Licensr Certification Stand');
     expect((await call('GET', '/stand/info')).status).toBe(401);
     expect((await call('POST', '/stand/sign', { kind: 'master', fields: {} })).status).toBe(401);
     expect((await call('GET', '/stand/info', undefined, true)).json).toEqual({
@@ -47,14 +47,14 @@ describe('demo stand', () => {
     expect(acc.status).toBe(201);
 
     const master = await call('POST', '/master-certificates', await sign('master', {
-      accreditationUid: acc.json.uid, assessmentId: 'a', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'A', expiresAt: 0,
+      accreditationUid: acc.json.uid, assessmentId: 'a', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'A', criteria: [{ key: 'q', min: 1 }], expiresAt: 0,
     }));
     expect(master.status).toBe(201);
 
     const agent = await call('POST', '/agent-certificates', await sign('agent', {
       masterCertificateUid: master.json.uid,
       report: { assessmentId: 'a', assessmentVersion: '1.0', agentId: 'x', codeDigest: h('8'), outcome: 'passed' },
-      agentId: 'x', codeDigest: h('8'), presentationKey: holder.address, expiresAt: 0,
+      agentId: 'x', codeDigest: h('8'), presentationKey: holder.address, results: { q: 3 }, expiresAt: 0,
     }));
     expect(agent.status).toBe(201);
 
@@ -67,5 +67,30 @@ describe('demo stand', () => {
     v = await call('GET', `/certificates/${agent.json.uid}/verify`);
     expect(v.json.status).toBe('revoked');
     expect(v.json.failedLink).toBe('agent');
+  });
+});
+
+describe('stand typed data for an external wallet', () => {
+  it('signature over the returned typed data is accepted by the API', async () => {
+    const { call } = setup();
+    const own = Wallet.createRandom(); // the issuer's own wallet, unknown to the server
+    const acc = await call('POST', '/accreditations', { issuer: own.address, methodologyId: 'm', scope: 'A', expiresAt: 0 }, true);
+    const fields = {
+      accreditationUid: acc.json.uid, assessmentId: 'a', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'A',
+      criteria: [{ key: 'q' }], expiresAt: 0,
+    };
+    const td = (await call('POST', '/stand/typed-data', { kind: 'master', fields, signer: own.address }, true)).json;
+    const { EIP712Domain: _, ...types } = td.typedData.types;
+    const sig = Signature.from(await own.signTypedData(td.typedData.domain, types, td.typedData.message));
+    const res = await call('POST', '/master-certificates', { ...td.body, signature: { v: sig.v, r: sig.r, s: sig.s } });
+    expect(res.status).toBe(201);
+  });
+});
+
+describe('stand holder certificates', () => {
+  it('requires a valid address and the admin token', async () => {
+    const { call } = setup();
+    expect((await call('GET', `/stand/holder-certificates?address=${holder.address}`)).status).toBe(401);
+    expect((await call('GET', '/stand/holder-certificates?address=nope', undefined, true)).status).toBe(400);
   });
 });
