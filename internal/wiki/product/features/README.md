@@ -17,6 +17,7 @@ ID: `FEAT-0001`, сохраняется при переименовании.
 | FEAT-0002 | [Аттестация сертификанта и калибровка AI-асессора](feat-0002-evaluation-and-calibration.md) |
 | FEAT-0003 | [Выпуск, проверка и отзыв сертификата](feat-0003-certificate-lifecycle.md) |
 | FEAT-0004 | [Проверка сертификата и допуск акцептором](feat-0004-certificate-consumption.md) |
+| FEAT-0005 | [Каталог агентов и поиск через MCP](feat-0005-agent-discovery.md) |
 
 ## Связи
 
