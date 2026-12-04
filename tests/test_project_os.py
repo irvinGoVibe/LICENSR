@@ -59,6 +59,20 @@ class KnowledgeTests(unittest.TestCase):
         save(self.root, "internal/wiki/product/features/broken.md", record("feature", "FEAT-0001"))
         self.assertIn("invalid lifecycle", self.errors())
 
+    def test_glossary_requires_frontmatter_and_appears_in_catalog(self):
+        path = "internal/wiki/product/glossary.md"
+        target = self.root / path
+        target.parent.mkdir(parents=True)
+        target.write_text("# Glossary\n")
+        self.assertIn(f"{path}: missing frontmatter", self.errors())
+
+        metadata = record("reference", "DOC-0004", version="v6")
+        save(self.root, path, metadata)
+        self.assertEqual(self.errors(), "")
+        entry, = catalog(self.root)["documents"]
+        self.assertEqual(entry["path"], path)
+        self.assertEqual(entry["metadata"], metadata)
+
     def test_public_links_cannot_reach_internal(self):
         (self.root / "internal").mkdir()
         (self.root / "internal/secret.md").write_text("private")

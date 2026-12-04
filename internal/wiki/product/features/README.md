@@ -13,10 +13,10 @@ ID: `FEAT-0001`, сохраняется при переименовании.
 
 | ID | Возможность |
 |---|---|
-| FEAT-0001 | [Методологии и программы сертификации](feat-0001-certification-methodology.md) |
-| FEAT-0002 | [Оценка агента и калибровка валидаторов](feat-0002-evaluation-and-calibration.md) |
+| FEAT-0001 | [Методологии и версии аттестации](feat-0001-certification-methodology.md) |
+| FEAT-0002 | [Аттестация сертификанта и калибровка AI-асессора](feat-0002-evaluation-and-calibration.md) |
 | FEAT-0003 | [Выпуск, проверка и отзыв сертификата](feat-0003-certificate-lifecycle.md) |
-| FEAT-0004 | [Применение сертификата внешним сервисом](feat-0004-certificate-consumption.md) |
+| FEAT-0004 | [Проверка сертификата и допуск акцептором](feat-0004-certificate-consumption.md) |
 
 ## Связи
 

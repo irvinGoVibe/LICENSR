@@ -1,4 +1,21 @@
-# Глоссарий
+---
+schema_version: 2
+id: "DOC-0004"
+project: "licensr"
+kind: "reference"
+title: "Глоссарий Licensr"
+version: "v6"
+status: "draft"
+authored_by: "agent"
+owner: "IrvinJang"
+updated_at: "2026-12-04"
+verified_at: null
+sources: ["internal/notes/research/licensr-product-sources.md", "https://github.com/irvinGoVibe/LICENSR/blob/197b9d2f840b9f9c48a6b7bf25c1b6f91d436161/internal/wiki/product/glossary.md"]
+feature_ids: ["FEAT-0001", "FEAT-0002", "FEAT-0003", "FEAT-0004"]
+related_ids: ["JOURNEY-0001"]
+---
+
+# Глоссарий Licensr
 
 ## Project OS
 
@@ -12,17 +29,14 @@
 ## Licensr
 
 Главная цепочка: **Methodology → Assessment (AI assessor) → Certificate**.
-Эксперт приносит методологию, Licensr превращает её в аттестацию, агент проходит
-аттестацию и получает сертификат за подписью эксперта, принимающий сервис (acceptor)
-решает, что сертификат открывает.
-
-Одной фразой: *An expert writes the methodology and issues certificates through Licensr;
-Licensr runs the assessment and handles issuance; the agent holds the certificate under
-its ENS name; any x402 service accepts it before the 402 if it trusts that expert.*
+Licensr аккредитует эмитента. Эмитент приносит методологию и готовит алгоритм
+проверки. Сертификант подаёт заявку эмитенту и проходит аттестацию на стенде Licensr.
+После успешного исхода эмитент выпускает сертификат. Акцептор проверяет
+предъявленный сертификат и решает, допускать ли сертификанта к работе.
 
 Наружу пишем канон EN, он стоит в скобках у термина. Один термин на одно понятие.
-Источник «Словарь v5» — словарь терминов Licensr v5 и описание ролей v3 от 04.12.2026
-(решения владельца, роли согласованы с командой).
+Источник «Словарь v5» — [предыдущая редакция глоссария](https://github.com/irvinGoVibe/LICENSR/blob/197b9d2f840b9f9c48a6b7bf25c1b6f91d436161/internal/wiki/product/glossary.md).
+Источник новой модели ролей — [уточнение владельца в чате проекта](../../notes/research/licensr-product-sources.md).
 
 ### Решения
 
@@ -34,22 +48,27 @@ its ENS name; any x402 service accepts it before the 402 if it trusts that exper
 | 4 | Сертификат (Certificate), не licence. «Licensr» только бренд | Словарь v5 |
 | 5 | Агент (Agent), не скрипт. Что именно проверили, задаёт версия агента (agent version) | Словарь v5 |
 | 6 | AI-асессор (AI assessor) вместо AI judge, validator, expert twin. Первое упоминание полностью: «an AI assessor calibrated on the expert» | Словарь v5 |
-| 7 | Код использует те же термины: `src/assessment`, `src/assessor`, `assessment.{id,version,author}`, ENS-ключи `io.evallens.certificate.*`, команды `npm run assess`, `assess:all`, `calibrate`. Поверхность интеграции согласуется отдельно | Словарь v5 |
-| 8 | Четыре роли: Expert (issuer), Licensr (infrastructure), Agent (holder), Service (acceptor). Эмитент — эксперт, своим ключом; Licensr только инфраструктура выпуска. Licensor / licensee не используем: на слух сливаются с Licensr. Agent owner упразднён, ключ держит агент | Словарь v5 |
+| 7 | Имена для будущей реализации: `src/assessment`, `src/assessor`, `assessment.{id,version,author}`, ENS-ключи `io.evallens.certificate.*`, команды `npm run assess`, `assess:all`, `calibrate`. Контракт интеграции согласуется отдельно | Словарь v5 |
 
 ### Роли
 
 | Термин | Значение | Источник |
 |---|---|---|
-| Эксперт, эмитент (Expert (issuer)) | Пишет методологию, размечает примеры для калибровки, утверждает версии аттестации, своим ключом подписывает и отзывает сертификаты. Отвечает за сертификат своим именем. Не говорим: licensor, лицензиар, methodology author как отдельная роль, методист | Словарь v5; [Методологии](features/feat-0001-certification-methodology.md) |
-| Licensr, инфраструктура выпуска (Licensr (infrastructure)) | Проводит аттестацию на стенде, хранит доказательства, калибрует AI-асессора, готовит сертификат на подпись эксперту, отправляет запись в сеть, ведёт реестр и отзыв. Сертификаты сам не выдаёт и не решает, что они открывают. Не говорим: эмитент, evaluation provider, агент-сертификатор | Словарь v5; [Обзор](overview.md) |
-| Агент, держатель (Agent (holder)) | Проходит аттестацию, держит сертификат и ключ, к которому он привязан, предъявляет его через своё ENS-имя. Кошелёк, ENS-имя, опционально ERC-8004 id. Оценивается поведение, а не наличие AI внутри. Не говорим: licensee, лицензиат, скрипт, бот, участник | Словарь v5; [Путь сертификации](journeys/journey-0001-agent-certification.md) |
-| Принимающий сервис (Service (acceptor)) | Платный x402 API, маркетплейс, протокол. До ответа 402 проверяет (verify) сертификат: эмитента, аттестацию, срок, отзыв. Выбирает, каким экспертам доверять, и по своей политике решает, что открывает сертификат. Не говорим: verifier как роль, relying party, receiving service, принимающая сторона | Словарь v5; [Применение](features/feat-0004-certificate-consumption.md) |
+| Аккредитатор (Accreditor) | Licensr подтверждает право эмитента выдавать сертификаты по его методологии. Licensr проводит аттестацию на стенде, хранит доказательства, калибрует AI-асессора и обеспечивает инфраструктуру выпуска, реестра и отзыва | [Обзор](overview.md) · [Жизненный цикл сертификата](features/feat-0003-certificate-lifecycle.md) |
+| Эмитент (Issuer) | Эксперт, который готовит методологию и алгоритм проверки, размечает примеры для калибровки и утверждает версии аттестации. После аккредитации выпускает материнский сертификат, подписывает сертификаты успешно прошедших аттестацию сертификантов и может отозвать выданные сертификаты | [Методологии](features/feat-0001-certification-methodology.md) · [Жизненный цикл сертификата](features/feat-0003-certificate-lifecycle.md) |
+| Сертификант (Certificant) | Агент с момента подачи заявки. Обращается к выбранному эмитенту, проходит аттестацию и после выдачи предъявляет сертификат акцептору. Управляет ключом, с которым связан сертификат | [Путь сертификации](journeys/journey-0001-agent-certification.md) |
+| Акцептор (Acceptor) | Сервис, который выбирает, каким эмитентам и методологиям доверять, проверяет предъявленный сертификат и решает, какой доступ он открывает. Для платного x402 API проверка новой задачи выполняется до ответа `402` | [Применение](features/feat-0004-certificate-consumption.md) |
 
-AI-асессор — компонент внутри Licensr, а не роль. Эксперт и принимающий сервис
-могут быть одной организацией или разными.
-Глаголы: expert **issues**, agent **holds**, service **accepts** (и **verifies** как шаг
-проверки), Licensr **runs the assessment** и **handles issuance**.
+Роль сертификанта сохраняется на всех этапах. «Заявитель» описывает этап подачи
+заявки, а «держатель сертификата» описывает сертификанта после выпуска. Статусы пути —
+`Applied`, `Under assessment` и `Certified`. Исход конкретной аттестации хранится
+отдельно.
+
+AI-асессор — компонент внутри Licensr. Одна организация может совмещать роли
+эмитента и акцептора.
+
+*A Certificant is an agent that applies to an Issuer, undergoes assessment,
+and presents its certificate to an Acceptor once the Issuer issues it.*
 
 ### Методология и аттестация
 
@@ -84,13 +103,18 @@ AI-асессор — компонент внутри Licensr, а не роль.
 
 | Термин | Значение | Источник |
 |---|---|---|
-| Сертификат (Certificate) | Запись эксперта-эмитента, подписанная его ключом: эта версия агента прошла эту версию аттестации в эту дату; исходы, хэш отчёта, срок, отзыв. Не говорим: licence, лицензия, бейдж, паспорт, «Licensr выдаёт сертификат» | Словарь v5; [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
+| Аккредитация (Accreditation) | Подтверждение Licensr права эмитента выдавать сертификаты в согласованной области | [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
+| Материнский сертификат (Parent certificate) | Запись, которую эмитент выпускает после аккредитации. Она связывает сертификаты сертификанта с полномочиями эмитента | [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
+| Сертификат (Certificate) | Подписанная эмитентом запись о прохождении версией агента конкретной версии аттестации. Содержит исходы, хеш отчёта, срок и сведения для проверки отзыва | Словарь v5 · [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
+| Агент (Agent) | Исполняемая система, чьё поведение проверяется при аттестации. В процессе сертификации выполняет роль сертификанта. Критерии применяются к наблюдаемому поведению независимо от наличия AI | Словарь v5 · [Роли](#роли) |
 | Версия агента (Agent version) | Что именно проверили: сборка кода и её digest | Словарь v5 |
 | Digest кода (Code digest) | Хэш проверенных файлов агента | Словарь v5 |
 | Срок действия (Expiry) | Период, после которого сертификат истекает | Словарь v5; [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Отзыв (Revocation) | Эксперт-эмитент отзывает сертификат, запись отправляет Licensr; следующая новая задача агента получает отказ | Словарь v5; [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
-| Гейт (Gate) | Проверка сертификата принимающим сервисом на каждую новую задачу, до цены | Словарь v5; [Применение](features/feat-0004-certificate-consumption.md) |
-| Политика доступа (Access policy) | Что сервис даёт по сертификату: допуск, лимиты, приоритет. Решает сервис | Словарь v5; [Применение](features/feat-0004-certificate-consumption.md) |
+| Гейт (Gate) | Проверка сертификата акцептором на каждую новую задачу, до расчёта цены | Словарь v5 · [Применение](features/feat-0004-certificate-consumption.md) |
+| Политика доступа (Access policy) | Допуск, лимиты и приоритет, которые акцептор предоставляет по сертификату | Словарь v5 · [Применение](features/feat-0004-certificate-consumption.md) |
+| Допуск к работе (Access granted) | Подтверждение акцептора, что сертификант допущен к конкретной задаче | [Технический контекст](../architecture/technical-context.md) |
+| Работа выполнена (Work completed) | Подтверждение акцептора, что работа по допущенной задаче завершена и её результат принят | [Технический контекст](../architecture/technical-context.md) |
 
 ### Деньги и стейк
 
@@ -103,8 +127,8 @@ AI-асессор — компонент внутри Licensr, а не роль.
 Запись в сети называется «ончейн-запись сертификата»; «EAS attestation» — только имя технологии.
 
 Устаревшее, не используем: licence / лицензия для сертификата, licensor / licensee,
-лицензиар / лицензиат, agent owner, владелец агента, verifier как роль, receiving service,
-принимающая сторона, relying party, «Licensr выдаёт сертификат», methodology owner,
+лицензиар / лицензиат, agent owner, владелец агента как роль, verifier как роль,
+receiving service, принимающая сторона, relying party, methodology owner,
 methodology author, exam / экзамен, AI judge / AI-судья, validator / валидатор,
 expert twin, script / скрипт, автоматизация, программа, exam author.
 

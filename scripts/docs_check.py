@@ -16,7 +16,7 @@ PREFIXES = {"feature": "FEAT", "story": "STORY", "decision": "DEC", "adr": "ADR"
             "release": "REL", "note": "NOTE", "journey": "JOURNEY", "reference": "DOC"}
 REQUIRED = {"schema_version", "id", "project", "kind", "title", "status", "authored_by",
             "owner", "updated_at", "verified_at", "sources"}
-SERVICE = {"wiki/index.md", "wiki/product/glossary.md", "wiki/architecture/development.md"}
+SERVICE = {"wiki/index.md", "wiki/architecture/development.md"}
 
 
 def markdown_files(root):

@@ -1,6 +1,6 @@
 # LICENSR — карта проекта
 
-LICENSR позволяет тестировать автоматизации по экспертным программам и выдавать проверяемые сертификаты по результатам испытаний.
+Licensr аккредитует эмитентов, проводит аттестацию агентов по их методологиям и помогает выпускать проверяемые сертификаты.
 
 Язык: Русский. Создан: 2026-12-04.
 Репозиторий: [irvinGoVibe/LICENSR](https://github.com/irvinGoVibe/LICENSR).
@@ -13,6 +13,7 @@ Linear: не подключён.
 |---|---|
 | Что происходит | [STATE](internal/STATE.md) и подтверждающие источники |
 | Что умеет продукт | [Product](internal/wiki/product/README.md), [Features](internal/wiki/product/features/README.md) |
+| Как называются роли и термины | [Глоссарий Licensr](internal/wiki/product/glossary.md) |
 | Как пользователь достигает цели | [Journeys](internal/wiki/product/journeys/README.md) и связанные Features |
 | Общие компоненты и визуальные правила | [Design](internal/wiki/design/README.md) |
 | Как изменить UI | [UI changes](internal/wiki/processes/ui-changes.md) |
