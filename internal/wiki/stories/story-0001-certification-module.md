@@ -131,7 +131,7 @@ Unit-тесты (`vitest`) покрывают `verify.ts` и проверки з
 |---|---|---|
 | ac-full-chain-valid | да | Полная цепочка → `valid` |
 | ac-not-passed | да | `failed` → `422 report_not_passed`, UID не создан |
-| ac-no-accreditation | да | Неаккредитованный ключ и отозванная аккредитация → `403` |
+| ac-no-accreditation | да | Неаккредитованный ключ → `403 issuer_not_accredited`; отозванная аккредитация → `422 parent_invalid` |
 | ac-revoked-agent | да | Отзыв через `/revocations` → `revoked`, `failedLink: agent` |
 | ac-revoked-chain | да | Отзыв аккредитации → `revoked`, `failedLink: accreditation` |
 | ac-expired | да | Звено с `expiresAt` = сейчас + 60 с, ожидание → `expired` |
@@ -179,11 +179,6 @@ Base Sepolia — `npm run e2e` не запускался: нет ключа Lice
 Неблокирующие:
 
 Not decided: [report-format] Какой формат отчёта аттестации заменит тестовый JSON, когда появится модуль аттестации?
-
-Not decided: [revoked-accreditation-code] Какой ответ на Master Certificate при отозванной аккредитации?
-[План проверки](#план-проверки) ожидает `403`, а [контракт API](../architecture/contracts/certification-api.md#общие-правила)
-относит отозванного родителя к `422 parent_invalid`. Реализация следует контракту: `422 parent_invalid`,
-транзакция не отправляется; неаккредитованный адрес — `403 issuer_not_accredited`.
 
 ## Definition of Done
 - [ ] Критерии проверены на Base Sepolia, evidence (UID записей, вывод тестов) сохранено.
