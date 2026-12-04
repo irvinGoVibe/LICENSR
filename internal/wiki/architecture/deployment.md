@@ -7,7 +7,7 @@ title: "Развёртывание и эксплуатация сервиса с
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/wiki/stories/story-0001-certification-module.md"]
 approved_by: null
@@ -51,6 +51,10 @@ Production на mainnet вне MVP. Все среды MVP пишут в одну
 | `SCHEMA_UID_AGENT` | Нет | UID схемы |
 | `LICENSR_PRIVATE_KEY` | **Да** | Ключ Licensr: подписывает аккредитации, платит газ |
 | `ADMIN_TOKEN` | **Да** | Доступ к admin-методам |
+
+`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base Sepolia. `PORT` — только для локального
+сервера. `ISSUER_PRIVATE_KEY` и `API_URL` читают только скрипты эмитента и e2e, сервису они не нужны.
+Шаблон — [`services/certification/.env.example`](../../../services/certification/.env.example).
 
 Доверенный адрес Licensr выводится из `LICENSR_PRIVATE_KEY`. Локально значения
 лежат в `.env`, в Vercel — в Environment Variables проекта. В Git — только

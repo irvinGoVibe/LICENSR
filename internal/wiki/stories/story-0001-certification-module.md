@@ -7,7 +7,7 @@ title: "MVP модуля сертификации: аккредитация, в�
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/architecture/technical-context.md", "internal/wiki/product/first-release-modules.md", "internal/wiki/product/glossary.md"]
 approved_by: null
@@ -15,7 +15,7 @@ approval_ref: null
 feature_ids: ["FEAT-0003"]
 primary_feature: "FEAT-0003"
 feature_exemption: null
-delivery_status: "backlog"
+delivery_status: "in_review"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
@@ -131,7 +131,7 @@ Unit-тесты (`vitest`) покрывают `verify.ts` и проверки з
 |---|---|---|
 | ac-full-chain-valid | да | Полная цепочка → `valid` |
 | ac-not-passed | да | `failed` → `422 report_not_passed`, UID не создан |
-| ac-no-accreditation | да | Неаккредитованный ключ и отозванная аккредитация → `403` |
+| ac-no-accreditation | да | Неаккредитованный ключ → `403 issuer_not_accredited`; отозванная аккредитация → `422 parent_invalid` |
 | ac-revoked-agent | да | Отзыв через `/revocations` → `revoked`, `failedLink: agent` |
 | ac-revoked-chain | да | Отзыв аккредитации → `revoked`, `failedLink: accreditation` |
 | ac-expired | да | Звено с `expiresAt` = сейчас + 60 с, ожидание → `expired` |
@@ -146,25 +146,30 @@ Unit-тесты (`vitest`) покрывают `verify.ts` и проверки з
 - Секреты только в env, не в репозитории.
 
 ## Влияние на документацию
-- [development](../architecture/development.md): стек, команды установки, запуска и тестов — при реализации.
+- [development](../architecture/development.md): стек, команды установки, запуска и тестов — сделано.
 - [Технический контекст](../architecture/technical-context.md): выбранные стек, сеть и форма для модуля — сделано.
-- Контракты [API](../architecture/contracts/certification-api.md) и [схем EAS](../architecture/contracts/eas-schemas.md), [deployment](../architecture/deployment.md) — созданы; при реализации сверить с кодом, внести UID схем и адрес Licensr.
+- Контракты [API](../architecture/contracts/certification-api.md) и [схем EAS](../architecture/contracts/eas-schemas.md), [deployment](../architecture/deployment.md) — созданы и сверены с кодом; UID схем и адрес Licensr вносятся после регистрации on-chain (не выполнена).
 - FEAT-0003: `availability` и `lifecycle` — только после проверки и выпуска.
 
 ## План Linear
 Linear не подключён. Задачи не создаются; tracking ведётся в Git.
 
 ## Проверка
-| AC | Результат | Evidence |
-|---|---|---|
-| STORY-0001/ac-full-chain-valid | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-not-passed | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-no-accreditation | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-revoked-agent | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-revoked-chain | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-expired | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-wrong-scope | not_run | Проверка ещё не выполнена |
-| STORY-0001/ac-foreign-signer | not_run | Проверка ещё не выполнена |
+Реализация: `services/certification/`, ветка `feat/story-0001-certification`.
+Локально — `npm test` (vitest, EAS заменён фейком в памяти, без сети), 05.12.2026, 24 теста pass.
+Base Sepolia — `npm run e2e` не запускался: нет ключа Licensr с тестовым ETH и не зарегистрированы схемы.
+Критерий считается выполненным только после сквозного прогона на Base Sepolia (Definition of Done).
+
+| AC | Локально (vitest) | Base Sepolia (e2e) | Evidence |
+|---|---|---|---|
+| STORY-0001/ac-full-chain-valid | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-full-chain-valid]` |
+| STORY-0001/ac-not-passed | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-not-passed]` |
+| STORY-0001/ac-no-accreditation | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-no-accreditation]` |
+| STORY-0001/ac-revoked-agent | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-revoked-agent]` |
+| STORY-0001/ac-revoked-chain | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-revoked-chain]` |
+| STORY-0001/ac-expired | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-expired]` |
+| STORY-0001/ac-wrong-scope | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-wrong-scope]` |
+| STORY-0001/ac-foreign-signer | pass | not_run | `test/*.test.ts` `[spec:STORY-0001/ac-foreign-signer]` |
 
 ## Выпуск и откат
 Среда — Base Sepolia, только тестовые записи. Сервис разворачивается в Vercel по [deployment](../architecture/deployment.md).
@@ -181,4 +186,5 @@ Not decided: [report-format] Какой формат отчёта аттеста
 - [ ] Результат принят, статус выпуска указан отдельно.
 
 ## Пакет изменения
-Пока один файл. Реализация, PR и QA-прогоны добавляются ссылками.
+Реализация — [`services/certification/`](../../../services/certification/README.md), ветка `feat/story-0001-certification`.
+QA-прогоны добавляются ссылками.

@@ -1,0 +1,105 @@
+// End-to-end scenario on Base Sepolia (STORY-0001 "План проверки").
+// Runs the service in-process against real EAS; prints UIDs and statuses per AC.
+// Needs .env with LICENSR_PRIVATE_KEY (with Base Sepolia test ETH), ADMIN_TOKEN, SCHEMA_UID_*.
+// ISSUER_PRIVATE_KEY is optional (random key if empty; the issuer needs no ETH).
+// Usage: npm run e2e
+import 'dotenv/config';
+import { Wallet } from 'ethers';
+import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { createEasChain } from '../src/eas.js';
+import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
+import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
+import { issuerSigner } from './common.js';
+
+const config = loadConfig();
+const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey });
+const app = createApp({ config, chain });
+const issuer = process.env.ISSUER_PRIVATE_KEY ? new Wallet(process.env.ISSUER_PRIVATE_KEY) : Wallet.createRandom();
+const stranger = Wallet.createRandom();
+const holder = Wallet.createRandom();
+const sign = issuerSigner(issuer);
+const signStranger = issuerSigner(stranger);
+const uids = config.schemaUids;
+const h = (c: string) => '0x' + c.repeat(64);
+const now = () => Math.floor(Date.now() / 1000);
+
+const results: { ac: string; result: 'pass' | 'fail'; evidence: string }[] = [];
+function check(ac: string, ok: boolean, evidence: string) {
+  results.push({ ac, result: ok ? 'pass' : 'fail', evidence });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${ac}: ${evidence}`);
+}
+
+async function call(method: string, path: string, body?: unknown, admin = false) {
+  const res = await app.request(path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(admin ? { authorization: `Bearer ${config.adminToken}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  console.log(`  ${method} ${path} → ${res.status} ${JSON.stringify(json)}`);
+  return { status: res.status, json };
+}
+
+const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId: 'e2e-agent', codeDigest: h('8'), outcome });
+const masterFields = (accreditationUid: string, expiresAt = 0): MasterFields => ({
+  accreditationUid, assessmentId: 'e2e-assessment', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'e2e-scope-A', expiresAt,
+});
+const agentFields = (masterCertificateUid: string, outcome = 'passed', expiresAt = 0): AgentFields => ({
+  masterCertificateUid, report: report(outcome), agentId: 'e2e-agent', codeDigest: h('8'), presentationKey: holder.address, expiresAt,
+});
+
+async function chainOf(expiresAt = 0) {
+  const acc = await call('POST', '/accreditations', { issuer: issuer.address, methodologyId: 'e2e-methodology', scope: 'e2e-scope-A', expiresAt }, true);
+  const master = await call('POST', '/master-certificates', await signMaster(await sign(), masterFields(acc.json.uid, expiresAt)));
+  const agent = await call('POST', '/agent-certificates', await signAgent(await sign(), agentFields(master.json.uid, 'passed', expiresAt)));
+  return { accUid: acc.json.uid as string, masterUid: master.json.uid as string, agentUid: agent.json.uid as string };
+}
+
+console.log(`Licensr ${config.licensrAddress}, issuer ${issuer.address}`);
+
+// Expiring chain first, so the wait overlaps with the rest of the scenario.
+const expiring = await chainOf(now() + 60);
+
+const main = await chainOf();
+let v = await call('GET', `/certificates/${main.agentUid}/verify`);
+check('ac-full-chain-valid', v.json.status === 'valid', `agent ${main.agentUid} → ${v.json.status}`);
+
+v = await call('GET', `/certificates/${main.agentUid}/verify?scope=e2e-scope-B`);
+check('ac-wrong-scope', v.json.status === 'out_of_scope', `scope=B → ${v.json.status}`);
+
+const failed = await call('POST', '/agent-certificates', await signAgent(await sign(), agentFields(main.masterUid, 'failed')));
+check('ac-not-passed', failed.status === 422 && failed.json.error?.code === 'report_not_passed' && !failed.json.uid, `failed → ${failed.status}`);
+
+const foreign = await chain.attest(agentAttestParams(agentFields(main.masterUid), uids));
+v = await call('GET', `/certificates/${foreign.uid}/verify`);
+check('ac-foreign-signer', v.json.status === 'invalid_chain', `Licensr-signed agent ${foreign.uid} → ${v.json.status}`);
+
+const unaccredited = await call('POST', '/master-certificates', await signMaster(await signStranger(), masterFields(main.accUid)));
+
+await call('POST', '/revocations', await signRevocation(await sign(), uids.agent, main.agentUid));
+v = await call('GET', `/certificates/${main.agentUid}/verify`);
+check('ac-revoked-agent', v.json.status === 'revoked' && v.json.failedLink === 'agent', `${v.json.status}/${v.json.failedLink}`);
+
+const second = await call('POST', '/agent-certificates', await signAgent(await sign(), agentFields(main.masterUid)));
+await call('POST', `/accreditations/${main.accUid}/revoke`, {}, true);
+v = await call('GET', `/certificates/${second.json.uid}/verify`);
+check('ac-revoked-chain', v.json.status === 'revoked' && v.json.failedLink === 'accreditation', `${v.json.status}/${v.json.failedLink}`);
+
+const revokedAcc = await call('POST', '/master-certificates', await signMaster(await sign(), masterFields(main.accUid)));
+check(
+  'ac-no-accreditation',
+  unaccredited.status === 403 && revokedAcc.status >= 400 && !revokedAcc.json.uid,
+  `non-accredited → ${unaccredited.status}, revoked accreditation → ${revokedAcc.status}`,
+);
+
+const exp = await chain.getAttestation(expiring.accUid);
+const sleepS = Math.max(0, Number(exp!.expirationTime) - now() + 5);
+console.log(`waiting ${sleepS}s for expiry…`);
+await new Promise((r) => setTimeout(r, sleepS * 1000));
+v = await call('GET', `/certificates/${expiring.agentUid}/verify`);
+check('ac-expired', v.json.status === 'expired', `${v.json.status}/${v.json.failedLink}`);
+
+console.log('\nSummary:');
+console.table(results);
+process.exit(results.every((r) => r.result === 'pass') ? 0 : 1);

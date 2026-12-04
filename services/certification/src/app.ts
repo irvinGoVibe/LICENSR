@@ -1,0 +1,257 @@
+import type { Signature } from '@ethereum-attestation-service/eas-sdk';
+import { ZERO_BYTES32 } from './sdk.js';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { AppConfig } from './config.js';
+import { ChainError, type Attestation, type Chain } from './eas.js';
+import {
+  agentAttestParams,
+  attestMessage,
+  masterAttestParams,
+  revokeMessage,
+  verifyAttestSignature,
+  verifyRevokeSignature,
+  type AgentFields,
+  type MasterFields,
+  type Report,
+} from './requests.js';
+import { decodeAccreditation, decodeAgent, decodeMaster, encodeAccreditation, reportHash } from './schemas.js';
+import { eq, verifyChain, type ChainLinks } from './verify.js';
+
+// API v0 — internal/wiki/architecture/contracts/certification-api.md
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: ContentfulStatusCode,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const bad = (message: string) => new ApiError(400, 'invalid_request', message);
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
+
+type Body = Record<string, unknown>;
+
+function str(b: Body, k: string): string {
+  const v = b[k];
+  if (typeof v !== 'string' || v === '') throw bad(`${k} must be a non-empty string`);
+  return v;
+}
+function addr(b: Body, k: string): string {
+  const v = str(b, k);
+  if (!ADDRESS.test(v)) throw bad(`${k} must be a 0x address`);
+  return v;
+}
+function b32(b: Body, k: string): string {
+  const v = str(b, k);
+  if (!BYTES32.test(v)) throw bad(`${k} must be bytes32 hex`);
+  return v.toLowerCase();
+}
+function time(b: Body, k: string): number {
+  const v = b[k];
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw bad(`${k} must be Unix seconds (0 = no expiry)`);
+  return v;
+}
+function sig(b: Body): Signature {
+  const s = b.signature as Body | undefined;
+  if (!s || typeof s !== 'object' || typeof s.v !== 'number') throw bad('signature must be { v, r, s }');
+  return { v: s.v, r: b32(s, 'r'), s: b32(s, 's') };
+}
+
+async function readJson(c: Context): Promise<Body> {
+  try {
+    const b = await c.req.json();
+    if (b && typeof b === 'object' && !Array.isArray(b)) return b as Body;
+  } catch {
+    /* fallthrough */
+  }
+  throw bad('body must be a JSON object');
+}
+
+export interface AppDeps {
+  config: AppConfig;
+  chain: Chain;
+  /** Current Unix time in seconds; injectable for tests. */
+  now?: () => bigint;
+}
+
+export function createApp({ config, chain, now = () => BigInt(Math.floor(Date.now() / 1000)) }: AppDeps) {
+  const app = new Hono();
+  const uids = config.schemaUids;
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
+    if (err instanceof ChainError)
+      return c.json({ error: { code: 'chain_unavailable', message: `RPC or EAS failed: ${err.message}` } }, 502);
+    console.error(err);
+    return c.json({ error: { code: 'internal_error', message: 'unexpected error' } }, 500);
+  });
+
+  const admin = (c: Context) => {
+    if (c.req.header('authorization') !== `Bearer ${config.adminToken}`)
+      throw new ApiError(401, 'unauthorized', 'missing or invalid admin token');
+  };
+
+  /** Reads an attestation and checks it is one of ours with the expected schema. */
+  async function load(uid: string, schemas: string[], what: string): Promise<Attestation> {
+    const a = BYTES32.test(uid) && uid !== ZERO_BYTES32 ? await chain.getAttestation(uid) : null;
+    if (!a || !schemas.some((s) => eq(s, a.schema))) throw new ApiError(404, 'not_found', `${what} ${uid} not found`);
+    return a;
+  }
+
+  /** Parent links must be valid now; otherwise 403/422 and no transaction is sent. */
+  function checkParents(links: ChainLinks, issuer: string, scope?: string) {
+    const acc = links.accreditation!;
+    if (!eq(acc.attester, config.licensrAddress) || !eq(acc.recipient, issuer))
+      throw new ApiError(403, 'issuer_not_accredited', `${issuer} is not the issuer accredited by ${acc.uid}`);
+    const r = verifyChain(links, { licensrAddress: config.licensrAddress, schemaUids: uids, now: now(), scope });
+    if (r.status === 'invalid_chain') throw new ApiError(403, 'issuer_not_accredited', r.reason!);
+    if (r.status !== 'valid') throw new ApiError(422, 'parent_invalid', r.reason!);
+  }
+
+  async function delegatedAttest(issuer: string, p: ReturnType<typeof masterAttestParams>, b: Body) {
+    const signature = sig(b);
+    const deadline = BigInt(time(b, 'deadline'));
+    const [delegated, nonce] = await Promise.all([chain.getDelegated(), chain.getNonce(issuer)]);
+    if (!verifyAttestSignature(delegated, issuer, attestMessage(p, nonce, deadline), signature))
+      throw new ApiError(403, 'invalid_signature', 'signature does not match request data, issuer or current nonce');
+    return chain.attestByDelegation(p, issuer, signature, deadline);
+  }
+
+  // POST /accreditations — admin
+  app.post('/accreditations', async (c) => {
+    admin(c);
+    const b = await readJson(c);
+    const issuer = addr(b, 'issuer');
+    const data = encodeAccreditation({ methodologyId: str(b, 'methodologyId'), scope: str(b, 'scope') });
+    const r = await chain.attest({
+      schema: uids.accreditation,
+      recipient: issuer,
+      expirationTime: BigInt(time(b, 'expiresAt')),
+      refUID: ZERO_BYTES32,
+      data,
+    });
+    return c.json(r, 201);
+  });
+
+  // POST /accreditations/:uid/revoke — admin
+  app.post('/accreditations/:uid/revoke', async (c) => {
+    admin(c);
+    const a = await load(c.req.param('uid'), [uids.accreditation], 'accreditation');
+    return c.json(await chain.revoke(uids.accreditation, a.uid), 200);
+  });
+
+  // POST /master-certificates — issuer
+  app.post('/master-certificates', async (c) => {
+    const b = await readJson(c);
+    const f: MasterFields = {
+      accreditationUid: b32(b, 'accreditationUid'),
+      assessmentId: str(b, 'assessmentId'),
+      assessmentVersion: str(b, 'assessmentVersion'),
+      assessmentHash: b32(b, 'assessmentHash'),
+      scope: str(b, 'scope'),
+      expiresAt: time(b, 'expiresAt'),
+    };
+    const issuer = addr(b, 'issuer');
+    const acc = await load(f.accreditationUid, [uids.accreditation], 'accreditation');
+    checkParents({ accreditation: acc }, issuer, f.scope);
+    return c.json(await delegatedAttest(issuer, masterAttestParams(f, uids), b), 201);
+  });
+
+  // POST /agent-certificates — issuer
+  app.post('/agent-certificates', async (c) => {
+    const b = await readJson(c);
+    const report = b.report as Report | undefined;
+    if (!report || typeof report !== 'object' || Array.isArray(report)) throw bad('report must be an object');
+    const f: AgentFields = {
+      masterCertificateUid: b32(b, 'masterCertificateUid'),
+      report,
+      agentId: str(b, 'agentId'),
+      codeDigest: b32(b, 'codeDigest'),
+      presentationKey: addr(b, 'presentationKey'),
+      expiresAt: time(b, 'expiresAt'),
+    };
+    const issuer = addr(b, 'issuer');
+    if (report.outcome !== 'passed')
+      throw new ApiError(422, 'report_not_passed', `report outcome is "${String(report.outcome)}", issuance needs "passed"`);
+
+    const master = await load(f.masterCertificateUid, [uids.master], 'master certificate');
+    if (!eq(master.attester, issuer))
+      throw new ApiError(403, 'issuer_not_accredited', `master certificate is not signed by ${issuer}`);
+    const m = decodeMaster(master.data);
+    if (
+      report.agentId !== f.agentId ||
+      typeof report.codeDigest !== 'string' ||
+      !eq(report.codeDigest, f.codeDigest) ||
+      report.assessmentId !== m.assessmentId ||
+      report.assessmentVersion !== m.assessmentVersion
+    )
+      throw new ApiError(422, 'report_mismatch', 'report agentId, codeDigest or assessment differ from the certificate');
+
+    const acc = await chain.getAttestation(master.refUID);
+    if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
+    checkParents({ accreditation: acc, master }, issuer);
+    const r = await delegatedAttest(issuer, agentAttestParams(f, uids), b);
+    return c.json({ ...r, reportHash: reportHash(report) }, 201);
+  });
+
+  // POST /revocations — issuer
+  app.post('/revocations', async (c) => {
+    const b = await readJson(c);
+    const uid = b32(b, 'uid');
+    const issuer = addr(b, 'issuer');
+    const signature = sig(b);
+    const deadline = BigInt(time(b, 'deadline'));
+    const a = await load(uid, [uids.master, uids.agent], 'certificate');
+    if (!eq(a.attester, issuer)) throw new ApiError(403, 'issuer_not_accredited', `certificate is not signed by ${issuer}`);
+    const [delegated, nonce] = await Promise.all([chain.getDelegated(), chain.getNonce(issuer)]);
+    if (!verifyRevokeSignature(delegated, issuer, revokeMessage(a.schema, uid, nonce, deadline), signature))
+      throw new ApiError(403, 'invalid_signature', 'signature does not match request data, issuer or current nonce');
+    return c.json(await chain.revokeByDelegation(a.schema, uid, issuer, signature, deadline), 200);
+  });
+
+  // GET /certificates/:uid/verify?scope= — public
+  app.get('/certificates/:uid/verify', async (c) => {
+    const agent = await load(c.req.param('uid'), [uids.agent], 'agent certificate');
+    const master = await chain.getAttestation(agent.refUID);
+    const accreditation = master ? await chain.getAttestation(master.refUID) : null;
+    const scopeParam = c.req.query('scope');
+    const r = verifyChain(
+      { accreditation, master, agent },
+      { licensrAddress: config.licensrAddress, schemaUids: uids, now: now(), scope: scopeParam || undefined },
+    );
+
+    const safe = <T>(fn: () => T): T | null => {
+      try {
+        return fn();
+      } catch {
+        return null;
+      }
+    };
+    const ag = safe(() => decodeAgent(agent.data));
+    const m = master && eq(master.schema, uids.master) ? safe(() => decodeMaster(master.data)) : null;
+    const accData = accreditation && eq(accreditation.schema, uids.accreditation) ? safe(() => decodeAccreditation(accreditation.data)) : null;
+    const link = (a: Attestation | null) =>
+      a && { uid: a.uid, expiresAt: Number(a.expirationTime), revokedAt: Number(a.revocationTime) };
+
+    return c.json({
+      ...r,
+      issuer: accreditation?.recipient ?? null,
+      scope: accData?.scope ?? m?.scope ?? null,
+      agent: { agentId: ag?.agentId ?? null, codeDigest: ag?.codeDigest ?? null, presentationKey: agent.recipient },
+      assessment: m && { id: m.assessmentId, version: m.assessmentVersion, hash: m.assessmentHash },
+      chain: {
+        accreditation: link(accreditation),
+        master: link(master),
+        agent: { ...link(agent)!, reportHash: ag?.reportHash ?? null },
+      },
+    });
+  });
+
+  return app;
+}
