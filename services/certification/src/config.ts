@@ -20,10 +20,10 @@ export interface EnvConfig extends AppConfig {
   licensrPrivateKey: string;
 }
 
-/** Defaults for Base Sepolia — see internal/wiki/architecture/contracts/eas-schemas.md */
-export const BASE_SEPOLIA = {
-  chainId: 84532n,
-  rpcUrl: 'https://sepolia.base.org',
+/** Defaults for Base mainnet — see internal/wiki/architecture/contracts/eas-schemas.md */
+export const BASE = {
+  chainId: 8453n,
+  rpcUrl: 'https://mainnet.base.org',
   easAddress: '0x4200000000000000000000000000000000000021',
   schemaRegistryAddress: '0x4200000000000000000000000000000000000020',
 };
@@ -37,8 +37,8 @@ export function requireEnv(name: string, env: NodeJS.ProcessEnv = process.env): 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
   const licensrPrivateKey = requireEnv('LICENSR_PRIVATE_KEY', env);
   return {
-    rpcUrl: env.RPC_URL || BASE_SEPOLIA.rpcUrl,
-    easAddress: env.EAS_ADDRESS || BASE_SEPOLIA.easAddress,
+    rpcUrl: env.RPC_URL || BASE.rpcUrl,
+    easAddress: env.EAS_ADDRESS || BASE.easAddress,
     licensrPrivateKey,
     licensrAddress: new Wallet(licensrPrivateKey).address,
     adminToken: requireEnv('ADMIN_TOKEN', env),

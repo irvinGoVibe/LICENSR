@@ -1,11 +1,11 @@
-// End-to-end scenario on Base Sepolia (STORY-0001 "План проверки").
+// End-to-end scenario on Base mainnet (real ETH, permanent records) (STORY-0001 "План проверки").
 // Runs the service in-process against real EAS; prints UIDs and statuses per AC.
-// Needs .env with LICENSR_PRIVATE_KEY (with Base Sepolia test ETH), ADMIN_TOKEN, SCHEMA_UID_*.
+// Needs .env with LICENSR_PRIVATE_KEY (with ETH on Base), ADMIN_TOKEN, SCHEMA_UID_*.
 // ISSUER_PRIVATE_KEY is optional (random key if empty; the issuer needs no ETH).
 // Usage: npm run e2e
 import 'dotenv/config';
 import { Wallet } from 'ethers';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/api.js';
 import { loadConfig } from '../src/config.js';
 import { createEasChain } from '../src/eas.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';

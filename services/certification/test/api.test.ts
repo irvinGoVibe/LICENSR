@@ -1,6 +1,6 @@
 import { Wallet, type BaseWallet } from 'ethers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/api.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
 import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
 import { reportHash } from '../src/schemas.js';

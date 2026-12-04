@@ -20,12 +20,22 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0006"]
 
 ## Назначение
 Где работает сервис сертификации, как настроен, как хранятся ключи и как его
-обслуживать. Состояние: **решено, не развёрнуто**. Проект Vercel не создан.
+обслуживать. Состояние: **развёрнуто** 05.12.2026 через Vercel CLI.
+
+- Проект: `irvingovibes-projects/licensr-certification` (личный аккаунт), корень — `services/certification/`.
+- URL: https://licensr-certification.vercel.app
+- Env заданы для Production и Preview. Адрес Licensr пополнен ETH на Base, схемы зарегистрированы
+  в Base mainnet 05.12.2026 ([параметры](contracts/eas-schemas.md#сети)); `npm run e2e` в тот же день прошёл 8 из 8.
+- Запись ждёт 3 подтверждения (около 6 секунд): узлы публичного RPC отстают на блок-два,
+  и чтение сразу после записи с одним подтверждением давало устаревший ответ.
+- Точка входа для Vercel — `src/index.ts` (детектор Hono требует импорт `hono` в файле и выбирает
+  `src/app.ts` раньше `index.ts`, поэтому приложение лежит в `src/api.ts`).
+- Git-интеграция не подключена: деплой вручную `vercel deploy --prod` из `services/certification/`.
 
 ## Устройство
 - **Хостинг:** Vercel Functions, приложение Hono на Node.js.
 - **Состояние:** нет. Ни БД, ни диска, ни очередей; источник истины — EAS.
-- **Зависимости:** RPC Base Sepolia и контракт EAS ([параметры](contracts/eas-schemas.md)).
+- **Зависимости:** RPC Base mainnet и контракт EAS ([параметры](contracts/eas-schemas.md)).
 - **Время запроса:** запись ждёт подтверждения транзакции; лимит длительности функции
   нужно проверить при настройке проекта.
 
@@ -33,32 +43,43 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0006"]
 
 | Среда | Где | Сеть | Назначение |
 |---|---|---|---|
-| local | `npm run dev` | Base Sepolia | Разработка |
-| preview | Vercel preview на ветку | Base Sepolia | Проверка PR |
-| staging | Vercel production-деплой проекта | Base Sepolia | Демонстрация MVP |
+| local | `npm run dev` | Base mainnet | Разработка |
+| preview | Vercel preview на ветку | Base mainnet | Проверка PR |
+| staging | Vercel production-деплой проекта | Base mainnet | Демонстрация MVP |
 
-Production на mainnet вне MVP. Все среды MVP пишут в одну тестовую сеть; тестовые
-записи разных сред различаются только UID.
+Решение от 05.12.2026: MVP работает на Base mainnet, потому что краны Base Sepolia не выдают
+тестовый ETH. Все среды пишут в одну сеть; записи настоящие, остаются навсегда и различаются
+только UID. Запись стоит меньше цента.
 
 ## Переменные окружения
 
 | Переменная | Секрет | Значение |
 |---|---|---|
-| `RPC_URL` | Нет | RPC Base Sepolia |
+| `RPC_URL` | Нет | RPC Base mainnet |
 | `EAS_ADDRESS` | Нет | Адрес контракта EAS |
 | `SCHEMA_UID_ACCREDITATION` | Нет | UID схемы |
 | `SCHEMA_UID_MASTER` | Нет | UID схемы |
 | `SCHEMA_UID_AGENT` | Нет | UID схемы |
 | `LICENSR_PRIVATE_KEY` | **Да** | Ключ Licensr: подписывает аккредитации, платит газ |
 | `ADMIN_TOKEN` | **Да** | Доступ к admin-методам |
+| `STAND_ISSUER_KEY` | **Да** | Демо-ключ эмитента для стенда `/stand`; без него стенд выключен |
+| `STAND_HOLDER_KEY` | **Да** | Демо-ключ сертификанта для стенда; его адрес — ключ предъявления |
 
-`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base Sepolia. `PORT` — только для локального
+`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base mainnet. `PORT` — только для локального
 сервера. `ISSUER_PRIVATE_KEY` и `API_URL` читают только скрипты эмитента и e2e, сервису они не нужны.
 Шаблон — [`services/certification/.env.example`](../../../services/certification/.env.example).
 
 Доверенный адрес Licensr выводится из `LICENSR_PRIVATE_KEY`. Локально значения
 лежат в `.env`, в Vercel — в Environment Variables проекта. В Git — только
 `.env.example` без значений.
+
+## Стенд
+Страница `/stand` (https://licensr-certification.vercel.app/stand) проводит всю цепочку за три роли:
+Licensr, эмитент, сертификант. Вход — по `ADMIN_TOKEN`. Запросы эмитента подписывает сервер
+демо-ключом (`POST /stand/sign`), затем страница шлёт их в обычные методы API.
+Это отступление от схемы «ключ эмитента вне сервиса», допустимое только для демо: записи стенда
+идут в Base mainnet, демо-ключу эмитента ETH не нужен.
+Код — `src/stand.ts`, `src/stand-page.ts`.
 
 ## Ключи и безопасность
 
@@ -68,8 +89,8 @@ Production на mainnet вне MVP. Все среды MVP пишут в одну
 | Ключ эмитента | Эмитент, вне сервиса | Подпись выпуска и отзыва |
 | Ключ предъявления | Сертификант, вне сервиса | `recipient` сертификата агента |
 
-- Ключ Licensr в env допустим только для тестовой сети. Перед mainnet — KMS или
-  отдельный подписант.
+- Ключ Licensr лежит в env и в MVP работает в Base mainnet. На адресе держать только
+  несколько долларов на газ. Перед подключением внешних эмитентов — KMS или отдельный подписант.
 - При утечке `ADMIN_TOKEN`: сменить переменную и передеплоить.
 - При утечке ключа Licensr: отозвать все аккредитации, создать новый ключ, обновить
   доверенный адрес в [параметрах сети](contracts/eas-schemas.md) и выпустить аккредитации заново.
@@ -77,7 +98,7 @@ Production на mainnet вне MVP. Все среды MVP пишут в одну
 
 ## Эксплуатация
 - **Регистрация схем:** разово на сеть, скриптом; UID — в параметры сети и env.
-- **Газ:** держать тестовый ETH на адресе Licensr; при нехватке записи падают с `chain_unavailable`.
+- **Газ:** держать ETH в сети Base на адресе Licensr (несколько долларов); при нехватке записи падают с `chain_unavailable`.
 - **Проверка работоспособности:** `GET /certificates/:uid/verify` для известного тестового сертификата.
 - **Деплой:** push ветки → preview; merge в `main` → staging. Откат — Promote предыдущего деплоя в Vercel.
   Записи EAS при откате не откатываются.
@@ -86,4 +107,4 @@ Production на mainnet вне MVP. Все среды MVP пишут в одну
 Выбор Vercel согласован в сессии 04.12.2026. Лимиты функций, регион и настройки
 проекта Vercel не проверены. Процедура выпуска — [окружения и релизы](../processes/environments-and-releases.md).
 
-Not decided: [vercel-project-owner] На каком аккаунте или команде Vercel создаём проект?
+Решено 05.12.2026: проект на личном аккаунте Vercel пользователя.

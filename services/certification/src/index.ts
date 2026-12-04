@@ -1,13 +1,18 @@
 import 'dotenv/config';
-import { createApp } from './app.js';
+import type { Hono } from 'hono';
+import { createApp } from './api.js';
 import { loadConfig } from './config.js';
 import { createEasChain } from './eas.js';
+import { mountStand } from './stand.js';
 
 // Entry point: Vercel Functions (Hono zero-config, default export) and local server.
 const config = loadConfig();
-const app = createApp({
-  config,
-  chain: createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey }),
-});
+const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey });
+const app: Hono = createApp({ config, chain });
+
+// Demo stand (/stand) — only when its demo keys are configured.
+const { STAND_ISSUER_KEY, STAND_HOLDER_KEY } = process.env;
+if (STAND_ISSUER_KEY && STAND_HOLDER_KEY)
+  mountStand(app, { config, chain, issuerKey: STAND_ISSUER_KEY, holderKey: STAND_HOLDER_KEY });
 
 export default app;

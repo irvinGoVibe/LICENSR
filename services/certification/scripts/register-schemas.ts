@@ -1,10 +1,10 @@
-// Registers the three EAS schemas on Base Sepolia (one-off per network).
-// Usage: npm run register-schemas            — register missing schemas (needs LICENSR_PRIVATE_KEY with test ETH)
+// Registers the three EAS schemas on Base mainnet (one-off per network).
+// Usage: npm run register-schemas            — register missing schemas (needs LICENSR_PRIVATE_KEY with ETH on Base)
 //        npm run register-schemas -- --dry-run — print expected schema UIDs, no network
 import 'dotenv/config';
 import { SchemaRegistry, ZERO_ADDRESS } from '../src/sdk.js';
 import { JsonRpcProvider, Wallet } from 'ethers';
-import { BASE_SEPOLIA, requireEnv } from '../src/config.js';
+import { BASE, requireEnv } from '../src/config.js';
 import { SCHEMAS } from '../src/schemas.js';
 
 const ENV_NAMES = { accreditation: 'SCHEMA_UID_ACCREDITATION', master: 'SCHEMA_UID_MASTER', agent: 'SCHEMA_UID_AGENT' } as const;
@@ -12,8 +12,8 @@ const dryRun = process.argv.includes('--dry-run');
 
 let registry: InstanceType<typeof SchemaRegistry> | undefined;
 if (!dryRun) {
-  const wallet = new Wallet(requireEnv('LICENSR_PRIVATE_KEY'), new JsonRpcProvider(process.env.RPC_URL || BASE_SEPOLIA.rpcUrl));
-  registry = new SchemaRegistry(process.env.SCHEMA_REGISTRY_ADDRESS || BASE_SEPOLIA.schemaRegistryAddress);
+  const wallet = new Wallet(requireEnv('LICENSR_PRIVATE_KEY'), new JsonRpcProvider(process.env.RPC_URL || BASE.rpcUrl));
+  registry = new SchemaRegistry(process.env.SCHEMA_REGISTRY_ADDRESS || BASE.schemaRegistryAddress);
   registry.connect(wallet);
   console.log(`Licensr address: ${wallet.address}`);
 }

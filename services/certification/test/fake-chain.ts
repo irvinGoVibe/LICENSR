@@ -13,7 +13,7 @@ export class FakeChain implements Chain {
   /** Number of "transactions" sent. */
   txCount = 0;
   now = 1_000_000n;
-  readonly delegated = new Delegated({ address: EAS_ADDRESS, chainId: 84532n, version: '1.2.0' }, null as never);
+  readonly delegated = new Delegated({ address: EAS_ADDRESS, chainId: 8453n, version: '1.2.0' }, null as never);
 
   constructor(readonly licensrAddress: string) {}
 

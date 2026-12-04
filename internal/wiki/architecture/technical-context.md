@@ -62,7 +62,7 @@ related_ids: ["DOC-0004"]
   и не истекло. Отзыв аккредитации или Master Certificate делает недействительными
   все сертификаты агентов под ним.
 - Продления нет: при новой версии агента или аттестации выпускается новый сертификат.
-- Модуль сертификации — HTTP API на TypeScript с EAS SDK, сеть Base Sepolia.
+- Модуль сертификации — HTTP API на TypeScript с EAS SDK, сеть Base mainnet.
   Схемы, API и правила проверки — в [STORY-0001](../stories/story-0001-certification-module.md).
 
 **Выпуск.** Licensr готовит данные Agent Certificate из отчёта с исходом `passed`.
