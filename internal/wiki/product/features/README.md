@@ -4,9 +4,22 @@ Feature — долгоживущая возможность с пользова�
 Она не равна спринту, экрану или Linear Project. Не создавай Feature для каждой мелочи.
 
 Карточка: [шаблон](_template.md). Файл: `feat-0001-short-name.md`;
-ID: `FEAT-0001`, сохраняется при переименовании. Реальных фич в шаблоне пока нет.
+ID: `FEAT-0001`, сохраняется при переименовании.
 
-Каталог: ID, название, owner, lifecycle, availability, verified_at.
+## Каталог LICENSR
+
+У всех карточек статус `draft` и `lifecycle: proposed`. Владелец продуктовой
+документации — IrvinJang. Доступность ещё не подтверждена.
+
+| ID | Возможность |
+|---|---|
+| FEAT-0001 | [Методологии и программы сертификации](feat-0001-certification-methodology.md) |
+| FEAT-0002 | [Оценка агента и калибровка валидаторов](feat-0002-evaluation-and-calibration.md) |
+| FEAT-0003 | [Выпуск, проверка и отзыв сертификата](feat-0003-certificate-lifecycle.md) |
+| FEAT-0004 | [Применение сертификата внешним сервисом](feat-0004-certificate-consumption.md) |
+
+## Связи
+
 Stories вычисляются по их `feature_ids`; `primary_feature` задаёт основной контекст.
 Прогресс Feature не равен проценту закрытых Stories без отдельной модели.
 
