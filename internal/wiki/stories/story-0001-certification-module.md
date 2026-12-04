@@ -102,6 +102,42 @@ related_ids: ["DOC-0002", "DOC-0003", "DOC-0004", "DOC-0005", "DOC-0006", "DOC-0
 - [ ] **[ac-wrong-scope]** Дано, что сертификат выдан в области A. Когда его проверяют с `scope=B`, ответ — `out_of_scope`. Проверяет `FEAT-0003/verifiable-claims`.
 - [ ] **[ac-foreign-signer]** Дано, что Agent Certificate подписан не тем адресом, который аккредитован. Когда его проверяют, ответ — `invalid_chain`. Проверяет `FEAT-0003/issuer-accreditation`.
 
+Ограничение MVP: исход отчёта сервис принимает от эмитента как есть — проверяется
+только поле `outcome`, подлинность отчёта не проверяется до появления модуля аттестации.
+
+## Предусловия
+Выполняет владелец до сквозного теста:
+- создать ключ Licensr и пополнить его тестовым ETH Base Sepolia (faucet);
+- создать тестовый ключ эмитента — ETH ему не нужен, газ платит Licensr;
+- заполнить `.env` по [deployment](../architecture/deployment.md#переменные-окружения).
+
+Проект Vercel для сквозного теста не нужен: тест идёт против локального сервиса.
+
+## План реализации
+1. Каркас `services/certification/`: `package.json`, TypeScript, Hono, vitest, `.env` loader.
+2. `src/config.ts` — чтение env; `src/eas.ts` — клиент EAS, кодирование данных схем.
+3. `scripts/register-schemas.ts` — регистрация трёх схем, вывод UID для env и [eas-schemas](../architecture/contracts/eas-schemas.md).
+4. `src/verify.ts` — проверка цепочки как чистая функция от трёх прочитанных записей.
+5. `src/routes/*` — 6 методов по [контракту API](../architecture/contracts/certification-api.md).
+6. `scripts/issuer.ts` — подпись Master Certificate, Agent Certificate и отзыва ключом эмитента и вызов API.
+7. `scripts/e2e.ts` — сквозной сценарий на Base Sepolia, печатает UID и статусы.
+8. Обновить [development](../architecture/development.md) командами, внести UID схем и адрес Licensr.
+
+## План проверки
+Unit-тесты (`vitest`) покрывают `verify.ts` и проверки запросов без сети.
+Сквозной тест `scripts/e2e.ts` идёт против локального сервиса и Base Sepolia.
+
+| AC | Unit | Сквозной тест |
+|---|---|---|
+| ac-full-chain-valid | да | Полная цепочка → `valid` |
+| ac-not-passed | да | `failed` → `422 report_not_passed`, UID не создан |
+| ac-no-accreditation | да | Неаккредитованный ключ и отозванная аккредитация → `403` |
+| ac-revoked-agent | да | Отзыв через `/revocations` → `revoked`, `failedLink: agent` |
+| ac-revoked-chain | да | Отзыв аккредитации → `revoked`, `failedLink: accreditation` |
+| ac-expired | да | Звено с `expiresAt` = сейчас + 60 с, ожидание → `expired` |
+| ac-wrong-scope | да | `?scope=` другой области → `out_of_scope` |
+| ac-foreign-signer | да | Ключ Licensr пишет Agent Certificate напрямую в EAS со ссылкой на Master → `invalid_chain` |
+
 ## Техническое влияние
 - Новый каталог приложения `services/certification/` (TypeScript), конфигурация через env
   по [deployment](../architecture/deployment.md#переменные-окружения).
