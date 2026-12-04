@@ -1,6 +1,6 @@
 ---
 schema_version: 2
-id: "NOTE-0008"
+id: "NOTE-0009"
 project: "licensr"
 kind: "note"
 title: "Логотип Licensr: геометрия, промежуточная версия v1"
