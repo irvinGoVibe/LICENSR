@@ -13,7 +13,7 @@ sources: ["https://docs.google.com/document/d/1MGaDyyB4eQnWcsbQqPJztCWQDHLrKc-WU
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0001", "FEAT-0002", "FEAT-0003", "FEAT-0004"]
-related_ids: ["JOURNEY-0001", "DOC-0002"]
+related_ids: ["JOURNEY-0001", "DOC-0002", "DOC-0003"]
 code_refs: []
 ---
 
@@ -59,7 +59,10 @@ AI-агентов перед допуском к инфраструктуре.
 использование сертификатов принимающими сторонами, повторные проверки и согласие
 валидатора с экспертом.
 
-Not decided: [first-release-scope] Какие возможности входят в первый выпуск LICENSR?
+Первый выбранный сценарий — допуск агента к конкретной работе. Черновой объём
+первого выпуска описан в [модулях первой версии](first-release-modules.md).
+
+Not decided: [first-release-scope] Какой объём первой версии утверждаем на основе этого разбиения?
 
 Not decided: [goals-and-metrics] Какие показатели, способы измерения и критерии успеха утвердить?
 
