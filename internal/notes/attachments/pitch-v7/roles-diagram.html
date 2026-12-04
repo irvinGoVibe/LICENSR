@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licensr roles</title>
+<style>
+  body { margin:0; background:#fff; color:#111; font-family:-apple-system,"Helvetica Neue",Arial,sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:#555; margin:0 0 18px; font-size:15px; }
+  table { border-collapse:collapse; width:100%; margin-top:22px; font-size:14px; }
+  th,td { border:1px solid #9995; padding:8px 10px; text-align:left; vertical-align:top; line-height:1.4; }
+  th { background:#f3f3f7; }
+  .one { margin-top:18px; padding:12px 14px; border-left:4px solid #3b3bd6; background:#f3f3f7; font-size:15px; line-height:1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Licensr: как работает система</h1>
+  <p class="sub">Четыре роли, согласовано с Владом 04.12.2026, названия по глоссарию v7. Тот же рисунок стоит в деке, слайд «Как работает система».</p>
+  <svg viewBox="0 0 1150 470" style="width:100%;height:auto;display:block" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Helvetica Neue,Arial,sans-serif">
+  <defs>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b3bd6"/></marker>
+  </defs>
+  <style>
+    .n{fill:#f4f4f7;stroke:#222;stroke-width:1.8}
+    .c{fill:#f4f4ff;stroke:#3b3bd6;stroke-width:2.5}
+    .i{fill:#fff;stroke:#3b3bd6;stroke-width:1.2}
+    .t{font-size:20px;font-weight:700;fill:#111}
+    .s{font-size:14px;fill:#444}
+    .a{stroke:#222;stroke-width:1.8;fill:none;marker-end:url(#m)}
+    .d{stroke:#3b3bd6;stroke-width:1.8;fill:none;stroke-dasharray:6 5;marker-end:url(#mb)}
+    .l{font-size:14.5px;fill:#111}
+    .lb{font-size:14.5px;fill:#3b3bd6}
+  </style>
+  <rect class="n" x="425" y="10" width="300" height="80" rx="10"/>
+  <text class="t" x="575" y="44" text-anchor="middle">Эмитент (Issuer)</text>
+  <text class="s" x="575" y="68" text-anchor="middle">аккредитован, подписывает сертификаты</text>
+
+  <rect class="c" x="300" y="160" width="550" height="150" rx="12"/>
+  <text class="t" x="575" y="188" text-anchor="middle">Licensr · Аккредитатор (Accreditor)</text>
+  <rect class="i" x="320" y="202" width="245" height="92" rx="8"/>
+  <text class="l" x="442" y="230" text-anchor="middle" font-weight="600">Реестр сертификатов</text>
+  <text class="s" x="442" y="252" text-anchor="middle">запись в сеть, отзыв</text>
+  <text class="s" x="442" y="272" text-anchor="middle">ENS-имя ведёт сюда</text>
+  <rect class="i" x="585" y="202" width="245" height="92" rx="8"/>
+  <text class="l" x="707" y="230" text-anchor="middle" font-weight="600">Стенд и аттестация</text>
+  <text class="s" x="707" y="252" text-anchor="middle">сбои, 4 проверки по логу</text>
+  <text class="s" x="707" y="272" text-anchor="middle">AI-асессор без права решать</text>
+
+  <rect class="n" x="10" y="380" width="280" height="80" rx="10"/>
+  <text class="t" x="150" y="414" text-anchor="middle">Акцептор (Acceptor)</text>
+  <text class="s" x="150" y="438" text-anchor="middle">платный x402 API</text>
+
+  <rect class="n" x="860" y="380" width="280" height="80" rx="10"/>
+  <text class="t" x="1000" y="414" text-anchor="middle" style="font-size:18px">Сертификант (Certificant)</text>
+  <text class="s" x="1000" y="438" text-anchor="middle">держит сертификат и ключ</text>
+
+  <path class="a" d="M500,90 L500,158" style="marker-start:url(#m)"/>
+  <text class="l" x="488" y="118" text-anchor="end">① методология и метки,</text>
+  <text class="l" x="488" y="137" text-anchor="end">Licensr аккредитует эмитента</text>
+
+  <path class="a" d="M920,380 L790,296"/>
+  <text class="l" x="842" y="356" text-anchor="end">② заявка и аттестация</text>
+
+  <path class="a" d="M650,158 L650,92" style="marker-start:url(#m)"/>
+  <text class="l" x="664" y="118">③ сертификат на подпись,</text>
+  <text class="l" x="664" y="137">эмитент подписывает ключом</text>
+
+  <path class="a" d="M850,240 L1010,378"/>
+  <text class="l" x="958" y="292">④ сертификат</text>
+  <text class="l" x="958" y="311">под ENS-именем</text>
+
+  <path class="a" d="M860,420 L292,420"/>
+  <text class="l" x="575" y="410" text-anchor="middle">⑤ ссылка на сертификат и подписанный запрос</text>
+
+  <path class="a" d="M200,380 L400,296"/>
+  <text class="l" x="262" y="303" text-anchor="end">⑥ до цены сверяет:</text>
+  <text class="l" x="262" y="322" text-anchor="end">цепочку, подпись,</text>
+  <text class="l" x="262" y="341" text-anchor="end">срок, отзыв</text>
+
+  <path class="d" d="M70,378 Q60,60 423,50"/>
+  <text class="lb" x="132" y="190">сам выбирает,</text>
+  <text class="lb" x="132" y="209">каким эмитентам</text>
+  <text class="lb" x="132" y="228">верить</text>
+</svg>
+
+  <div class="one"><b>Одной фразой.</b> Эмитент пишет методологию и выдаёт сертификаты через Licensr. Licensr аккредитует эмитента, проводит аттестацию и берёт на себя выпуск. Сертификант держит сертификат под своим ENS-именем. Акцептор проверяет сертификат до 402 и решает о допуске по своей политике.<br><i>An Issuer writes the methodology and issues certificates through Licensr; Licensr, the Accreditor, accredits the Issuer, runs the assessment and handles issuance; the Certificant holds the certificate under its ENS name; the Acceptor verifies the certificate before the 402 and decides on access by its own policy.</i></div>
+  <table>
+    <tr><th style="width:20%">Роль</th><th style="width:14%">В демо</th><th>Что делает (RU)</th><th>What it does (EN)</th></tr>
+    <tr><td><b>Issuer</b><br>эмитент</td><td>Ярослав</td><td>Пишет методологию, размечает примеры для калибровки, после аккредитации выпускает Master Certificate, своим ключом подписывает и отзывает сертификаты</td><td>Writes the methodology, labels calibration examples, issues the Master Certificate after accreditation, signs and revokes certificates with its own key</td></tr>
+    <tr><td><b>Accreditor</b><br>аккредитатор</td><td>Licensr</td><td>Подтверждает право эмитента выдавать сертификаты. Проводит аттестацию на стенде, хранит доказательства, калибрует AI-асессора, готовит сертификат на подпись, записывает в сеть, ведёт реестр и отзыв. Сам не выдаёт</td><td>Confirms the Issuer's right to issue certificates. Runs the assessment on the test stand, keeps the evidence, calibrates the AI assessor, prepares the certificate for signing, submits it on-chain, runs the registry and revocation. Does not issue itself</td></tr>
+    <tr><td><b>Certificant</b><br>сертификант</td><td>бот, который платит / демо-агенты</td><td>Проходит аттестацию, держит сертификат и ключ, предъявляет через ENS-имя</td><td>Goes through the assessment, holds the certificate and the key, presents it through its ENS name</td></tr>
+    <tr><td><b>Acceptor</b><br>акцептор</td><td>демо-акцептор</td><td>До 402 сверяет сертификат, сам выбирает, каким эмитентам верить, решает, что сертификат открывает</td><td>Verifies the certificate before the 402, chooses which Issuers to trust, decides what the certificate unlocks</td></tr>
+  </table>
+</main>
+</body>
+</html>
