@@ -15,7 +15,7 @@ approval_ref: null
 decision_state: "proposed"
 feature_ids: ["FEAT-0002", "FEAT-0003"]
 supersedes: null
-related_ids: ["DOC-0002", "DOC-0004", "DOC-0006"]
+related_ids: ["DOC-0002", "DOC-0004", "DOC-0006", "STORY-0002"]
 ---
 
 # Агент как манифест и аттестация чёрным ящиком
@@ -90,8 +90,13 @@ AI-агента: модель, системный промпт, инструме
 
 ## Реализация
 
-Не реализовано. Стенд пока принимает готовый отчёт через API выпуска
-([контракт API](../architecture/contracts/certification-api.md)).
+Манифест агента v0 и версия агента реализованы в [STORY-0002](../stories/story-0002-agent-binding.md):
+формат v0 (`model {provider, snapshot}`, `systemPromptHash`, `tools`, `knowledge`, `orchestrationHash`,
+`config`, `permissions`) и `codeDigest = keccak256(canonicalJson(manifest))` — в
+[контракте API](../architecture/contracts/certification-api.md#post-agent-certificates--эмитент),
+код — `services/certification/src/manifest.ts`. Сервис проверяет только форму манифеста и не хранит его.
+Проверка на стенде как у учебного акцептора (решение 5) не реализована: стенд пока принимает
+готовый отчёт через API выпуска.
 Затронутые документы: [глоссарий](../product/glossary.md),
 [FEAT-0002](../product/features/feat-0002-evaluation-and-calibration.md),
 [FEAT-0003](../product/features/feat-0003-certificate-lifecycle.md),

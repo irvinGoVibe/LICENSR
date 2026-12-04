@@ -79,10 +79,10 @@ export const STAND_PAGE = String.raw`<!doctype html>
   label, .label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
   .req { color: var(--danger); margin-left: 2px; }
   .help { font-size: 12px; color: var(--muted); margin-top: 6px; }
-  input, select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 16px/1.3 var(--font); transition: border-color 150ms ease, box-shadow 150ms ease; }
-  input.mono { font: 13px/1.3 var(--mono); }
-  input:hover, select:hover { border-color: var(--muted); }
-  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, tr.row:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  input, select, textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 16px/1.3 var(--font); transition: border-color 150ms ease, box-shadow 150ms ease; }
+  input.mono, textarea.mono { font: 13px/1.3 var(--mono); }
+  input:hover, select:hover, textarea:hover { border-color: var(--muted); }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, tr.row:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   select:disabled { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 420px) { .grid2 { grid-template-columns: 1fr; } }
@@ -329,8 +329,9 @@ export const STAND_PAGE = String.raw`<!doctype html>
         <input id="presentationKey" class="mono" placeholder="0x…" spellcheck="false" required>
       </div>
       <div class="field">
-        <label for="codeDigest">Agent code hash (bytes32)</label>
-        <input id="codeDigest" class="mono" spellcheck="false">
+        <label for="manifest">Agent manifest v0 (JSON)<span class="req" aria-hidden="true">*</span></label>
+        <textarea id="manifest" class="mono" rows="8" spellcheck="false" aria-describedby="manifest-help" required></textarea>
+        <div class="help" id="manifest-help">The service computes the agent version (codeDigest) from it. The certificant wallet signs consent to the issuance with the demo holder key.</div>
       </div>
       <fieldset class="field" style="border:0;padding:0;margin-top:16px">
         <legend class="label">Scores</legend>
@@ -779,14 +780,15 @@ export const STAND_PAGE = String.raw`<!doctype html>
     agent: async function () {
       var m = pickedMaster();
       if (!need(m, 'out-agent', 'Pick a master certificate first.')) return;
-      var key = $('presentationKey').value.trim(), digest = $('codeDigest').value.trim(), agentId = $('agentId').value.trim();
+      var key = $('presentationKey').value.trim(), agentId = $('agentId').value.trim(), manifest = null;
+      try { manifest = JSON.parse($('manifest').value); } catch (e) { manifest = null; }
       if (!need(agentId, 'out-agent', 'Enter the agent name.')) { $('agentId').focus(); return; }
       if (!need(isAddr(key), 'out-agent', 'Certificant wallet must be 0x followed by 40 hex characters.')) { $('presentationKey').focus(); return; }
-      if (!need(isB32(digest), 'out-agent', 'Agent code hash must be 0x followed by 64 hex characters.')) { $('codeDigest').focus(); return; }
+      if (!need(manifest && typeof manifest === 'object', 'out-agent', 'Agent manifest must be a JSON object.')) { $('manifest').focus(); return; }
       var body = await signed('agent', {
         masterCertificateUid: m.uid,
-        report: { assessmentId: m.assessmentId, assessmentVersion: m.assessmentVersion, agentId: agentId, codeDigest: digest, outcome: $('outcome').value },
-        agentId: agentId, codeDigest: digest, presentationKey: key, results: readResults(), expiresAt: expiresAt('agent-exp')
+        report: { assessmentId: m.assessmentId, assessmentVersion: m.assessmentVersion, agentId: agentId, outcome: $('outcome').value },
+        agentId: agentId, manifest: manifest, presentationKey: key, results: readResults(), expiresAt: expiresAt('agent-exp')
       });
       if (!body) { showError('out-agent', 'Signing failed. See the activity log.'); return; }
       var r = await call('POST', '/agent-certificates', body);
@@ -816,7 +818,7 @@ export const STAND_PAGE = String.raw`<!doctype html>
       var addr = $('holder-addr').value.trim(), out = $('out-holder');
       if (!need(isAddr(addr), 'out-holder', 'Enter a valid wallet address.')) { $('holder-addr').focus(); return; }
       out.textContent = '';
-      var r = await call('GET', '/stand/holder-certificates?address=' + encodeURIComponent(addr), undefined, true);
+      var r = await call('GET', '/holders/' + encodeURIComponent(addr) + '/certificates');
       if (!r.ok) { showError('out-holder', (r.json.error && r.json.error.message) || 'Could not load certificates. Try again.'); return; }
       var list = r.json.certificates;
       if (!list.length) { out.appendChild(emptyBox('No certificates issued to this wallet yet. The EAS indexer may lag about a minute behind.')); return; }
@@ -981,7 +983,10 @@ export const STAND_PAGE = String.raw`<!doctype html>
   [{ key: 'security', title: 'Security', min: 7, max: 10 }, { key: 'accuracy', title: 'Answer accuracy', min: 80, max: 100 }].forEach(critRow);
   $('master-acc').addEventListener('change', syncMasterScope);
   $('assessmentHash').value = hex('9');
-  $('codeDigest').value = hex('8');
+  $('manifest').value = JSON.stringify({
+    model: { provider: 'anthropic', snapshot: 'claude-sonnet-5-5' }, systemPromptHash: hex('1'),
+    tools: [{ name: 'search', version: '1.0' }], knowledge: [], orchestrationHash: hex('2'), config: {}, permissions: []
+  }, null, 2);
   if (window.ethereum && window.ethereum.on) window.ethereum.on('accountsChanged', function (a) {
     if (state.wallet) { state.wallet = a[0] || ''; renderIssuer(); }
   });

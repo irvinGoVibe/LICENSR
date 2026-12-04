@@ -1,7 +1,9 @@
-import { getAddress, Wallet } from 'ethers';
+import { Wallet } from 'ethers';
 import type { Hono } from 'hono';
 import type { AppConfig } from './config.js';
 import type { Chain } from './eas.js';
+import { signHolderConsent } from './consent.js';
+import { manifestDigest, manifestError } from './manifest.js';
 import { signAgent, signMaster, signRevocation, type SignCtx } from './issuer.js';
 import {
   agentAttestParams,
@@ -25,18 +27,32 @@ export interface StandDeps {
   chain: Chain;
   issuerKey: string;
   holderKey: string;
-  /** EAS GraphQL indexer of the network (lists certificates by recipient). */
-  graphqlUrl?: string;
 }
 
-export function mountStand(
-  app: Hono,
-  { config, chain, issuerKey, holderKey, graphqlUrl = 'https://base.easscan.org/graphql' }: StandDeps,
-) {
+export function mountStand(app: Hono, { config, chain, issuerKey, holderKey }: StandDeps) {
   const issuer = new Wallet(issuerKey);
   const holder = new Wallet(holderKey);
   const authorized = (header: string | undefined) => header === `Bearer ${config.adminToken}`;
   const denied = { error: { code: 'unauthorized', message: 'missing or invalid admin token' } };
+
+  /**
+   * Agent request on the stand: the stand plays the assessor (report.codeDigest = digest of the manifest)
+   * and the holder (STAND_HOLDER_KEY signs HolderConsent). If presentationKey is not the stand holder,
+   * the API answers 403 holder_consent_invalid — that is the foreign-key case.
+   */
+  async function agentFields(fields: Record<string, unknown>, issuerAddress: string) {
+    const f = fields as unknown as AgentFields;
+    if (manifestError(f.manifest)) return f; // the API answers 400 manifest_invalid
+    const codeDigest = manifestDigest(f.manifest);
+    const consent = await signHolderConsent(holder, {
+      masterCertificateUid: f.masterCertificateUid,
+      agentId: f.agentId,
+      codeDigest,
+      issuer: issuerAddress,
+      deadline: Math.floor(Date.now() / 1000) + 3600,
+    });
+    return { ...f, report: { ...f.report, codeDigest: f.report?.codeDigest ?? codeDigest }, ...consent };
+  }
 
   app.get('/stand', (c) => c.html(STAND_PAGE));
 
@@ -57,43 +73,26 @@ export function mountStand(
       schemaUids: config.schemaUids,
     };
     if (kind === 'master') return c.json(await signMaster(ctx, fields as unknown as MasterFields));
-    if (kind === 'agent') return c.json(await signAgent(ctx, fields as unknown as AgentFields));
+    if (kind === 'agent') return c.json(await signAgent(ctx, await agentFields(fields, issuer.address)));
     if (kind === 'revoke-master') return c.json(await signRevocation(ctx, config.schemaUids.master, String(fields.uid)));
     if (kind === 'revoke-agent') return c.json(await signRevocation(ctx, config.schemaUids.agent, String(fields.uid)));
     return c.json({ error: { code: 'invalid_request', message: `unknown kind ${kind}` } }, 400);
-  });
-
-  // Agent certificates issued to an address, from the EAS indexer (EAS itself cannot list by recipient).
-  app.get('/stand/holder-certificates', async (c) => {
-    if (!authorized(c.req.header('authorization'))) return c.json(denied, 401);
-    const address = c.req.query('address') ?? '';
-    if (!/^0x[0-9a-fA-F]{40}$/.test(address))
-      return c.json({ error: { code: 'invalid_request', message: 'address must be a 0x address' } }, 400);
-    const query =
-      'query($w: AttestationWhereInput){ attestations(where: $w, orderBy: [{ time: desc }], take: 50){ id time } }';
-    const where = { schemaId: { equals: config.schemaUids.agent }, recipient: { equals: getAddress(address) } };
-    const res = await fetch(graphqlUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query, variables: { w: where } }),
-    }).catch(() => null);
-    const json = (await res?.json().catch(() => null)) as { data?: { attestations: { id: string; time: number }[] } } | null;
-    if (!res?.ok || !json?.data)
-      return c.json({ error: { code: 'indexer_unavailable', message: 'EAS indexer did not answer' } }, 502);
-    return c.json({ certificates: json.data.attestations.map((a) => ({ uid: a.id, issuedAt: a.time })) });
   });
 
   // EIP-712 typed data for the issuer's own wallet (MetaMask etc.): the page signs it with
   // eth_signTypedData_v4, adds the signature to `body` and sends it to the real API method.
   app.post('/stand/typed-data', async (c) => {
     if (!authorized(c.req.header('authorization'))) return c.json(denied, 401);
-    const { kind, fields, signer } = (await c.req.json()) as { kind: string; fields: Record<string, unknown>; signer: string };
+    const body0 = (await c.req.json()) as { kind: string; fields: Record<string, unknown>; signer: string };
+    const { kind, signer } = body0;
+    let { fields } = body0;
     if (typeof signer !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(signer))
       return c.json({ error: { code: 'invalid_request', message: 'signer must be a 0x address' } }, 400);
     const delegated = await chain.getDelegated();
     const nonce = await chain.getNonce(signer);
     const deadline = Math.floor(Date.now() / 1000) + 3600;
     const uids = config.schemaUids;
+    if (kind === 'agent') fields = (await agentFields(fields, signer)) as unknown as Record<string, unknown>;
 
     let key: 'attestType' | 'revokeType';
     let message: Record<string, unknown>;

@@ -9,19 +9,19 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
 verified_at: null
-sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md"]
+sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "DOC-0006", "DOC-0007"]
+related_ids: ["STORY-0001", "STORY-0002", "DOC-0006", "DOC-0007"]
 ---
 
 # Контракт API сервиса сертификации
 
 ## Назначение
 HTTP API модуля сертификации: аккредитация эмитента, выпуск и отзыв сертификатов,
-проверка по UID. Версия контракта — `v0`, черновик. Реализован в
-[`services/certification/`](../../../../services/certification/README.md) (STORY-0001), развёрнут на
+проверка по UID, список сертификатов ключа. Версия контракта — `v0`, черновик. Реализован в
+[`services/certification/`](../../../../services/certification/README.md) (STORY-0001, STORY-0002), развёрнут на
 https://licensr-certification.vercel.app ([deployment](../deployment.md)).
 Consumers: Licensr (admin), эмитенты, акцепторы. Записи — по [схемам EAS](eas-schemas.md).
 
@@ -42,8 +42,10 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 | HTTP | `code` | Когда |
 |---|---|---|
 | 400 | `invalid_request` | Нет поля или неверный формат |
+| 400 | `manifest_invalid` | Манифест агента не проходит проверку формы |
 | 401 | `unauthorized` | Нет или неверный admin-токен |
 | 403 | `invalid_signature` | Подпись не сходится с данными или `issuer` |
+| 403 | `holder_consent_invalid` | Нет согласия держателя, оно просрочено, подписано не `presentationKey` или на другие данные |
 | 403 | `issuer_not_accredited` | Эмитент не совпадает с `recipient` аккредитации или не подписал родительскую запись |
 | 404 | `not_found` | UID не существует или схема не наша |
 | 422 | `report_not_passed` | Исход отчёта не `passed` |
@@ -51,6 +53,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 | 422 | `results_invalid` | Оценки не совпадают с полями Master Certificate или вне `min`/`max` |
 | 422 | `parent_invalid` | Родительская запись отозвана, истекла или вне области |
 | 502 | `chain_unavailable` | RPC или EAS не отвечает |
+| 502 | `indexer_unavailable` | Индексатор EAS GraphQL не отвечает |
 
 ## Методы
 
@@ -84,15 +87,38 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 {
   "masterCertificateUid": "0x…",
   "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed" },
-  "agentId": "string", "codeDigest": "0x…", "presentationKey": "0x…", "expiresAt": 0,
+  "agentId": "string", "presentationKey": "0x…", "expiresAt": 0,
+  "manifest": {
+    "model": { "provider": "anthropic", "snapshot": "claude-sonnet-5-5-20261101" },
+    "systemPromptHash": "0x…", "orchestrationHash": "0x…",
+    "tools": [ { "name": "search", "version": "1.2.0" } ],
+    "knowledge": [ { "name": "faq", "hash": "0x…" } ],
+    "config": {}, "permissions": []
+  },
   "results": { "security": 8 },
-  "issuer": "0x…", "signature": { "v": 0, "r": "0x…", "s": "0x…" }, "deadline": 0
+  "issuer": "0x…", "signature": { "v": 0, "r": "0x…", "s": "0x…" }, "deadline": 0,
+  "holderSignature": { "v": 0, "r": "0x…", "s": "0x…" }, "holderDeadline": 0
 }
 ```
-Сервис проверяет: `report.outcome = passed`; `agentId`, `codeDigest` и версия аттестации
-совпадают с отчётом и Master Certificate; Master Certificate действителен и подписан `issuer`;
+**Манифест агента v0.** Обязательны все поля. `model.provider` и `model.snapshot` — непустые строки;
+`systemPromptHash`, `orchestrationHash`, `knowledge[].hash` — `bytes32`; `tools` — `[{name, version}]` строками;
+`knowledge`, `config` (объект), `permissions` (строки) могут быть пустыми. Проверяется только форма,
+иначе `400 manifest_invalid`. Сервис сам считает `codeDigest = keccak256(canonicalJson(manifest))`
+(функция `manifestDigest` в `src/manifest.ts`) и пишет его в сертификат; поле `codeDigest` в запросе не принимается.
+Строки манифеста хешируются как есть (регистр hex не нормализуется). Манифест сервис не хранит.
+
+**Согласие держателя.** Держатель ключа предъявления подписывает EIP-712:
+домен `{ name: "Licensr", version: "0", chainId: 8453 }` (без `verifyingContract`), тип
+`HolderConsent { bytes32 masterCertificateUid, string agentId, bytes32 codeDigest, address issuer, uint64 deadline }`,
+где `codeDigest` — хеш манифеста, `deadline` = `holderDeadline` запроса. Подпись передаётся в `holderSignature`.
+Адрес подписавшего должен равняться `presentationKey`, `holderDeadline` не должен пройти;
+иначе `403 holder_consent_invalid`. Помощник подписи — `signHolderConsent` в `src/consent.ts`.
+Согласие проверяется до отправки транзакции и нигде не хранится.
+
+Сервис проверяет: форма манифеста; `report.outcome = passed`; `agentId`, `codeDigest` из манифеста и версия аттестации
+совпадают с отчётом и Master Certificate (иначе `422 report_mismatch`); Master Certificate действителен и подписан `issuer`;
 `results` содержит число по каждому `key` из `criteria` Master Certificate, без лишних ключей,
-в пределах `min`/`max`, иначе `422 results_invalid`. В EAS пишется канонический JSON оценок.
+в пределах `min`/`max`, иначе `422 results_invalid`; согласие держателя. В EAS пишется канонический JSON оценок.
 `reportHash` = `keccak256` канонического JSON отчёта (ключи по алфавиту, без пробелов).
 Отчёт в MVP — тестовый JSON; сервис его не хранит.
 `201 { "uid": "0x…", "txHash": "0x…", "reportHash": "0x…" }`.
@@ -103,6 +129,15 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 ```
 Только для Master Certificate и Agent Certificate, `attester` которых = `issuer`.
 `200 { "uid": "0x…", "txHash": "0x…" }`.
+
+### `GET /holders/:address/certificates` — публичный
+Agent Certificate, выпущенные на ключ предъявления `address`: последние 50, новые первыми.
+Источник — индексатор EAS GraphQL сети (Base: `https://base.easscan.org/graphql`), поиск по `recipient` и схеме Agent Certificate.
+Индексатор отстаёт от сети примерно на минуту. Статус сертификатов не проверяется: каждый UID проверяют через `/verify`.
+```json
+{ "certificates": [ { "uid": "0x…", "issuedAt": 0 } ] }
+```
+Ключ без сертификатов — пустой список. Неверный адрес — `400 invalid_request`; индексатор недоступен — `502 indexer_unavailable`.
 
 ### `GET /certificates/:uid/verify?scope=` — публичный
 `200` для любого найденного сертификата агента, включая недействительный:
@@ -127,5 +162,6 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
 
 ## Основания и ограничения
-Контракт выведен из STORY-0001; реализация проверена локальными тестами без сети, в сети (Base mainnet) не проверена. Совместимость не гарантируется до `v1`.
+Контракт выведен из STORY-0001 и STORY-0002; изменения STORY-0002 (манифест, согласие держателя, список по ключу)
+проверены локальными тестами без сети, в сети (Base mainnet) не проверены. Поле `codeDigest` в запросе выпуска убрано без периода совместимости. Совместимость не гарантируется до `v1`.
 Предъявление с подписанным HTTP-запросом сюда не входит ([FEAT-0004](../../product/features/feat-0004-certificate-consumption.md)).

@@ -30,6 +30,14 @@ export class FakeChain implements Chain {
     return { uid, txHash };
   }
 
+  /** Indexer stand-in: agent certificates of a recipient, newest first. */
+  listByRecipient(schema: string, recipient: string) {
+    return [...this.store.values()]
+      .filter((a) => a.schema === schema.toLowerCase() && a.recipient.toLowerCase() === recipient.toLowerCase())
+      .reverse()
+      .map((a) => ({ uid: a.uid, issuedAt: Number(this.now) }));
+  }
+
   async getAttestation(uid: string) {
     return this.store.get(uid.toLowerCase()) ?? null;
   }

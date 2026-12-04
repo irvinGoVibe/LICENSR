@@ -33,8 +33,12 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001"]
 | Master Certificate | `string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope,string criteria` | Эмитент | `0x000…000` | Issuer Accreditation |
 | Agent Certificate | `string agentId,bytes32 codeDigest,bytes32 reportHash,string results` | Эмитент | Ключ предъявления сертификанта | Master Certificate |
 
-`codeDigest` — версия агента: хеш канонического JSON манифеста агента
-([DEC-0001](../../decisions/dec-0001-agent-manifest-and-black-box-assessment.md)). Имя поля сохранено, схема не меняется.
+`codeDigest` — версия агента: `keccak256` канонического JSON манифеста агента v0 (хеши `bytes32` внутри манифеста приводятся к нижнему регистру)
+([DEC-0001](../../decisions/dec-0001-agent-manifest-and-black-box-assessment.md)). С STORY-0002 его считает сервис
+из поля `manifest` запроса выпуска ([контракт API](certification-api.md)); эмитент хеш не присылает.
+Имя поля сохранено, схема не меняется.
+
+`recipient` Agent Certificate — ключ предъявления, подтверждённый подписью согласия держателя (STORY-0002).
 
 `criteria` и `results` — канонический JSON (ключи по алфавиту, без пробелов): поля аттестации
 и оценки агента по ним ([контракт API](certification-api.md)).

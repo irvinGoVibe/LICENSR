@@ -20,8 +20,26 @@
 | Dev server | `cp .env.example .env`, заполнить, `npm run dev` → `http://localhost:3000` |
 | Регистрация схем EAS | `npm run register-schemas` (нужен ключ Licensr с ETH на Base); `-- --dry-run` печатает UID без сети |
 | Скрипт эмитента | `npm run issuer -- master|agent <fields.json>`, `npm run issuer -- revoke <uid> master|agent` |
+| Согласие держателя (STORY-0002) | `HOLDER_PRIVATE_KEY=… npm run issuer -- consent <fields.json> <issuerAddress>` печатает `holderSignature` и `holderDeadline`; их добавляют в `fields.json` агента |
 | Сквозной тест Base mainnet | `npm run e2e` (нужны `.env` с ключом Licensr с ETH на Base и UID схем; записи настоящие) |
 | Deployment / rollback | `vercel deploy --prod` из `services/certification/`; подробности в [deployment](deployment.md) |
+
+Пример `fields.json` для `agent` (STORY-0002: `manifest` вместо `codeDigest`; `report.codeDigest` —
+результат `manifestDigest(manifest)` из `src/manifest.ts`):
+
+```json
+{
+  "masterCertificateUid": "0x…", "agentId": "my-agent", "presentationKey": "0x…", "expiresAt": 0,
+  "manifest": {
+    "model": { "provider": "anthropic", "snapshot": "claude-sonnet-5-5-20261101" },
+    "systemPromptHash": "0x…", "orchestrationHash": "0x…",
+    "tools": [ { "name": "search", "version": "1.2.0" } ], "knowledge": [], "config": {}, "permissions": []
+  },
+  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "my-agent", "codeDigest": "0x…", "outcome": "passed" },
+  "results": { "security": 8 },
+  "holderSignature": { "v": 27, "r": "0x…", "s": "0x…" }, "holderDeadline": 0
+}
+```
 
 Ограничение: ESM-сборка EAS SDK 2.10 не грузится в чистом Node ESM (именованный импорт из lodash),
 поэтому SDK подключается через CommonJS-сборку в `src/sdk.ts`.

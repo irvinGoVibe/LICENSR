@@ -1,4 +1,4 @@
-// End-to-end scenario on Base mainnet (real ETH, permanent records) (STORY-0001 "План проверки").
+// End-to-end scenario on Base mainnet (real ETH, permanent records) (STORY-0001 "План проверки", STORY-0002 "Проверка").
 // Runs the service in-process against real EAS; prints UIDs and statuses per AC.
 // Needs .env with LICENSR_PRIVATE_KEY (with ETH on Base), ADMIN_TOKEN, SCHEMA_UID_*.
 // ISSUER_PRIVATE_KEY is optional (random key if empty; the issuer needs no ETH).
@@ -8,7 +8,9 @@ import { Wallet } from 'ethers';
 import { createApp } from '../src/api.js';
 import { loadConfig } from '../src/config.js';
 import { createEasChain } from '../src/eas.js';
+import { signHolderConsent } from '../src/consent.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
+import { manifestDigest, type Manifest } from '../src/manifest.js';
 import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
 import { issuerSigner } from './common.js';
 
@@ -41,18 +43,31 @@ async function call(method: string, path: string, body?: unknown, admin = false)
   return { status: res.status, json };
 }
 
-const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId: 'e2e-agent', codeDigest: h('8'), outcome });
+const manifest: Manifest = {
+  model: { provider: 'anthropic', snapshot: 'e2e-model-snapshot' }, systemPromptHash: h('1'), tools: [{ name: 'e2e-tool', version: '1.0' }],
+  knowledge: [], orchestrationHash: h('2'), config: {}, permissions: [],
+};
+const digest = manifestDigest(manifest);
+const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId: 'e2e-agent', codeDigest: digest, outcome });
 const masterFields = (accreditationUid: string, expiresAt = 0): MasterFields => ({
   accreditationUid, assessmentId: 'e2e-assessment', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'e2e-scope-A', criteria: [{ key: 'quality', min: 5, max: 10 }], expiresAt,
 });
 const agentFields = (masterCertificateUid: string, outcome = 'passed', expiresAt = 0): AgentFields => ({
-  masterCertificateUid, report: report(outcome), agentId: 'e2e-agent', codeDigest: h('8'), presentationKey: holder.address, results: { quality: 8 }, expiresAt,
+  masterCertificateUid, report: report(outcome), agentId: 'e2e-agent', manifest, presentationKey: holder.address, results: { quality: 8 }, expiresAt,
 });
+
+/** Issuer-signed agent request plus holder consent (signed by `consentBy`, the holder by default). */
+async function agentBody(f: AgentFields, consentBy = holder) {
+  const consent = await signHolderConsent(consentBy, {
+    masterCertificateUid: f.masterCertificateUid, agentId: f.agentId, codeDigest: digest, issuer: issuer.address, deadline: now() + 3600,
+  });
+  return { ...(await signAgent(await sign(), f)), ...consent };
+}
 
 async function chainOf(expiresAt = 0) {
   const acc = await call('POST', '/accreditations', { issuer: issuer.address, methodologyId: 'e2e-methodology', scope: 'e2e-scope-A', expiresAt }, true);
   const master = await call('POST', '/master-certificates', await signMaster(await sign(), masterFields(acc.json.uid, expiresAt)));
-  const agent = await call('POST', '/agent-certificates', await signAgent(await sign(), agentFields(master.json.uid, 'passed', expiresAt)));
+  const agent = await call('POST', '/agent-certificates', await agentBody(agentFields(master.json.uid, 'passed', expiresAt)));
   return { accUid: acc.json.uid as string, masterUid: master.json.uid as string, agentUid: agent.json.uid as string };
 }
 
@@ -64,11 +79,34 @@ const expiring = await chainOf(now() + 60);
 const main = await chainOf();
 let v = await call('GET', `/certificates/${main.agentUid}/verify`);
 check('ac-full-chain-valid', v.json.status === 'valid', `agent ${main.agentUid} → ${v.json.status}`);
+check('STORY-0002/ac-digest-from-manifest', v.json.agent.codeDigest === digest, `codeDigest ${v.json.agent.codeDigest}, manifestDigest ${digest}`);
+check('STORY-0002/ac-holder-consent', v.json.agent.presentationKey === holder.address, `recipient ${v.json.agent.presentationKey}, holder ${holder.address}`);
+
+const foreignKey = await call('POST', '/agent-certificates', await agentBody(agentFields(main.masterUid), stranger));
+check(
+  'STORY-0002/ac-foreign-key',
+  foreignKey.status === 403 && foreignKey.json.error?.code === 'holder_consent_invalid',
+  `consent by ${stranger.address} for key ${holder.address} → ${foreignKey.status}`,
+);
+
+// The EAS indexer lags behind the chain; poll for up to a minute.
+let listed: string[] = [];
+for (let i = 0; i < 12 && !listed.includes(main.agentUid); i++) {
+  if (i) await new Promise((r) => setTimeout(r, 5000));
+  const l = await call('GET', `/holders/${holder.address}/certificates`);
+  listed = l.status === 200 ? l.json.certificates.map((c: { uid: string }) => c.uid) : [];
+}
+const empty = await call('GET', `/holders/${stranger.address}/certificates`);
+check(
+  'STORY-0002/ac-holder-lookup',
+  listed.includes(main.agentUid) && empty.status === 200 && empty.json.certificates.length === 0,
+  `holder → ${listed.length} UIDs incl. ${main.agentUid}; empty key → ${empty.json.certificates?.length}`,
+);
 
 v = await call('GET', `/certificates/${main.agentUid}/verify?scope=e2e-scope-B`);
 check('ac-wrong-scope', v.json.status === 'out_of_scope', `scope=B → ${v.json.status}`);
 
-const failed = await call('POST', '/agent-certificates', await signAgent(await sign(), agentFields(main.masterUid, 'failed')));
+const failed = await call('POST', '/agent-certificates', await agentBody(agentFields(main.masterUid, 'failed')));
 check('ac-not-passed', failed.status === 422 && failed.json.error?.code === 'report_not_passed' && !failed.json.uid, `failed → ${failed.status}`);
 
 const foreign = await chain.attest(agentAttestParams(agentFields(main.masterUid), uids));
@@ -81,7 +119,7 @@ await call('POST', '/revocations', await signRevocation(await sign(), uids.agent
 v = await call('GET', `/certificates/${main.agentUid}/verify`);
 check('ac-revoked-agent', v.json.status === 'revoked' && v.json.failedLink === 'agent', `${v.json.status}/${v.json.failedLink}`);
 
-const second = await call('POST', '/agent-certificates', await signAgent(await sign(), agentFields(main.masterUid)));
+const second = await call('POST', '/agent-certificates', await agentBody(agentFields(main.masterUid)));
 await call('POST', `/accreditations/${main.accUid}/revoke`, {}, true);
 v = await call('GET', `/certificates/${second.json.uid}/verify`);
 check('ac-revoked-chain', v.json.status === 'revoked' && v.json.failedLink === 'accreditation', `${v.json.status}/${v.json.failedLink}`);

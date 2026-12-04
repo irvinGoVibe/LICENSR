@@ -4,6 +4,8 @@ import { createApp } from '../src/api.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
 import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
 import { reportHash } from '../src/schemas.js';
+import { signHolderConsent } from '../src/consent.js';
+import { manifestDigest, type Manifest } from '../src/manifest.js';
 import { FakeChain } from './fake-chain.js';
 
 const licensr = Wallet.createRandom();
@@ -23,7 +25,12 @@ let app: ReturnType<typeof createApp>;
 
 beforeEach(() => {
   chain = new FakeChain(licensr.address);
-  app = createApp({ config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids }, chain, now: () => chain.now });
+  app = createApp({
+    config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids },
+    chain,
+    now: () => chain.now,
+    holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k),
+  });
 });
 
 const post = (path: string, body: unknown, admin = false) =>
@@ -53,13 +60,32 @@ async function issueMaster(accUid: string, wallet: BaseWallet = issuer, over: Pa
   return post('/master-certificates', await signMaster(await ctx(wallet), masterFields(accUid, over)));
 }
 
-const report = (outcome = 'passed') => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: 'agent-7', codeDigest: h('8'), outcome });
+const MANIFEST: Manifest = {
+  model: { provider: 'anthropic', snapshot: 'claude-sonnet-5-5-20261101' },
+  systemPromptHash: h('1'),
+  tools: [{ name: 'search', version: '1.2.0' }],
+  knowledge: [{ name: 'faq', hash: h('3') }],
+  orchestrationHash: h('2'),
+  config: { temperature: 0 },
+  permissions: ['read:web'],
+};
+const DIGEST = manifestDigest(MANIFEST);
+const report = (outcome = 'passed', codeDigest = DIGEST) => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: 'agent-7', codeDigest, outcome });
 const agentFields = (masterCertificateUid: string, over: Partial<AgentFields> = {}): AgentFields => ({
-  masterCertificateUid, report: report(), agentId: 'agent-7', codeDigest: h('8'), presentationKey: holder.address, results: { security: 8, accuracy: 91 }, expiresAt: 0, ...over,
+  masterCertificateUid, report: report(), agentId: 'agent-7', manifest: MANIFEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 }, expiresAt: 0, ...over,
 });
 
+/** Holder consent for the given fields; `consentOver` changes what the holder actually signed. */
+async function consent(f: AgentFields, signer: BaseWallet = holder, consentOver: Record<string, unknown> = {}, who = issuer.address) {
+  return signHolderConsent(signer, {
+    masterCertificateUid: f.masterCertificateUid, agentId: f.agentId, codeDigest: manifestDigest(f.manifest), issuer: who,
+    deadline: Number(chain.now) + 3600, ...consentOver,
+  });
+}
+
 async function issueAgent(masterUid: string, over: Partial<AgentFields> = {}, wallet: BaseWallet = issuer) {
-  return post('/agent-certificates', await signAgent(await ctx(wallet), agentFields(masterUid, over)));
+  const f = agentFields(masterUid, over);
+  return post('/agent-certificates', { ...(await signAgent(await ctx(wallet), f)), ...(await consent(f, holder, {}, wallet.address)) });
 }
 
 async function fullChain(accExpiresAt = 0) {
@@ -80,7 +106,7 @@ describe('certification API v0', () => {
     const v = await verify(agentUid);
     expect(v).toMatchObject({
       status: 'valid', failedLink: null, reason: null, issuer: issuer.address, scope: 'A',
-      agent: { agentId: 'agent-7', codeDigest: h('8'), presentationKey: holder.address, results: { security: 8, accuracy: 91 } },
+      agent: { agentId: 'agent-7', codeDigest: DIGEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 } },
       assessment: { id: 'assess-1', version: '1.0', hash: h('9'), criteria: CRITERIA },
       chain: { accreditation: { uid: accUid, revokedAt: 0 }, master: { uid: masterUid }, agent: { uid: agentUid, reportHash: reportHash(report()) } },
     });
@@ -241,5 +267,147 @@ describe('certification API v0', () => {
     const res = await app.request(`/certificates/${h('1')}/verify`);
     expect(res.status).toBe(502);
     expect((await res.json()).error.code).toBe('chain_unavailable');
+  });
+});
+
+describe('agent binding (STORY-0002)', () => {
+  async function master() {
+    const accUid = await accredit();
+    return (await (await issueMaster(accUid)).json()).uid as string;
+  }
+  const code = async (res: Response) => (await res.json()).error?.code;
+
+  it('[spec:STORY-0002/ac-digest-from-manifest] codeDigest = keccak256(canonical manifest), key order does not matter', async () => {
+    const masterUid = await master();
+    const res = await issueAgent(masterUid);
+    expect(res.status).toBe(201);
+    const v = await verify((await res.json()).uid);
+    expect(v.agent.codeDigest).toBe(DIGEST);
+    const reordered = JSON.parse(JSON.stringify({
+      permissions: MANIFEST.permissions, config: MANIFEST.config, orchestrationHash: MANIFEST.orchestrationHash,
+      knowledge: MANIFEST.knowledge, tools: MANIFEST.tools, systemPromptHash: MANIFEST.systemPromptHash,
+      model: { snapshot: MANIFEST.model.snapshot, provider: MANIFEST.model.provider },
+    })) as Manifest;
+    expect(manifestDigest(reordered)).toBe(DIGEST);
+    // hex case of the hashes does not change the version
+    const upper = (h: string) => '0x' + h.slice(2).toUpperCase();
+    expect(manifestDigest({
+      ...MANIFEST,
+      systemPromptHash: upper(MANIFEST.systemPromptHash),
+      orchestrationHash: upper(MANIFEST.orchestrationHash),
+      knowledge: MANIFEST.knowledge.map((k) => ({ ...k, hash: upper(k.hash) })),
+    })).toBe(DIGEST);
+    // the request body with reordered keys issues the same version
+    const again = await issueAgent(masterUid, { manifest: reordered });
+    expect(again.status).toBe(201);
+    expect((await verify((await again.json()).uid)).agent.codeDigest).toBe(DIGEST);
+  });
+
+  it('[spec:STORY-0002/ac-manifest-changed] report issued for manifest M, request with another model → 422 report_mismatch', async () => {
+    const masterUid = await master();
+    const before = chain.txCount;
+    const changed = { ...MANIFEST, model: { provider: 'anthropic', snapshot: 'claude-opus-5-5-20261101' } };
+    const res = await issueAgent(masterUid, { manifest: changed });
+    expect(res.status).toBe(422);
+    expect(await code(res)).toBe('report_mismatch');
+    expect(chain.txCount).toBe(before);
+  });
+
+  it('[spec:STORY-0002/ac-manifest-invalid] no model.snapshot or a non-bytes32 hash → 400 manifest_invalid, no transaction', async () => {
+    const masterUid = await master();
+    const before = chain.txCount;
+    const cases = [
+      { ...MANIFEST, model: { provider: 'anthropic' } },
+      { ...MANIFEST, model: { provider: 'anthropic', snapshot: '' } },
+      { ...MANIFEST, systemPromptHash: '0x1234' },
+      { ...MANIFEST, knowledge: [{ name: 'faq', hash: 'nope' }] },
+      { ...MANIFEST, tools: [{ name: 'search' }] },
+      undefined,
+    ];
+    for (const manifest of cases) {
+      const f = agentFields(masterUid);
+      const body = { ...(await signAgent(await ctx(issuer), f)), ...(await consent(f)), manifest };
+      const res = await post('/agent-certificates', body);
+      expect(res.status).toBe(400);
+      expect(await code(res)).toBe('manifest_invalid');
+    }
+    expect(chain.txCount).toBe(before);
+  });
+
+  it('[spec:STORY-0002/ac-holder-consent] holder K signed consent → recipient = K', async () => {
+    const masterUid = await master();
+    const res = await issueAgent(masterUid);
+    expect(res.status).toBe(201);
+    const uid = (await res.json()).uid;
+    expect((await chain.getAttestation(uid))!.recipient).toBe(holder.address);
+    expect((await verify(uid)).agent.presentationKey).toBe(holder.address);
+  });
+
+  it('[spec:STORY-0002/ac-foreign-key] consent by another key or for other data → 403 holder_consent_invalid, no transaction', async () => {
+    const masterUid = await master();
+    const other = (await (await issueMaster(await accredit())).json()).uid as string;
+    const f = agentFields(masterUid);
+    const signed = await signAgent(await ctx(issuer), f);
+    const before = chain.txCount;
+    const consents = [
+      await consent(f, stranger), // signed by L, presentationKey = K
+      await consent(f, holder, { masterCertificateUid: other }),
+      await consent(f, holder, { agentId: 'agent-8' }),
+      await consent(f, holder, { codeDigest: h('7') }),
+      await consent(f, holder, {}, stranger.address), // another issuer
+      {}, // no consent at all
+    ];
+    for (const c of consents) {
+      const res = await post('/agent-certificates', { ...signed, ...c });
+      expect(res.status).toBe(403);
+      expect(await code(res)).toBe('holder_consent_invalid');
+    }
+    expect(chain.txCount).toBe(before);
+  });
+
+  it('[spec:STORY-0002/ac-consent-expired] deadline passed → 403 holder_consent_invalid', async () => {
+    const masterUid = await master();
+    const f = agentFields(masterUid);
+    const body = { ...(await signAgent(await ctx(issuer), f)), ...(await consent(f, holder, { deadline: Number(chain.now) - 1 })) };
+    const before = chain.txCount;
+    const res = await post('/agent-certificates', body);
+    expect(res.status).toBe(403);
+    expect(await code(res)).toBe('holder_consent_invalid');
+    expect(chain.txCount).toBe(before);
+  });
+
+  it('[spec:STORY-0002/ac-holder-lookup] GET /holders/K/certificates lists UIDs; key without certificates → empty list', async () => {
+    const masterUid = await master();
+    const a = (await (await issueAgent(masterUid)).json()).uid;
+    const b = (await (await issueAgent(masterUid)).json()).uid;
+    let res = await app.request(`/holders/${holder.address}/certificates`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).certificates.map((c: { uid: string }) => c.uid)).toEqual([b, a]);
+    res = await app.request(`/holders/${stranger.address}/certificates`);
+    expect(await res.json()).toEqual({ certificates: [] });
+  });
+
+  it('holder lookup: bad address → 400 invalid_request, indexer down → 502 indexer_unavailable', async () => {
+    expect((await app.request('/holders/nope/certificates')).status).toBe(400);
+    const { easGraphqlIndexer } = await import('../src/holders.js');
+    const down = createApp({
+      config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids },
+      chain,
+      holderIndexer: easGraphqlIndexer(schemaUids.agent, 'http://indexer', async () => new Response('oops', { status: 500 })),
+    });
+    const res = await down.request(`/holders/${holder.address}/certificates`);
+    expect(res.status).toBe(502);
+    expect(await code(res)).toBe('indexer_unavailable');
+  });
+
+  it('EAS GraphQL indexer asks by agent schema and checksummed recipient', async () => {
+    const { easGraphqlIndexer } = await import('../src/holders.js');
+    let sent: { variables: { w: unknown } } | undefined;
+    const list = easGraphqlIndexer(schemaUids.agent, 'http://indexer', async (_url, init) => {
+      sent = JSON.parse(String(init!.body));
+      return new Response(JSON.stringify({ data: { attestations: [{ id: h('5'), time: 42 }] } }));
+    });
+    expect(await list(holder.address.toLowerCase())).toEqual([{ uid: h('5'), issuedAt: 42 }]);
+    expect(sent!.variables.w).toEqual({ schemaId: { equals: schemaUids.agent }, recipient: { equals: holder.address } });
   });
 });
