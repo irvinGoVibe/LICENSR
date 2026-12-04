@@ -7,13 +7,13 @@ title: "Схемы EAS и сетевые параметры сертификац
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://docs.attest.org/docs/quick--start/contracts"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "DOC-0005", "DOC-0007"]
+related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001"]
 ---
 
 # Схемы EAS и сетевые параметры сертификации
@@ -32,6 +32,9 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007"]
 | Issuer Accreditation | `string methodologyId,string scope` | Licensr | Кошелёк эмитента | — |
 | Master Certificate | `string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope,string criteria` | Эмитент | `0x000…000` | Issuer Accreditation |
 | Agent Certificate | `string agentId,bytes32 codeDigest,bytes32 reportHash,string results` | Эмитент | Ключ предъявления сертификанта | Master Certificate |
+
+`codeDigest` — версия агента: хеш канонического JSON манифеста агента
+([DEC-0001](../../decisions/dec-0001-agent-manifest-and-black-box-assessment.md)). Имя поля сохранено, схема не меняется.
 
 `criteria` и `results` — канонический JSON (ключи по алфавиту, без пробелов): поля аттестации
 и оценки агента по ним ([контракт API](certification-api.md)).

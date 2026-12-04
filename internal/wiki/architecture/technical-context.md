@@ -3,7 +3,7 @@ schema_version: 2
 project: "licensr"
 status: "draft"
 authored_by: "agent"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["https://docs.google.com/document/d/1MGaDyyB4eQnWcsbQqPJztCWQDHLrKc-WUuhCrpsnanE/edit?tab=t.0", "internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
 id: "DOC-0002"
@@ -11,7 +11,7 @@ kind: "reference"
 title: "Технический контекст и открытые решения LICENSR"
 owner: "IrvinJang"
 feature_ids: ["FEAT-0001","FEAT-0002","FEAT-0003","FEAT-0004"]
-related_ids: ["DOC-0004"]
+related_ids: ["DOC-0004", "DEC-0001", "DOC-0008"]
 ---
 
 # Технический контекст и открытые решения LICENSR
@@ -47,7 +47,7 @@ related_ids: ["DOC-0004"]
 |---|---|---|---|
 | Issuer Accreditation | Licensr | Кошелёк эмитента в `recipient`, методология, область полномочий и срок | Пусто |
 | Master Certificate | Эмитент | Версия аттестации, её хеш, область, поля (критерии с порогами) и срок действия | Issuer Accreditation |
-| Agent Certificate | Эмитент | ID агента, хеши сборки, конфигурации и отчёта, оценки по полям Master Certificate, публичный ключ предъявления, срок. ERC-8004 ID при наличии | Master Certificate |
+| Agent Certificate | Эмитент | ID агента, хеш манифеста агента, хеш отчёта, оценки по полям Master Certificate, публичный ключ предъявления, срок. ERC-8004 ID при наличии | Master Certificate |
 
 **Объём MVP.** Выбран самый простой рабочий вариант:
 
@@ -65,16 +65,25 @@ related_ids: ["DOC-0004"]
 - Модуль сертификации — HTTP API на TypeScript с EAS SDK, сеть Base mainnet.
   Схемы, API и правила проверки — в [STORY-0001](../stories/story-0001-certification-module.md).
 
+**Агент и аттестация.** Решение — [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md).
+Версия агента — хеш канонического JSON манифеста (модель, промпт, инструменты,
+источники знаний, код оркестрации, конфигурация, права); он записывается в `codeDigest`.
+Агент проходит аттестацию чёрным ящиком: работает в своей среде, приходит на стенд
+как к акцептору и подписывает запросы и результаты ключом предъявления. Этот ключ
+становится `recipient` Agent Certificate. Поля и каноническая форма манифеста ещё
+не описаны в контракте.
+
 **Выпуск.** Licensr готовит данные Agent Certificate из отчёта с исходом `passed`.
 Эмитент подписывает выпуск. После подтверждения транзакции сертификант получает
 UID записи.
 
 **Предъявление и проверка.** Сертификант отправляет ссылку на Agent Certificate
-и подписывает рабочий HTTPS-запрос. Акцептор читает цепочку EAS, проверяет
-доверенный адрес Licensr, совпадение `recipient` аккредитации с `attester`
-обоих сертификатов, сроки и отзыв каждого звена и область полномочий. Затем проверяет подпись
-запроса ключом из Agent Certificate, свежесть и одноразовый `nonce`. Допуск
-определяет политика акцептора. [EAS SDK](https://docs.attest.org/docs/developer-tools/eas-sdk) ·
+и подписывает рабочий HTTPS-запрос. Акцептор сначала проверяет подпись, свежесть
+и одноразовый `nonce` — это не требует сети. Затем читает цепочку EAS: доверенный
+адрес Licensr, совпадение `recipient` аккредитации с `attester` обоих сертификатов,
+сроки и отзыв каждого звена, область полномочий и совпадение ключа подписи с
+`recipient` Agent Certificate. Допуск определяет политика акцептора. Формат подписи и порядок проверки —
+[контракт предъявления](contracts/presentation-signatures.md). [EAS SDK](https://docs.attest.org/docs/developer-tools/eas-sdk) ·
 [HTTP Message Signatures](https://www.rfc-editor.org/rfc/rfc9421.html).
 
 **История работы.** Акцептор может подписать запись `Access Granted` после
@@ -89,9 +98,11 @@ ID агента в Licensr с опциональной связью с ERC-8004.
 
 ## Вопросы к проектированию
 
-Not decided: [execution-and-evidence] Где исполняются проверки и как хранить доказательства с разными правами доступа?
+Not decided: [execution-and-evidence] Как хранить доказательства аттестации с разными правами доступа? Где исполняется агент, решено в DEC-0001.
 
-Not decided: [subject-binding] Как связать идентичность сертификанта, его ключ для предъявления, версию и конфигурацию агента?
+Связь сертификанта, ключа и версии агента выбрана в [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md).
+
+Not decided: [manifest-verification] Нужна ли проверка заявленного манифеста (например, через TEE) и как показать акцептору уровень доверия к нему?
 
 Not decided: [credential-and-verification] Какой набор схем EAS и параметров сети утвердить для независимой проверки сертификата?
 

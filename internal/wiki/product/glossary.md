@@ -4,15 +4,15 @@ id: "DOC-0004"
 project: "licensr"
 kind: "reference"
 title: "Глоссарий Licensr"
-version: "v7"
+version: "v8"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/notes/research/licensr-product-sources.md", "https://github.com/irvinGoVibe/LICENSR/blob/197b9d2f840b9f9c48a6b7bf25c1b6f91d436161/internal/wiki/product/glossary.md"]
 feature_ids: ["FEAT-0001", "FEAT-0002", "FEAT-0003", "FEAT-0004"]
-related_ids: ["JOURNEY-0001"]
+related_ids: ["JOURNEY-0001", "DEC-0001"]
 ---
 
 # Глоссарий Licensr
@@ -81,7 +81,7 @@ and presents its certificate to an Acceptor once the Issuer issues it.*
 | Проверка (Check) | Одна детерминированная проверка, решается кодом по логу стенда | Словарь v5; [Оценка](features/feat-0002-evaluation-and-calibration.md) |
 | AI-критерий (AI criterion) | Проверка, где нужно суждение; её оценивает AI-асессор. Пока только метка, на исход не влияет | Словарь v5; [Оценка](features/feat-0002-evaluation-and-calibration.md) |
 | Исход (Outcome) | passed / failed / insufficient_evidence; needs_review бывает меткой AI-асессора. Не говорим: балл, score, уровень | Словарь v5 |
-| Стенд (Test stand) | Платный API Licensr для аттестации; нарочно вносит сбои и пишет свой лог | Словарь v5 |
+| Стенд (Test stand) | Среда Licensr для аттестации; виды стендов — в [классификации](agent-taxonomy.md#стенды). В MVP — платный API, который работает как учебный акцептор: агент приходит за задачами с подписанным запросом и возвращает подписанный результат. Нарочно вносит сбои и пишет свой лог | Словарь v5 · [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) |
 | Внесение сбоев (Fault injection) | Стенд теряет ответ, отдаёт 429 и 400, шлёт STOP | Словарь v5 |
 
 ### Доказательства и калибровка
@@ -107,8 +107,12 @@ and presents its certificate to an Acceptor once the Issuer issues it.*
 | Master Certificate | Запись, которую эмитент выпускает после аккредитации. Она фиксирует версию аттестации и её поля (критерии с порогами) и служит основанием для выпуска сертификатов агентов | [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Сертификат агента (Agent Certificate) | Подписанная эмитентом запись о прохождении версией агента конкретной версии аттестации. Ссылается на Master Certificate и содержит оценки по его полям, хеш отчёта, срок и сведения для проверки отзыва | Словарь v5 · [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Агент (Agent) | Исполняемая система, чьё поведение проверяется при аттестации. В процессе сертификации выполняет роль сертификанта. Критерии применяются к наблюдаемому поведению независимо от наличия AI | Словарь v5 · [Роли](#роли) |
-| Версия агента (Agent version) | Что именно проверили: сборка кода и её digest | Словарь v5 |
-| Digest кода (Code digest) | Хэш проверенных файлов агента | Словарь v5 |
+| Манифест агента (Agent manifest) | Состав, определяющий поведение агента: модель с точным snapshot, хеш системного промпта, инструменты и MCP с версиями, источники знаний, хеш кода оркестрации, конфигурация, права доступа. Заявляет владелец | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) |
+| Версия агента (Agent version) | Что именно проверили: хеш канонического JSON манифеста агента. Любое изменение манифеста даёт новую версию | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) |
+| Digest кода (Code digest) | Поле `codeDigest` сертификата агента; содержит версию агента, то есть хеш манифеста. Имя поля историческое | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) · [Схемы EAS](../architecture/contracts/eas-schemas.md) |
+| Ключ предъявления (Presentation key) | Ключ, приватная часть которого хранится в среде агента. Им агент подписывает запросы и результаты на стенде и у акцептора. Его адрес — `recipient` сертификата агента | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) |
+| Подпись запроса (Request signature) | Подпись HTTP-запроса ключом предъявления по RFC 9421. Доказывает акцептору, что запрос отправил держатель сертификата и запрос не изменён и не повторён | [Контракт предъявления](../architecture/contracts/presentation-signatures.md) |
+| TEE (Trusted Execution Environment) | Защищённая область процессора, которая подтверждает хеш запущенного образа. Позволит сделать манифест проверяемым; в MVP не используется | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) |
 | Срок действия (Expiry) | Период, после которого сертификат истекает | Словарь v5; [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Отзыв (Revocation) | Эксперт-эмитент отзывает сертификат, запись отправляет Licensr; следующая новая задача агента получает отказ | Словарь v5; [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Гейт (Gate) | Проверка сертификата акцептором на каждую новую задачу, до расчёта цены | Словарь v5 · [Применение](features/feat-0004-certificate-consumption.md) |
