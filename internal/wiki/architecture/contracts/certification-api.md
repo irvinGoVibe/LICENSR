@@ -7,7 +7,7 @@ title: "Контракт API сервиса сертификации"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md"]
 approved_by: null
@@ -20,7 +20,8 @@ related_ids: ["STORY-0001", "DOC-0006", "DOC-0007"]
 
 ## Назначение
 HTTP API модуля сертификации: аккредитация эмитента, выпуск и отзыв сертификатов,
-проверка по UID. Версия контракта — `v0`, черновик, не реализован.
+проверка по UID. Версия контракта — `v0`, черновик. Реализован в
+[`services/certification/`](../../../../services/certification/README.md) (STORY-0001), не развёрнут.
 Consumers: Licensr (admin), эмитенты, акцепторы. Записи — по [схемам EAS](eas-schemas.md).
 
 ## Общие правила
@@ -113,7 +114,9 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 ```
 Правила проверки — в [STORY-0001](../../stories/story-0001-certification-module.md#сценарии).
 Порядок статусов при нескольких нарушениях: `invalid_chain` → `revoked` → `expired` → `out_of_scope`.
+При `invalid_chain` поля отсутствующих или чужих звеньев — `null`. `out_of_scope` из-за `?scope=` даёт `failedLink: null`,
+из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
 
 ## Основания и ограничения
-Контракт выведен из STORY-0001 и не реализован. Совместимость не гарантируется до `v1`.
+Контракт выведен из STORY-0001; реализация проверена локальными тестами без сети, на Base Sepolia не проверена. Совместимость не гарантируется до `v1`.
 Предъявление с подписанным HTTP-запросом сюда не входит ([FEAT-0004](../../product/features/feat-0004-certificate-consumption.md)).

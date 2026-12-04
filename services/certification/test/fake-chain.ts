@@ -1,0 +1,68 @@
+import type { Signature } from '@ethereum-attestation-service/eas-sdk';
+import { Delegated, ZERO_BYTES32 } from '../src/sdk.js';
+import { keccak256, toBeHex } from 'ethers';
+import type { AttestParams, Attestation, Chain } from '../src/eas.js';
+import { attestMessage, revokeMessage, verifyAttestSignature, verifyRevokeSignature } from '../src/requests.js';
+
+export const EAS_ADDRESS = '0x4200000000000000000000000000000000000021';
+
+/** In-memory EAS: no network. Re-checks delegated signatures like the contract and bumps nonces. */
+export class FakeChain implements Chain {
+  readonly store = new Map<string, Attestation>();
+  readonly nonces = new Map<string, bigint>();
+  /** Number of "transactions" sent. */
+  txCount = 0;
+  now = 1_000_000n;
+  readonly delegated = new Delegated({ address: EAS_ADDRESS, chainId: 84532n, version: '1.2.0' }, null as never);
+
+  constructor(readonly licensrAddress: string) {}
+
+  private tx() {
+    this.txCount++;
+    return keccak256(toBeHex(this.txCount, 32));
+  }
+
+  /** Direct write with any attester (used to simulate a foreign signer writing to EAS). */
+  put(p: AttestParams, attester: string) {
+    const txHash = this.tx();
+    const uid = keccak256(txHash);
+    this.store.set(uid, { uid, attester, revocationTime: 0n, ...p, schema: p.schema.toLowerCase() });
+    return { uid, txHash };
+  }
+
+  async getAttestation(uid: string) {
+    return this.store.get(uid.toLowerCase()) ?? null;
+  }
+  async getNonce(a: string) {
+    return this.nonces.get(a.toLowerCase()) ?? 0n;
+  }
+  async getDelegated() {
+    return this.delegated;
+  }
+  async attest(p: AttestParams) {
+    return this.put(p, this.licensrAddress);
+  }
+  async revoke(_schema: string, uid: string) {
+    return this.doRevoke(uid);
+  }
+  private doRevoke(uid: string) {
+    const a = this.store.get(uid.toLowerCase());
+    if (!a || a.revocationTime > 0n) throw new Error('revert');
+    a.revocationTime = this.now;
+    return { uid, txHash: this.tx() };
+  }
+  async attestByDelegation(p: AttestParams, attester: string, signature: Signature, deadline: bigint) {
+    const nonce = await this.getNonce(attester);
+    if (!verifyAttestSignature(this.delegated, attester, attestMessage(p, nonce, deadline), signature)) throw new Error('InvalidSignature');
+    this.nonces.set(attester.toLowerCase(), nonce + 1n);
+    return this.put(p, attester);
+  }
+  async revokeByDelegation(schema: string, uid: string, revoker: string, signature: Signature, deadline: bigint) {
+    const nonce = await this.getNonce(revoker);
+    if (!verifyRevokeSignature(this.delegated, revoker, revokeMessage(schema, uid, nonce, deadline), signature)) throw new Error('InvalidSignature');
+    this.nonces.set(revoker.toLowerCase(), nonce + 1n);
+    return this.doRevoke(uid);
+  }
+}
+
+export { ZERO_BYTES32 };
