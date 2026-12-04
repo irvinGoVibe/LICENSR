@@ -18,6 +18,7 @@ ID: `FEAT-0001`, сохраняется при переименовании.
 | FEAT-0003 | [Выпуск, проверка и отзыв сертификата](feat-0003-certificate-lifecycle.md) |
 | FEAT-0004 | [Проверка сертификата и допуск акцептором](feat-0004-certificate-consumption.md) |
 | FEAT-0005 | [Каталог агентов и поиск через MCP](feat-0005-agent-discovery.md) |
+| FEAT-0006 | [Надзор за сертифицированными агентами](feat-0006-post-issuance-monitoring.md) |
 
 ## Связи
 
