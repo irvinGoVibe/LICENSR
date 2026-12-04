@@ -1,0 +1,31 @@
+name: Documentation
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate documentation
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'scripts')
+          from docs_check import frontmatter, validate
+          from pathlib import Path
+          import json
+          root = Path.cwd()
+          registry = frontmatter((root / 'PROJECT-REGISTRY.md').read_text())
+          template = registry.get('project') == '{{PROJECT_SLUG}}'
+          result = validate(root, template=template)
+          print(json.dumps(result, ensure_ascii=False, indent=2))
+          sys.exit(0 if result['ok'] else 1)
+          PY
+      - name: Test template tools
+        run: python3 -m unittest discover -s tests -v
