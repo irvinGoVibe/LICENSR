@@ -19,7 +19,7 @@ delivery_status: "backlog"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
-related_ids: ["DOC-0002", "DOC-0003", "DOC-0004"]
+related_ids: ["DOC-0002", "DOC-0003", "DOC-0004", "DOC-0005", "DOC-0006", "DOC-0007"]
 ---
 
 # MVP модуля сертификации: аккредитация, выпуск, отзыв и проверка в EAS
@@ -61,7 +61,8 @@ related_ids: ["DOC-0002", "DOC-0003", "DOC-0004"]
 |---|---|
 | Стек | TypeScript, Node.js, `@ethereum-attestation-service/eas-sdk` |
 | Сеть | Base Sepolia, стандартный контракт EAS |
-| Форма | HTTP API сервис Licensr |
+| Форма | HTTP API сервис Licensr (Hono) |
+| Хостинг | Vercel Functions |
 | Хранилище | Нет: источник истины — EAS |
 | Ключи | Сервис хранит только ключ Licensr (env). Ключ эмитента у эмитента; сервис получает его подпись |
 | Доступ | Аккредитация и её отзыв — по статическому admin-токену (env). Остальные записи защищены подписью эмитента |
@@ -69,30 +70,9 @@ related_ids: ["DOC-0002", "DOC-0003", "DOC-0004"]
 | `recipient` Agent Certificate | Адрес ключа предъявления сертификанта |
 | Хеш отчёта | `keccak256` канонического JSON отчёта |
 
-### Схемы EAS
-
-| Запись | Подписант | `recipient` | Поля `data` | `refUID` |
-|---|---|---|---|---|
-| Issuer Accreditation | Licensr | Кошелёк эмитента | `string methodologyId, string scope` | — |
-| Master Certificate | Эмитент | — | `string assessmentId, string assessmentVersion, bytes32 assessmentHash, string scope` | Accreditation |
-| Agent Certificate | Эмитент | Ключ предъявления | `string agentId, bytes32 codeDigest, bytes32 reportHash` | Master Certificate |
-
-Все записи `revocable: true`, срок — `expirationTime`.
-
-### API
-
-| Метод | Кто вызывает | Что делает |
-|---|---|---|
-| `POST /accreditations` | Licensr (admin) | Создаёт аккредитацию, возвращает UID |
-| `POST /accreditations/:uid/revoke` | Licensr (admin) | Отзывает аккредитацию |
-| `POST /master-certificates` | Эмитент | Принимает данные и подпись эмитента, отправляет `attestByDelegation`, возвращает UID |
-| `POST /agent-certificates` | Эмитент | Принимает отчёт, данные и подпись; при `outcome != passed` отказ; иначе `attestByDelegation`, возвращает UID |
-| `POST /revocations` | Эмитент | Принимает UID и подпись эмитента, отправляет `revokeByDelegation` |
-| `GET /certificates/:uid/verify?scope=` | Кто угодно | Проверяет цепочку, возвращает статус и сведения |
-
-Ответ проверки: `status` — `valid`, `expired`, `revoked`, `out_of_scope` или `invalid_chain`;
-плюс эмитент, агент, версия аттестации, область, сроки и UID звеньев.
-Для `expired` и `revoked` указывается, какое звено.
+Схемы EAS и параметры сети — [eas-schemas](../architecture/contracts/eas-schemas.md).
+Контракт API — [certification-api](../architecture/contracts/certification-api.md).
+Хостинг, env и ключи — [deployment](../architecture/deployment.md).
 
 ## Сценарии
 
@@ -123,16 +103,16 @@ related_ids: ["DOC-0002", "DOC-0003", "DOC-0004"]
 - [ ] **[ac-foreign-signer]** Дано, что Agent Certificate подписан не тем адресом, который аккредитован. Когда его проверяют, ответ — `invalid_chain`. Проверяет `FEAT-0003/issuer-accreditation`.
 
 ## Техническое влияние
-- Новый каталог приложения (TypeScript), конфигурация через env: RPC Base Sepolia,
-  ключ Licensr, admin-токен, UID схем.
+- Новый каталог приложения `services/certification/` (TypeScript), конфигурация через env
+  по [deployment](../architecture/deployment.md#переменные-окружения).
 - Внешняя зависимость: контракт EAS на Base Sepolia и RPC-провайдер.
 - Ключ Licensr нужен с тестовым ETH на Base Sepolia для газа.
 - Секреты только в env, не в репозитории.
 
 ## Влияние на документацию
 - [development](../architecture/development.md): стек, команды установки, запуска и тестов — при реализации.
-- [Технический контекст](../architecture/technical-context.md): выбранные стек, сеть и форма для модуля — в этом изменении.
-- Контракт API: `architecture/contracts/` — при реализации, по таблице API выше.
+- [Технический контекст](../architecture/technical-context.md): выбранные стек, сеть и форма для модуля — сделано.
+- Контракты [API](../architecture/contracts/certification-api.md) и [схем EAS](../architecture/contracts/eas-schemas.md), [deployment](../architecture/deployment.md) — созданы; при реализации сверить с кодом, внести UID схем и адрес Licensr.
 - FEAT-0003: `availability` и `lifecycle` — только после проверки и выпуска.
 
 ## План Linear
@@ -151,13 +131,11 @@ Linear не подключён. Задачи не создаются; tracking �
 | STORY-0001/ac-foreign-signer | not_run | Проверка ещё не выполнена |
 
 ## Выпуск и откат
-Среда — Base Sepolia, только тестовые записи. Деплой сервиса не определён.
+Среда — Base Sepolia, только тестовые записи. Сервис разворачивается в Vercel по [deployment](../architecture/deployment.md).
 Откат: записи EAS неизменяемы; тестовые записи отзываются, схемы регистрируются заново при смене полей.
 
 ## Открытые вопросы
 Неблокирующие:
-
-Not decided: [service-hosting] Где запускаем сервис для демонстрации: локально или на хостинге?
 
 Not decided: [report-format] Какой формат отчёта аттестации заменит тестовый JSON, когда появится модуль аттестации?
 
