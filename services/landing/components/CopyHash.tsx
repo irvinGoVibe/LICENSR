@@ -1,3 +1,3 @@
 "use client";
-import {useState} from "react";
-export function CopyHash({value}:{value:string}){const [copied,setCopied]=useState(false);return <button className="copy" onClick={async()=>{try{await navigator.clipboard.writeText(value);setCopied(true)}catch{setCopied(false)}}} aria-label={`Copy ${value}`}>{copied?"Copied":"Copy"}</button>}
+import {useEffect,useRef,useState} from "react";
+export function CopyHash({value}:{value:string}){const [message,setMessage]=useState("");const timer=useRef<ReturnType<typeof setTimeout>|null>(null);useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current)},[]);async function copy(){try{await navigator.clipboard.writeText(value);setMessage("Copied")}catch{setMessage("Copy failed")}if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>setMessage(""),1500)}return <><button className="copy" onClick={copy} aria-label={`Copy ${value}`}>{message||"Copy"}</button><span className="sr-only" aria-live="polite">{message}</span></>}
