@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Licensr">
+<path fill="none" stroke="#15171B" stroke-width="2" stroke-linecap="butt" stroke-linejoin="round" d="M8 5H21Q25 5 25 9V15 M3 10V23Q3 26 6 26H18"/>
+<path fill="#15171B" fill-rule="nonzero" d="M1.5 2L7 5 1.5 8Z M22 14H28L25 18.5Z"/>
+<path fill="none" stroke="#15171B" stroke-width="2" stroke-linecap="butt" stroke-linejoin="round" d="M10 17.5 7.5 16 12 13.5 14.5 9 17 13.5 21.5 16 17 18.5 14.5 23 12.2 19.25"/>
+<path fill="#15171B" fill-rule="evenodd" d="M25 19.5Q29.5 19.5 29.5 24Q29.5 26.4 28 27.5L30 30.5 28 30 27 31 25.5 28.5 25 31 23.5 30 22 30.5 22.5 27.5Q20.5 26 20.5 24Q20.5 19.5 25 19.5Z M25 21.5 26 23 27.5 24 26 25 25 26.5 24 25 22.5 24 24 23Z"/>
+</svg>
