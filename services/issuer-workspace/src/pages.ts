@@ -152,7 +152,8 @@ export function loginPage() {
 <div id="signin" hidden><button id="signin-button">Sign in with wallet</button>
 <p class="muted">You sign a message for Base (chain ID 8453). It does not send a transaction or authorize issuance.</p></div>
 <div id="signed" hidden><p>Signed in as <code id="address"></code></p><p id="status"></p>
-<p id="admin-link" hidden><a href="/admin">Issuer applications (admin)</a></p><button id="logout">Sign out</button></div>
+<p id="admin-link" hidden><a href="/admin">Issuer applications (admin)</a> · <a href="/admin/accreditation">Package accreditation (admin)</a></p>
+<p><a href="/master">Master Certificate</a></p><button id="logout">Sign out</button></div>
 <p id="error" class="error"></p>`, `
 async function load() {
   const session = await currentSession();
@@ -180,6 +181,7 @@ load();`);
 export function adminPage() {
   return page("Licensr issuer applications", `
 <h1>Issuer applications</h1>
+<p><a href="/admin/accreditation">Package accreditation</a></p>
 <div id="signin" hidden><button id="signin-button">Sign in with admin wallet</button></div>
 <div id="queue" hidden>
   <p>Admin <code id="address"></code></p>
@@ -233,5 +235,207 @@ async function load() {
 }
 $("signin-button").onclick = () => signIn().then(load, fail);
 $("status").onchange = load;
+load();`);
+}
+
+const DOM_JS = `
+function el(tag, text, attrs) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = String(text);
+  for (const [key, value] of Object.entries(attrs || {})) node[key] = value;
+  return node;
+}
+function field(name, value) {
+  const row = el("div");
+  row.append(el("b", name + ": "), value == null ? "" : String(value));
+  return row;
+}
+function input(placeholder, value) { return el("input", null, { type: "text", placeholder, value: value == null ? "" : String(value) }); }
+function button(text, action) {
+  const node = el("button", text);
+  node.onclick = async () => { node.disabled = true; $("error").textContent = ""; try { await action(); } catch (error) { fail(error); } finally { node.disabled = false; } };
+  return node;
+}
+function unix(dateValue) {
+  const ms = new Date(dateValue + "T00:00:00Z").getTime();
+  if (!Number.isFinite(ms)) throw new Error("Pick a date");
+  return Math.floor(ms / 1000);
+}
+function dateInput(seconds) { return el("input", null, { type: "date", value: new Date(seconds * 1000).toISOString().slice(0, 10) }); }
+function when(seconds) { return seconds ? new Date(seconds * 1000).toISOString() : "no expiry"; }
+`;
+
+export function accreditationPage() {
+  return page("Licensr package accreditation", `
+<h1>Package accreditation</h1>
+<p><a href="/admin">Issuer applications</a></p>
+<div id="signin" hidden><button id="signin-button">Sign in with admin wallet</button></div>
+<div id="queue" hidden>
+  <p>Admin <code id="address"></code></p>
+  <label>Status <select id="status">
+    <option value="submitted">Submitted</option><option value="needs_reconciliation">Needs reconciliation</option>
+    <option value="accreditation_failed">Accreditation failed</option><option value="accredited">Accredited</option>
+    <option value="returned">Returned</option><option value="rejected">Rejected</option><option value="all">All</option></select></label>
+  <label>Open by digest <input type="text" id="digest" placeholder="64 hex characters"></label>
+  <div id="list"></div>
+</div>
+<p id="error" class="error"></p>`, DOM_JS + `
+const post = (digest, action, data) => api("/admin/packages/" + encodeURIComponent(digest) + "/" + action, "POST", data);
+function card(item) {
+  const node = el("div", null, { className: "card" });
+  node.append(field("Digest", item.digest), field("Project", item.projectName + " (" + item.projectId + ")"),
+    field("Issuer EOA", item.issuerAddress), field("Revision", item.revision),
+    field("Receipt", item.receipt.id + " at " + item.receipt.submittedAt), field("Status", item.status));
+  if (item.comment) node.append(field("Comment", item.comment));
+  if (item.request) node.append(field("Request", item.request.methodologyId + " / " + item.request.scope + " / until " + when(item.request.expiresAt)));
+  if (item.accreditationUid) node.append(field("Accreditation UID", item.accreditationUid), field("Transaction", item.accreditationTxHash));
+  if (item.error) node.append(field("Last error", item.error));
+  if (item.status === "submitted" || item.status === "accreditation_failed") {
+    const comment = input("Remark or reason (required for return and reject)");
+    const methodology = input("methodologyId", item.defaults.methodologyId);
+    const scope = input("scope", (item.request && item.request.scope) || "x402-agent-spending");
+    const expires = dateInput(Math.floor(Date.now() / 1000) + 365 * 86400);
+    node.append(el("h3", "Decision"), comment,
+      button("Return for rework", () => post(item.digest, "return", { comment: comment.value }).then(load)),
+      button("Reject", () => post(item.digest, "reject", { comment: comment.value }).then(load)),
+      el("h3", "Approve and write the accreditation"), el("label", "methodologyId"), methodology, el("label", "Scope"), scope,
+      el("label", "Accreditation expires (UTC)"), expires,
+      button("Approve: POST /accreditations", () => post(item.digest, "approve", { methodologyId: methodology.value, scope: scope.value, expiresAt: unix(expires.value) }).then(load)));
+    if (item.status === "accreditation_failed") node.append(button("Retry the same request", () => post(item.digest, "retry", {}).then(load)));
+  }
+  if (item.status === "needs_reconciliation") {
+    const uid = input("Confirmed accreditation UID (0x...)");
+    const tx = input("Transaction hash (optional)");
+    const confirmBox = el("input", null, { type: "checkbox" });
+    const confirmLabel = el("label");
+    confirmLabel.append(confirmBox, " I checked the Licensr transactions: no accreditation record exists");
+    node.append(el("h3", "Reconcile"), el("p", "The outcome is unknown. Find the record on Base by the Licensr address, then bind its UID. Retry only after you established that no record exists.", { className: "muted" }),
+      uid, tx, button("Bind UID", () => post(item.digest, "bind", { uid: uid.value, txHash: tx.value || undefined }).then(load)),
+      confirmLabel, button("Retry", () => post(item.digest, "retry", { confirmNoRecord: confirmBox.checked }).then(load)));
+  }
+  return node;
+}
+async function load() {
+  $("error").textContent = "";
+  const session = await currentSession();
+  $("signin").hidden = !!session;
+  $("queue").hidden = !session;
+  if (!session) return;
+  $("address").textContent = session.address;
+  if (!session.admin) return fail("This wallet is not in ADMIN_ADDRESSES.");
+  try {
+    const digest = $("digest").value.trim();
+    const items = digest ? [await api("/admin/packages/" + encodeURIComponent(digest))]
+      : await api("/admin/packages?status=" + encodeURIComponent($("status").value));
+    $("list").replaceChildren(...items.map(card));
+    if (!items.length) $("list").textContent = "No packages.";
+  } catch (error) { fail(error); }
+}
+$("signin-button").onclick = () => signIn().then(load, fail);
+$("status").onchange = load;
+$("digest").onchange = load;
+load();`);
+}
+
+export function masterPage() {
+  return page("Licensr Master Certificate", `
+<h1>Master Certificate</h1>
+<div id="signin" hidden><button id="signin-button">Sign in with the issuer wallet</button></div>
+<div id="projects" hidden></div>
+<div id="screen" hidden></div>
+<p id="error" class="error"></p>`, DOM_JS + `
+const params = new URLSearchParams(location.search);
+const projectId = params.get("project");
+const projectBase = () => "/studio/projects/" + encodeURIComponent(projectId);
+let view = null;
+async function wallet() {
+  if (!window.ethereum) throw new Error("No EVM wallet found.");
+  const chainId = String(await window.ethereum.request({ method: "eth_chainId" })).toLowerCase();
+  if (chainId !== BASE_CHAIN) throw new Error("The wallet is on chain " + chainId + ". Switch it to Base mainnet (0x2105, chain ID 8453) before signing.");
+  const [account] = await window.ethereum.request({ method: "eth_requestAccounts" });
+  if (!account || account.toLowerCase() !== view.issuer.toLowerCase()) throw new Error("The connected wallet is not the issuer EOA " + view.issuer + ".");
+  return account;
+}
+async function sign(expires) {
+  const account = await wallet();
+  const prepared = await api(projectBase() + "/master/prepare", "POST", { digest: view.digest, expiresAt: unix(expires.value) });
+  const typed = prepared.typedData;
+  if (prepared.digest !== view.digest) throw new Error("Digest mismatch: the server prepared another package.");
+  if (prepared.fields.assessmentHash !== view.assessmentHash || prepared.fields.accreditationUid !== view.accreditation.uid) throw new Error("The prepared fields differ from the screen. Reload.");
+  if (typed.domain.chainId !== 8453 || typed.message.attester.toLowerCase() !== account.toLowerCase()) throw new Error("The typed data is not for Base mainnet and this EOA.");
+  const chainId = String(await window.ethereum.request({ method: "eth_chainId" })).toLowerCase();
+  if (chainId !== BASE_CHAIN) throw new Error("The wallet left Base mainnet. Switch back and sign again.");
+  const signature = await window.ethereum.request({ method: "eth_signTypedData_v4", params: [account, JSON.stringify(typed)] });
+  await api(projectBase() + "/master/submit", "POST", { digest: view.digest, issuer: account, chainId, signature });
+  await load();
+}
+function render() {
+  const screen = $("screen");
+  screen.replaceChildren();
+  screen.append(field("Issuer EOA", view.issuer), field("Network", view.network + " (chain ID " + view.chainId + ")"), field("Package digest", view.digest));
+  if (!view.accreditation) {
+    screen.append(el("p", view.reason, { className: "error" }));
+  } else {
+    screen.append(field("Accreditation UID", view.accreditation.uid), field("Scope", view.scope),
+      field("Accreditation expires", when(view.accreditation.expiresAt)), field("Assessment ID", view.assessmentId),
+      field("Assessment version", view.assessmentVersion), field("assessmentHash (keccak256 of the assessment file)", view.assessmentHash));
+    const table = el("table");
+    table.append(el("tr"));
+    table.firstChild.append(el("th", "Key"), el("th", "Title"), el("th", "min"), el("th", "max"));
+    for (const c of view.criteria) { const row = el("tr"); row.append(el("td", c.key), el("td", c.title), el("td", c.min), el("td", c.max)); table.append(row); }
+    screen.append(el("h3", "Criteria"), table);
+    const issue = view.issue;
+    if (issue) {
+      screen.append(el("h3", "Issuance"), field("Status", issue.status));
+      if (issue.error) screen.append(field("Error", issue.error));
+      if (issue.uid) screen.append(field("Master Certificate UID", issue.uid), el("a", "Open on EAS", { href: view.explorer, target: "_blank", rel: "noopener" }));
+      if (issue.txHash) screen.append(field("Transaction", issue.txHash), el("a", " Open on Basescan", { href: "https://basescan.org/tx/" + issue.txHash, target: "_blank", rel: "noopener" }));
+      if (issue.status === "needs_reconciliation") {
+        const uid = input("Master Certificate UID found on chain (0x...)");
+        const tx = input("Transaction hash (optional)");
+        screen.append(el("p", "The last submission has an unknown outcome. Signing again is blocked until it is reconciled.", { className: "muted" }),
+          uid, tx, button("Bind UID", () => api(projectBase() + "/master/reconcile", "POST", { digest: view.digest, uid: uid.value, txHash: tx.value || undefined }).then(load)),
+          button("Check again", async () => { const result = await api(projectBase() + "/master/reconcile", "POST", { digest: view.digest }); await load(); $("error").textContent = result.message; }));
+      }
+    }
+    if (view.ready) {
+      const limit = view.accreditation.expiresAt || Math.floor(Date.now() / 1000) + 365 * 86400;
+      const expires = dateInput(Math.min(limit, Math.floor(Date.now() / 1000) + 365 * 86400));
+      screen.append(el("h3", "Sign"), el("label", "Master Certificate expires (UTC)"), expires,
+        el("p", "The wallet signs an EAS delegated attestation (EIP-712) on Base mainnet. Licensr sends the transaction and pays for gas.", { className: "muted" }),
+        button("Sign with the issuer wallet", () => sign(expires)));
+    } else if (view.reason) {
+      screen.append(el("p", view.reason, { className: "muted" }));
+    }
+  }
+  screen.append(el("h3", "Submitted packages"));
+  for (const review of view.reviews) {
+    const node = el("div", null, { className: "card" });
+    node.append(field("Digest", review.digest), field("Status", review.status));
+    if (review.comment) node.append(field("Reason", review.comment));
+    node.append(field("Next", review.nextAction));
+    screen.append(node);
+  }
+}
+async function load() {
+  $("error").textContent = "";
+  const session = await currentSession();
+  $("signin").hidden = !!session;
+  if (!session) return;
+  try {
+    if (!projectId) {
+      const projects = await api("/studio/projects");
+      $("projects").hidden = false;
+      $("projects").replaceChildren(...projects.map(project => { const row = el("p"); row.append(el("a", project.name, { href: "/master?project=" + encodeURIComponent(project.id) })); return row; }));
+      if (!projects.length) $("projects").textContent = "No projects.";
+      return;
+    }
+    const digest = params.get("digest");
+    view = await api(projectBase() + "/master" + (digest ? "?digest=" + encodeURIComponent(digest) : ""));
+    $("screen").hidden = false;
+    render();
+  } catch (error) { fail(error); }
+}
+$("signin-button").onclick = () => signIn().then(load, fail);
 load();`);
 }

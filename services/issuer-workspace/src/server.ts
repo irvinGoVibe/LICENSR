@@ -1,4 +1,5 @@
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
+import { reviewFilter, type Certification } from "./certification";
 import {
   choice, fields, integer, invalid, MAX_DOCUMENT_BYTES, MAX_PLAN_CELLS, methodology, object, string, WorkspaceError,
 } from "./domain";
@@ -113,7 +114,41 @@ async function issuerRoute(workspace: Workspace, req: Request, address: string, 
   return notFound();
 }
 
-async function adminRoute(workspace: Workspace, req: Request, url: URL, path: string[], adminId: string) {
+function requireCertification(certification?: Certification): Certification {
+  if (!certification) throw new WorkspaceError(503, "certification_unavailable", "Accreditation and issuance are not configured");
+  return certification;
+}
+
+async function packageAdminRoute(certification: Certification, req: Request, url: URL, path: string[], adminId: string) {
+  const [, , digest, action] = path;
+  if (path.length === 2 && req.method === "GET") return json(certification.packages(reviewFilter(url.searchParams.get("status") ?? undefined)));
+  if (path.length === 3 && req.method === "GET") return json(certification.packageDetail(digest));
+  if (path.length !== 4 || req.method !== "POST") return notFound();
+  const data = await body(req);
+  switch (action) {
+    case "return":
+    case "reject": {
+      fields(data, "comment");
+      const comment = string(data.comment, "comment", 4000);
+      return json(action === "return" ? certification.returnPackage(digest, comment, adminId) : certification.rejectPackage(digest, comment, adminId));
+    }
+    case "approve":
+      fields(data, "methodologyId", "scope", "expiresAt");
+      return json(await certification.approve(digest, data, adminId));
+    case "retry":
+      fields(data, "confirmNoRecord");
+      if (data.confirmNoRecord !== undefined && typeof data.confirmNoRecord !== "boolean") invalid("confirmNoRecord must be a boolean");
+      return json(await certification.retryAccreditation(digest, data.confirmNoRecord === true, adminId));
+    case "bind":
+      fields(data, "uid", "txHash");
+      return json(await certification.bindAccreditation(digest, data.uid, data.txHash, adminId));
+    default:
+      return notFound();
+  }
+}
+
+async function adminRoute(workspace: Workspace, req: Request, url: URL, path: string[], adminId: string, certification?: Certification) {
+  if (path[1] === "packages") return packageAdminRoute(requireCertification(certification), req, url, path, adminId);
   if (path[1] !== "applications") return notFound();
   if (path.length === 2 && req.method === "GET") {
     const status = choice(url.searchParams.get("status") ?? "submitted", APPLICATION_STATUSES, "status");
@@ -206,9 +241,35 @@ async function proposalRoute(workspace: Workspace, req: Request, projectId: stri
   return notFound();
 }
 
-async function projectAction(workspace: Workspace, projectId: string, path: string[], req: Request, url: URL, principal: IssuerPrincipal) {
+async function masterRoute(certification: Certification, req: Request, url: URL, projectId: string, path: string[], issuer: string) {
+  const [, action] = path;
+  if (path.length === 1 && req.method === "GET") return json(certification.masterView(projectId, issuer, url.searchParams.get("digest") ?? undefined));
+  if (path.length !== 2 || req.method !== "POST") return notFound();
+  const data = await body(req);
+  if (action === "prepare") {
+    fields(data, "digest", "expiresAt");
+    return json(await certification.prepareMaster(projectId, issuer, data));
+  }
+  if (action === "submit") {
+    fields(data, "digest", "issuer", "chainId", "signature");
+    return json(await certification.submitMaster(projectId, issuer, data));
+  }
+  if (action === "reconcile") {
+    fields(data, "digest", "uid", "txHash");
+    return json(await certification.reconcileMaster(projectId, issuer, data));
+  }
+  return notFound();
+}
+
+async function projectAction(
+  workspace: Workspace, projectId: string, path: string[], req: Request, url: URL, principal: IssuerPrincipal, certification?: Certification,
+) {
   const method = req.method;
   const [resource, action, detail] = path;
+  if (path.length === 1 && resource === "accreditation" && method === "GET") {
+    return json(requireCertification(certification).projectReviews(projectId));
+  }
+  if (resource === "master") return masterRoute(requireCertification(certification), req, url, projectId, path, principal.address);
   if (resource === "documents") return documentRoute(workspace, req, url, projectId, path);
   if (resource === "methodology") return methodologyRoute(workspace, req, url, projectId, path);
   if (resource === "proposals") return proposalRoute(workspace, req, projectId, path, principal);
@@ -254,7 +315,7 @@ async function projectAction(workspace: Workspace, projectId: string, path: stri
   return notFound();
 }
 
-async function studioRoute(workspace: Workspace, req: Request, url: URL, path: string[], principal: IssuerPrincipal) {
+async function studioRoute(workspace: Workspace, req: Request, url: URL, path: string[], principal: IssuerPrincipal, certification?: Certification) {
   const [studio, projects, projectId, ...action] = path;
   if (studio !== "studio" || projects !== "projects") return notFound();
   if (!projectId) {
@@ -274,10 +335,11 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
   else requireHuman(principal);
   const project = workspace.requireProject(principal.address, projectId);
   if (!action.length && req.method === "GET") return json({ ...project, step: workspace.getStep(projectId) });
-  return projectAction(workspace, projectId, action, req, url, principal);
+  return projectAction(workspace, projectId, action, req, url, principal, certification);
 }
 
-export function createApp(workspace: Workspace, options: AuthOptions = {}) {
+/** `certification` enables package accreditation and Master Certificate issuance; without it those routes return 503. */
+export function createApp(workspace: Workspace, options: AuthOptions = {}, certification?: Certification) {
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname.split("/").slice(1);
@@ -285,7 +347,7 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}) {
       if (url.pathname === "/health" && req.method === "GET") return json({ status: "ok" });
       if (path[0] === "admin") {
         const adminId = await requireAdmin(req, options);
-        return await adminRoute(workspace, req, url, path, adminId);
+        return await adminRoute(workspace, req, url, path, adminId, certification);
       }
       if (path[0] !== "issuer" && path[0] !== "studio") return notFound();
       const principal = await requireIssuer(req, options);
@@ -293,7 +355,7 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}) {
         requireHuman(principal);
         return await issuerRoute(workspace, req, principal.address, path);
       }
-      return await studioRoute(workspace, req, url, path, principal);
+      return await studioRoute(workspace, req, url, path, principal, certification);
     } catch (error) {
       if (error instanceof WorkspaceError) return json({ error: { code: error.code, message: error.message } }, error.status);
       console.error("Workspace request failed", error instanceof Error ? error.name : "unknown");

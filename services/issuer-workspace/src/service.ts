@@ -1,8 +1,9 @@
 import type { IssuerPrincipal } from "./auth";
+import type { Certification } from "./certification";
 import { fields, invalid, WorkspaceError } from "./domain";
 import { handleMcp } from "./mcp";
 import { OAuthError, OAuthRedirectError, OAuthServer } from "./oauth";
-import { adminPage, consentPage, errorPage, loginPage } from "./pages";
+import { accreditationPage, adminPage, consentPage, errorPage, loginPage, masterPage } from "./pages";
 import { body, createApp, json, mediaType, utf8 } from "./server";
 import { WalletAuth } from "./wallet";
 import type { Workspace } from "./workspace";
@@ -17,6 +18,8 @@ export interface ServiceConfig {
   adminToken?: string;
   /** Use the last X-Forwarded-For entry as the client IP. Enable only behind a proxy that sets it. */
   trustProxy?: boolean;
+  /** Package accreditation and Master Certificate issuance (src/certification.ts). */
+  certification?: Certification;
   now?: () => number;
 }
 
@@ -141,7 +144,7 @@ export function createService(workspace: Workspace, config: ServiceConfig) {
     const address = req.headers.get("x-issuer-address");
     return address ? { kind: "human", address } : null;
   };
-  const core = createApp(workspace, { resolveIssuer, resolveAdmin: wallet.resolveAdmin, adminToken: config.adminToken });
+  const core = createApp(workspace, { resolveIssuer, resolveAdmin: wallet.resolveAdmin, adminToken: config.adminToken }, config.certification);
 
   const requireSession = (req: Request) => {
     const session = wallet.session(req);
@@ -224,6 +227,8 @@ export function createService(workspace: Workspace, config: ServiceConfig) {
     const path = url.pathname;
     if (req.method === "GET" && path === "/login") return loginPage();
     if (req.method === "GET" && path === "/admin") return adminPage();
+    if (req.method === "GET" && path === "/admin/accreditation") return accreditationPage();
+    if (req.method === "GET" && path === "/master") return masterPage();
     if (path.startsWith("/auth/")) return authRoute(req, path, ip);
     if (req.method === "GET" && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) {
       return oauthJson(oauth.protectedResourceMetadata());

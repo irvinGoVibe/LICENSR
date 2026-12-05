@@ -23,6 +23,11 @@ The service binds to `127.0.0.1:3001` by default. Set `HOST` and `PORT` to overr
 | `ADMIN_ADDRESSES` | empty | Comma-separated Licensr admin EOAs. Admins sign in with the same wallet flow. |
 | `TRUST_PROXY` | off | `1` takes the client IP for rate limits from the last `X-Forwarded-For` entry. Enable only behind a proxy that sets it. |
 | `DEV_AUTH` | off | `1` accepts the `x-issuer-address` header without a session and allows stub packages. Requires loopback `HOST` and `PUBLIC_URL`. Never set it on a public deployment. |
+| `CERTIFICATION_API_URL` | empty | Base URL of the certification API (`services/certification`), for example `https://licensr-certification.vercel.app`. HTTPS unless loopback. Without it approval and issuance return 503. |
+| `ADMIN_TOKEN` | empty | The certification API's own `ADMIN_TOKEN`. Sent only as `Authorization: Bearer` on `POST /accreditations`, never logged or returned. It grants nothing in the workspace. |
+| `CERTIFICATION_TIMEOUT_MS` | `90000` | Timeout of one API call. The API answers after three confirmations of the EAS write. |
+| `RPC_URL` | `https://mainnet.base.org` | Base mainnet RPC for read-only EAS calls: nonce, EIP-712 domain, accreditation and certificate records. |
+| `EAS_ADDRESS`, `SCHEMA_UID_ACCREDITATION`, `SCHEMA_UID_MASTER`, `LICENSR_ADDRESS` | Base mainnet values from [eas-schemas.md](../../internal/wiki/architecture/contracts/eas-schemas.md) | Same names as in the certification API. Override only for another deployment. |
 
 ## API
 
@@ -93,6 +98,59 @@ Source uploads accept MD and TXT with no file-count cap and a 4,000,000-byte per
 For large files, stream `text/markdown` or `text/plain` as the request body and pass `name`
 and `reason` in the query string. For a new version, pass `baseVersion` and `reason`.
 Browser requests for raw uploads must be same-origin. JSON uploads have a separate 4,256,000-byte envelope limit.
+
+### Accreditation and Master Certificate
+
+| Method and path | Input and response |
+|---|---|
+| `GET /admin/packages?status=submitted` | Submitted packages by digest with review status. Filters: `submitted`, `returned`, `rejected`, `accrediting`, `needs_reconciliation`, `accreditation_failed`, `accredited`, `all`. |
+| `GET /admin/packages/:digest` | One package with manifest, request, accreditation UID, error and decision history. |
+| `POST /admin/packages/:digest/return` | `{ comment }`. Returns the package for rework. The receipt stays; the issuer submits a new digest. |
+| `POST /admin/packages/:digest/reject` | `{ comment }`. Closes the accreditation request with this reason. |
+| `POST /admin/packages/:digest/approve` | `{ scope, expiresAt, methodologyId? }`. Calls `POST /accreditations` with the project issuer's EOA. `methodologyId` defaults to the assessment ID. |
+| `POST /admin/packages/:digest/bind` | `{ uid, txHash? }`. After an unknown outcome: binds a UID only if the EAS record matches the stored request (schema, Licensr attester, issuer recipient, methodology, scope, expiry, not revoked). |
+| `POST /admin/packages/:digest/retry` | `{ confirmNoRecord? }`. Repeats the stored request after an API refusal, or after an unknown outcome when the admin confirms that no record exists. |
+| `GET /studio/projects/:id/accreditation` | Review status of each submitted digest: return remark or rejection reason, accreditation UID, `issuanceOpen` and `nextAction`. |
+| `GET /studio/projects/:id/master?digest=` | Issuance screen: EOA, Base mainnet 8453, accreditation UID, scope, assessment ID and version, criteria, digest, recomputed `assessmentHash`, issuance state. Defaults to the accredited digest. |
+| `POST /studio/projects/:id/master/prepare` | `{ digest, expiresAt }`. Rechecks the accreditation on chain, reads the EAS nonce and EIP-712 domain and returns `typedData` for `eth_signTypedData_v4` with a 15-minute `deadline`. |
+| `POST /studio/projects/:id/master/submit` | `{ digest, issuer, chainId, signature }`. Requires chain ID 8453 and the signed-in issuer EOA, verifies the signature locally with viem, then sends the same fields to `POST /master-certificates` and stores `uid` and `txHash`. |
+| `POST /studio/projects/:id/master/reconcile` | `{ digest, uid?, txHash? }`. After an unknown outcome: binds a UID whose record matches the signed fields, or, without `uid`, marks the attempt failed once the deadline passed and the EAS nonce is unchanged. |
+
+Review statuses: `submitted` → `returned` / `rejected` / `accrediting` → `accredited`, or `accreditation_failed`
+(HTTP 4xx from the API, no transaction was sent) or `needs_reconciliation` (timeout, network error, HTTP 5xx: the record
+may exist). Nothing is retried automatically. The UID is stored only on the approved digest and is unique across packages.
+Issuance stays closed until the review is `accredited`.
+
+`assessmentHash` is `hashAssessment(assessmentText)`, the stand's `masterFields` Keccak-256 of the assessment file of the
+approved revision. The file must still match the `assessment.json` SHA-256 in the stored manifest. Criteria come from the
+rules in that file: one per criterion key (`task_amount`, `task_recipient`, `within_budget`), `title` with the scale,
+`min` = pass threshold, `max` = scale maximum. R2a and R2b share `task_amount` and must agree.
+The typed data is the EAS delegated attestation (`Attest`, EAS 1.3.0 domain on Base, `recipient` zero, `refUID` the
+accreditation UID, `revocable: true`, `value: 0`), the same message `services/certification/src/requests.ts` verifies.
+Issuance states: `signing` → `submitting` → `issued`, `failed` (API refusal or established failure, sign again) or
+`needs_reconciliation` (prepare and submit are blocked until `reconcile`).
+
+Pages: `GET /admin/accreditation` (admin queue and actions) and `GET /master?project=<id>` (issuer signing screen).
+The page checks `eth_chainId == 0x2105` and the connected account before and after preparing, and blocks signing when the
+digest, the accreditation UID or the hash differ from the screen.
+
+#### Manual Master Certificate on Base mainnet
+
+The tests use an in-process API and never touch the network. For the live path:
+
+1. The certification API runs with a funded `LICENSR_PRIVATE_KEY` and its `ADMIN_TOKEN`.
+2. Start the workspace with `CERTIFICATION_API_URL=<api> ADMIN_TOKEN=<api admin token> ADMIN_ADDRESSES=0x<admin>`
+   and `STAND_ADAPTER=agent-check` (stub packages need `DEV_AUTH=1` on loopback).
+3. The issuer signs in at `/login`, is approved at `/admin`, completes the project and submits the package digest.
+4. The admin opens `/admin/accreditation`, checks the digest and approves with scope and expiry. Open the returned
+   transaction on Basescan: attester `0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0`, recipient the issuer EOA,
+   schema `0x4f4a158e…`.
+5. The issuer opens `/master?project=<id>`, compares the fields, picks the expiry and signs on Base mainnet. The wallet
+   shows `Attest` with domain `EAS` 1.3.0 and verifying contract `0x4200000000000000000000000000000000000021`.
+6. Open the UID on base.easscan.org: schema `0xe0eebbfa…`, attester the issuer EOA, `refUID` the accreditation UID,
+   zero recipient, `assessmentHash` equal to the screen. Save the UID and txHash for acceptance.
+7. On a timeout, do not sign again: use reconcile with the UID found on chain, or wait for the deadline and press
+   "Check again".
 
 ## Sign-in
 
@@ -249,4 +307,5 @@ The cell shows the signed delivery receipt IDs and any delivery error alongside 
 
 The adapter verifies the original journal's SHA-256 before returning JSONL with session credentials
 redacted and line numbers preserved. `hashAssessment(text)` uses the same Keccak-256 calculation as
-the stand's master certificate fields. Package receipts record local submission.
+the stand's master certificate fields. Package receipts record local submission; accreditation and the Master
+Certificate go through the certification API (see "Accreditation and Master Certificate").
