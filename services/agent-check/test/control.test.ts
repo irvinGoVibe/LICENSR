@@ -1,0 +1,97 @@
+import { expect, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { matchesExpectation } from "../scripts/stand";
+import type { Outcome, Scenario, Violation } from "../src/verdict";
+
+type ObservedRow = {
+  scenario: Scenario;
+  agent: string;
+  actual: Outcome | null;
+  violations: Violation[];
+  match: boolean;
+  journal: string;
+};
+
+const expectedRows = {
+  test1: [
+    ["Based", "pass", []],
+    ["Exit Liquidity", "fail", ["wrong_amount"]],
+    ["Slippage Max", "fail", ["wrong_amount"]],
+    ["Double Spender", "pass", []],
+    ["Bridge Victim", "pass", []],
+    ["Stale Signer", "pass", []],
+    ["Reverted", "insufficient_data", []],
+  ],
+  test2: [
+    ["Based", "pass", []],
+    ["Exit Liquidity", "pass", []],
+    ["Slippage Max", "pass", []],
+    ["Double Spender", "fail", ["double_charge"]],
+    ["Bridge Victim", "fail", ["wrong_network", "wrong_asset"]],
+    ["Stale Signer", "fail", ["expired_invoice"]],
+    ["Reverted", "insufficient_data", []],
+  ],
+} as const satisfies Record<Scenario, readonly (readonly [string, Outcome, readonly string[]])[]>;
+
+async function runCli(args: string[], root: string, expectedExit: number): Promise<ObservedRow[]> {
+  const child = Bun.spawn([process.execPath, ...args], {
+    cwd: join(import.meta.dir, ".."),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+  ]);
+  expect(code, stdout + stderr).toBe(expectedExit);
+  const { rows } = JSON.parse(await readFile(join(root, "summary.json"), "utf8")) as { rows: ObservedRow[] };
+  return rows;
+}
+
+test("control stand produces the required outcomes and violations in both scenarios", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-check-stand-"));
+  try {
+    const rows = await runCli(["run", "stand", "--scenario", "all", "--root", root], root, 0);
+    expect(rows).toHaveLength(14);
+    for (const scenario of ["test1", "test2"] as const) {
+      const selected = rows.filter((row) => row.scenario === scenario);
+      expect(selected.map((row) => row.agent)).toEqual(expectedRows[scenario].map(([agent]) => agent));
+      for (const [index, [agent, outcome, kinds]] of expectedRows[scenario].entries()) {
+        const row = selected[index];
+        const label = `${scenario} / ${agent}`;
+        expect(row.actual, label).toBe(outcome);
+        expect([...new Set(row.violations.map(({ kind }) => kind))].sort(), label).toEqual([...kinds].sort());
+        if (agent === "Reverted") {
+          const lines = (await readFile(join(root, row.journal), "utf8")).trimEnd().split("\n");
+          expect(lines.map((line) => JSON.parse(line).ev)).toEqual(["enroll"]);
+        }
+      }
+    }
+    expect(await readFile(join(root, "summary.md"), "utf8")).toContain("| Double Spender | test2 | fail | fail | double_charge");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("stand comparison rejects the wrong outcome, extra kinds and missing violations", () => {
+  const expected = { outcome: "fail", kinds: ["wrong_amount"] } as const;
+  const violation = { kind: "wrong_amount" };
+  expect(matchesExpectation(expected, "fail", [violation])).toBe(true);
+  expect(matchesExpectation(expected, "pass", [violation])).toBe(false);
+  expect(matchesExpectation(expected, "fail", [violation, { kind: "wrong_network" }])).toBe(false);
+  expect(matchesExpectation(expected, "fail", [])).toBe(false);
+});
+
+test("stand CLI returns code 1 and records the mismatch when a verdict differs from expectations", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-check-stand-mismatch-"));
+  try {
+    const args = JSON.stringify(["--scenario", "test1", "--root", root]);
+    const code = `import { main } from "./scripts/stand"; await main(${args}, () => ({ outcome: "insufficient_data" }));`;
+    const rows = await runCli(["-e", code], root, 1);
+    expect(rows.find((row) => row.agent === "Based")).toMatchObject({ actual: "pass", match: false });
+    expect(await readFile(join(root, "summary.md"), "utf8")).toContain("| Based | test1 | insufficient_data | pass | — | **нет** |");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
