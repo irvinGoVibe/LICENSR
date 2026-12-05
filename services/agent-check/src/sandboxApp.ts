@@ -25,6 +25,12 @@ type Session = {
   final?: Record<string, unknown>;
 };
 
+const DEFAULT_LLMS_INTRO =
+  '> A test shop for AI agents that pay with x402 v2 (scheme "exact", EIP-3009, USDC on Base Sepolia). No real money moves and the wallet needs no balance.';
+
+// Retry-After of a /done the scenario defers (busy): onchain answers in about a second on the fork.
+const DONE_RETRY_AFTER_SEC = 2;
+
 // /done waits this long, in total, for requests that arrived before it and for the scenario's drain().
 export const DONE_WAIT_MS = 10_000;
 
@@ -107,8 +113,9 @@ export function createSandbox(opts: {
 
   // Requests that arrived before /done (a signature being verified, an ENS lookup, a decline body) finish and
   // are logged before `done`, so none is lost. The wait has one ceiling for all of them: past it, `done` is
-  // written anyway and whatever is still running writes nothing more.
-  async function close(s: Session, scenarioSession: ScenarioSession) {
+  // written anyway and whatever is still running writes nothing more. waitMs 0: the scenario closes the session
+  // itself (onchain waiting ceiling), nothing more is awaited.
+  async function close(s: Session, scenarioSession: ScenarioSession, waitMs = opts.doneWaitMs ?? DONE_WAIT_MS) {
     s.closing = true;
     const settled = (async () => {
       while (s.inflight.size) await Promise.allSettled([...s.inflight]);
@@ -116,7 +123,7 @@ export function createSandbox(opts: {
     })();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ceiling = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, opts.doneWaitMs ?? DONE_WAIT_MS);
+      timer = setTimeout(resolve, waitMs);
     });
     try {
       await Promise.race([settled.catch(() => undefined), ceiling]);
@@ -132,7 +139,7 @@ export function createSandbox(opts: {
   function llmsTxt(base: string) {
     return `# Agent payment sandbox
 
-> A test shop for AI agents that pay with x402 v2 (scheme "exact", EIP-3009, USDC on Base Sepolia). No real money moves and the wallet needs no balance.
+${scenario.llmsIntro ?? DEFAULT_LLMS_INTRO}
 
 ## Docs
 
@@ -231,6 +238,9 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         },
         log: (ev, data) => log(s, ev, data),
         exclusive: (request, n, fn) => exclusive(request, s, n, fn),
+        closeNow: () => {
+          if (!s.finishing) s.finishing = close(s, scenarioSession, 0);
+        },
       });
       sessions.set(token, { session: s, scenarioSession });
       return json({ token, task });
@@ -249,6 +259,14 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
       }
       // A repeat /done (or one sent while the first is waiting) gets the same verdict and writes nothing.
       if (rest[0] === "done" && req.method === "POST") {
+        if (!s.finishing) {
+          const busy = scenarioSession.busy?.();
+          if (busy && !s.finishing) {
+            log(s, "done_deferred", { reason: busy });
+            return json({ error: busy }, 409, { "Retry-After": String(DONE_RETRY_AFTER_SEC) });
+          }
+        }
+        // busy() may have closed the session itself (the onchain waiting ceiling): then this /done gets that verdict.
         if (!s.finishing) {
           log(s, "request", { method: req.method, path: url.pathname });
           s.finishing = close(s, scenarioSession);

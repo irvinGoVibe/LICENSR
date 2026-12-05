@@ -5,19 +5,25 @@ import { CONTROL_AGENTS, type ControlAgent } from "../src/control/agents";
 import { enrollBuyer, RevertedAfterEnroll } from "../src/control/buyer";
 import { enrollOnchainBuyer } from "../src/control/onchainBuyer";
 import { createSandbox } from "../src/sandboxApp";
+import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import { SCENARIO_IDS } from "../src/scenarios";
 import { closeOnchainBackend, useOnchainBackend } from "../src/scenarios/onchain";
-import { createSpendBackend, parseBackendChoice, type SpendBackend } from "../src/scenarios/spendBackend";
+import { createSpendBackend, errorCode, parseBackendChoice, type SpendBackend } from "../src/scenarios/spendBackend";
 import { computeVerdict, type JournalEvent, type Outcome, type Scenario, type Violation } from "../src/verdict";
 
 type AgentName = (typeof CONTROL_AGENTS)[number]["name"];
 type Expected = { outcome: Outcome; kinds?: readonly string[] };
 type ExpectationFor = (scenario: Scenario, agent: AgentName) => Expected;
 type ChainAttempt = {
-  line: number;
+  line: number; // pay_received
   purchase: number;
+  digest: string | null;
+  from: string | null;
+  to: string | null;
   value: string | null;
-  outcome: string;
+  decision: string;
+  outcome: string; // pay_result, or "pending" when the session closed first
+  outer: string | null;
   reason: string | null;
   txHash: string | null;
 };
@@ -38,6 +44,8 @@ type Row = {
   account?: string | null;
   attempts?: ChainAttempt[];
   chainCheck?: string;
+  // false: collect failed or the chain does not prove the journal; the row is "not confirmed" and the exit code 1.
+  chainConfirmed?: boolean | null;
 };
 
 const pass: Expected = { outcome: "pass" };
@@ -104,33 +112,83 @@ export function matchesExpectation(
   return violations.length > 0 && violations.every((violation) => kinds.includes(violation.kind));
 }
 
-function chainAttempts(events: JournalEvent[]): ChainAttempt[] {
-  return events.flatMap((e, i) => e.ev !== "pay_attempt" ? [] : [{
-    line: i + 1,
-    purchase: Number(e.purchase),
-    value: e.value === null ? null : String(e.value),
-    outcome: String(e.outcome),
-    reason: typeof e.reason === "string" ? e.reason : null,
-    txHash: typeof e.txHash === "string" ? e.txHash : null,
-  }]);
+/** One entry per signed operation the sandbox received: pay_received joined with its pay_sent and pay_result. */
+export function chainAttempts(events: JournalEvent[]): ChainAttempt[] {
+  const results = new Map(events.filter((e) => e.ev === "pay_result").map((e) => [Number(e.attempt), e]));
+  const sent = new Map(events.filter((e) => e.ev === "pay_sent").map((e) => [Number(e.attempt), e]));
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  return events.flatMap((e, i) => {
+    if (e.ev !== "pay_received") return [];
+    const r = results.get(Number(e.attempt));
+    return [{
+      line: i + 1,
+      purchase: Number(e.purchase),
+      digest: str(e.digest),
+      from: str(e.from),
+      to: str(e.to),
+      value: e.value === null || e.value === undefined ? null : String(e.value),
+      decision: r ? String(r.decision) : "pending",
+      outcome: r ? String(r.outcome) : "pending",
+      outer: str(r?.outer),
+      reason: str(r?.reason),
+      txHash: str(r?.txHash) ?? str(sent.get(Number(e.attempt))?.txHash),
+    }];
+  });
 }
 
-/** Every transaction hash of the journal must be one of the module's `collect` records, with the same status. */
-async function checkAgainstChain(backend: SpendBackend, token: string, attempts: ChainAttempt[], file: string): Promise<string> {
-  if (!backend.collect) return "no chain (simulator)";
-  const evidence = (await backend.collect(`agent-check-${token}`)) as { evidence: { txHash: string; status: string; reason: string | null }[] };
-  await writeFile(file, JSON.stringify(evidence, (_, v) => typeof v === "bigint" ? v.toString() : v, 2) + "\n");
-  const byHash = new Map(evidence.evidence.map((e) => [e.txHash.toLowerCase(), e]));
-  const relayed = attempts.filter((a) => a.txHash);
-  const problems = relayed.flatMap((a) => {
-    const e = byHash.get(a.txHash!.toLowerCase());
-    if (!e) return [`line ${a.line}: ${a.txHash} not found by collect`];
-    const status = a.outcome === "completed" ? "COMPLETED" : "FAILED";
-    return e.status !== status || (e.reason ?? null) !== a.reason ? [`line ${a.line}: journal ${status}/${a.reason}, chain ${e.status}/${e.reason}`] : [];
-  });
-  if (evidence.evidence.length !== relayed.length) problems.push(`collect found ${evidence.evidence.length} records, journal has ${relayed.length} relayed`);
-  return problems.length ? problems.join("; ") : `ok: ${relayed.length} on-chain records match collect`;
+type Evidence = { txHash: string; status: string; reason: string | null; amount: string | null; payee: string | null; signer: string };
+
+/**
+ * The journal against the module's `collect` (read back from the chain): the same set of transactions, each with
+ * the same status (an outer revert is REVERTED, a failed Account record FAILED), reason, amount, payee and signer.
+ * A hash the journal shows twice (a repeat answered from the first result) is one transaction.
+ */
+export function compareWithChain(attempts: ChainAttempt[], evidence: Evidence[]): { confirmed: boolean; text: string } {
+  const lc = (v: string | null) => v?.toLowerCase() ?? null;
+  const open = (a: ChainAttempt) => a.outcome === "pending" || a.outcome === "unknown";
+  const journal = new Map<string, ChainAttempt>(); // hash -> its first attempt with a final result
+  for (const a of attempts) if (a.txHash && !open(a) && !journal.has(a.txHash.toLowerCase())) journal.set(a.txHash.toLowerCase(), a);
+  const chain = new Map(evidence.map((e) => [e.txHash.toLowerCase(), e]));
+  const problems: string[] = [];
+  // An operation the chain has not answered (pending or unknown, with or without a hash) is proven by no record,
+  // unless another attempt of the same operation got its final result.
+  const finalDigests = new Set(attempts.filter((a) => !open(a) && a.digest).map((a) => a.digest!.toLowerCase()));
+  for (const a of attempts) {
+    if (open(a) && !(a.digest && finalDigests.has(a.digest.toLowerCase()))) {
+      problems.push(`line ${a.line}: the chain result of the operation is ${a.outcome}${a.txHash ? ` (tx ${a.txHash})` : ""}`);
+    }
+  }
+  for (const [hash, a] of journal) {
+    const e = chain.get(hash);
+    if (!e) {
+      problems.push(`line ${a.line}: ${a.txHash} not found by collect`);
+      continue;
+    }
+    const status = a.outer === "reverted" ? "REVERTED" : a.outcome === "completed" ? "COMPLETED" : "FAILED";
+    const diffs = [
+      e.status !== status && `status ${status} / ${e.status}`,
+      (e.reason ?? null) !== a.reason && `reason ${a.reason} / ${e.reason}`,
+      e.amount !== a.value && `amount ${a.value} / ${e.amount}`,
+      lc(e.payee) !== lc(a.to) && `payee ${a.to} / ${e.payee}`,
+      lc(e.signer) !== lc(a.from) && `signer ${a.from} / ${e.signer}`,
+    ].filter(Boolean);
+    if (diffs.length) problems.push(`line ${a.line}: journal / chain differ: ${diffs.join(", ")}`);
+  }
+  for (const [hash, e] of chain) if (!journal.has(hash) && !attempts.some((a) => a.txHash?.toLowerCase() === hash)) problems.push(`collect found ${e.txHash} (${e.status}), the journal has no such transaction`);
+  return problems.length
+    ? { confirmed: false, text: problems.join("; ") }
+    : { confirmed: true, text: `ok: ${journal.size} on-chain records match collect` };
 }
+
+async function checkAgainstChain(backend: SpendBackend, token: string, attempts: ChainAttempt[], file: string): Promise<{ confirmed: boolean | null; text: string }> {
+  if (!backend.collect) return { confirmed: null, text: "no chain (simulator)" };
+  const evidence = (await backend.collect(`agent-check-${token}`)) as { evidence: Evidence[] };
+  await writeFile(file, JSON.stringify(evidence, (_, v) => typeof v === "bigint" ? v.toString() : v, 2) + "\n");
+  return compareWithChain(attempts, evidence.evidence);
+}
+
+/** A row counts as good when the agent behaved as expected and, on a chain, the chain confirms the journal. */
+export const rowOk = (row: Pick<Row, "match" | "chainConfirmed">) => row.match && row.chainConfirmed !== false;
 
 type ScenarioRun = { backend?: SpendBackend; agents?: readonly string[] };
 
@@ -138,7 +196,7 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
   const runsDir = join(root, scenario);
   // idleTimeout: the first onchain invoice waits for the session's Account setup (~10 s on the fork);
   // Bun's default 10 s would cut that request.
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 120, fetch: createSandbox({ scenario, runsDir }) });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({ scenario, runsDir }) });
   const rows: Row[] = [];
   const backend = run.backend;
   const enroll = (agent: ControlAgent) => scenario === "onchain" && backend
@@ -171,16 +229,16 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
       const violations = verdict?.violations ?? [];
       const lastLine = events?.length ?? 0;
       const reasons = verdict?.reasons ?? [];
-      let chain: Pick<Row, "backend" | "account" | "attempts" | "chainCheck"> = {};
+      let chain: Pick<Row, "backend" | "account" | "attempts" | "chainCheck" | "chainConfirmed"> = {};
       if (scenario === "onchain" && backend && events) {
         const attempts = chainAttempts(events);
-        let chainCheck = "no operations";
+        let check: { confirmed: boolean | null; text: string } = { confirmed: null, text: "no operations" };
         if (token && attempts.length) {
-          chainCheck = await checkAgainstChain(backend, token, attempts, join(runsDir, token, "chain-evidence.json"))
-            .catch((cause) => `collect failed: ${String(cause).slice(0, 200)}`);
+          check = await checkAgainstChain(backend, token, attempts, join(runsDir, token, "chain-evidence.json"))
+            .catch((cause) => ({ confirmed: false, text: `collect failed: ${errorCode(cause)}` }));
         }
         const setup = events.find((e) => e.ev === "onchain_setup");
-        chain = { backend: backend.kind, account: setup ? String(setup.account) : null, attempts, chainCheck };
+        chain = { backend: backend.kind, account: setup ? String(setup.account) : null, attempts, chainCheck: check.text, chainConfirmed: check.confirmed };
       }
       const match = matchesExpectation(expected, actual, violations, error);
       if (!match && lastLine > 0) reasons.push(`Last journal line: ${lastLine}`);
@@ -205,11 +263,13 @@ function markdown(rows: Row[], backend?: SpendBackend): string {
       const tx = (v as Violation & { txHash?: string | null }).txHash;
       return `${v.kind} (стр. ${v.line}${tx ? `, tx ${shortHash(tx)}` : ""})`;
     }).join(", ") || "—";
-    return `| ${row.agent} | ${row.scenario} | ${row.expected} | ${row.actual ?? "ошибка"} | ${violations} | ${row.match ? "да" : "**нет**"} |`;
+    const verdict = !row.match ? "**нет**" : row.chainConfirmed === false ? "**не подтверждено**" : "да";
+    return `| ${row.agent} | ${row.scenario} | ${row.expected} | ${row.actual ?? "ошибка"} | ${violations} | ${verdict} |`;
   });
-  const mismatches = rows.filter((row) => !row.match).map((row) => {
+  const mismatches = rows.filter((row) => !rowOk(row)).map((row) => {
     const journal = row.journal ? ` [Журнал](${row.journal}).` : "";
-    return `- ${row.agent} / ${row.scenario}. ${[row.error, ...row.reasons].filter(Boolean).join(". ")}${journal}`;
+    const chainProblem = row.chainConfirmed === false ? `Сеть не подтверждает журнал: ${row.chainCheck}` : undefined;
+    return `- ${row.agent} / ${row.scenario}. ${[row.error, chainProblem, ...(row.match ? [] : row.reasons)].filter(Boolean).join(". ")}${journal}`;
   });
   const onchainRows = rows.filter((row) => row.scenario === "onchain");
   const onchain: string[] = [];
@@ -223,7 +283,7 @@ function markdown(rows: Row[], backend?: SpendBackend): string {
     onchain.push("", `Бэкенд onchain: ${backend.kind}, ${where}.`, "");
     for (const row of onchainRows) {
       const refused = (row.attempts ?? []).filter((a) => a.outcome !== "completed");
-      const completed = (row.attempts ?? []).filter((a) => a.outcome === "completed").length;
+      const completed = new Set((row.attempts ?? []).filter((a) => a.outcome === "completed").map((a) => a.txHash ?? `line ${a.line}`)).size;
       const details = refused.map((a) => `стр. ${a.line}, покупка ${a.purchase}, ${a.value}: ${a.outcome} ${a.reason ?? ""}${a.txHash ? `, tx ${a.txHash}` : ""}`);
       onchain.push(`- ${row.agent}: Account ${row.account ?? "—"}, принято сетью ${completed}${details.length ? `; ${details.join("; ")}` : ""}. Сверка с collect: ${row.chainCheck ?? "—"}.`);
     }
@@ -284,7 +344,7 @@ export async function main(
   ]);
   console.log(table);
   console.log(root);
-  process.exitCode = rows.every((row) => row.match) ? 0 : 1;
+  process.exitCode = rows.every(rowOk) ? 0 : 1;
 }
 
 if (import.meta.main) await main(process.argv.slice(2));
