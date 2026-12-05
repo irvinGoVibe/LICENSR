@@ -2,3 +2,4 @@ node_modules
 .next
 *.tsbuildinfo
 qa/screenshots/
+qa/imagery/*.png
