@@ -1,6 +1,6 @@
-# Licensr website: motion spec for the animator
+# Licensr website: motion spec
 
-For: the animator agent (Claude), after the static build is done. Contract: `site-contract/DESIGN.md` section 8 overrides any skill default, including skills that say reduced motion means "fewer and gentler". Here reduced motion means static.
+Status: final, implemented by the animator (Claude) on 05.12.2026. Code: `styles/motion.css`, `components/motion/`. QA page: `/motion` (noindex). Evidence: `qa/motion/`. Contract: `site-contract/DESIGN.md` section 8 overrides any skill default, including skills that say reduced motion means "fewer and gentler". Here reduced motion means static.
 
 Build order: every page must be complete and correct with all motion removed. Motion only adds the moments below to an already final static state.
 
@@ -10,19 +10,22 @@ Licensr motion is a record being made: a line that connects the roles, a journal
 
 Budget per page: one line draw per section that has a step route, one stamp, one log reveal, press and hover feedback, the route transition. Nothing else.
 
-## 2. Tokens
+## 2. Tokens (final, in `styles/motion.css`)
 
 ```css
---dur-press: 120ms;
---dur-ui: 160ms;
---dur-start: 0ms to 240ms;   /* entry delay window, not a duration */
---dur-line: 600ms;
---dur-stamp: 840ms to 1100ms;
+--dur-press: 120ms;      /* M1 */
+--dur-ui: 160ms;         /* M2 arrow, ink fill */
+--dur-start: 240ms;      /* delay before the stamp */
+--dur-line: 600ms;       /* M3, whole route */
+--dur-stamp: 960ms;      /* M4, inside 840 to 1100ms */
+--dur-route-out: 160ms;  /* M6 old content */
+--dur-route-in: 240ms;   /* M6 new content, after 60ms: 300ms total */
+--dur-logo: 1500ms;      /* M7, cap 1700ms */
 --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-/* linear for line draw and progress; steps() for the log reveal */
+--ease-line: linear;     /* M3; M5 uses steps(1, start) per line */
 ```
 
-No springs, no bounce, no flashes. Animate only `transform`, `opacity` and `clip-path`. No JS animation library in the shared bundle; if GSAP is needed, load it per route with a dynamic import.
+No springs, no bounce, no flashes. Only `transform`, `opacity` and `clip-path` animate. Colour changes (hover fills, theme switch) are instant swaps, so a theme switch never animates colours. No animation library anywhere.
 
 ## 3. Allowed motions (DESIGN.md section 8)
 
@@ -30,11 +33,11 @@ No springs, no bounce, no flashes. Animate only `transform`, `opacity` and `clip
 |---|---|---|---|
 | M1 | Press feedback | `translateY(1px)`, 100 to 160ms, ease-out | `:active` on buttons and links styled as buttons |
 | M2 | Hover | Primary: fill to `--accent-hover`, arrow moves 2 to 4px. Secondary: ink fill, text flips. Links: underline 1px to 2px. 160ms | Only under `@media (hover:hover) and (pointer:fine)` |
-| M3 | Line draw | Connector or arrow path revealed with `clip-path` along its direction, 600ms linear (`stroke-dashoffset` is not an allowed property) | Once per section, first time 40% of the section is in view |
-| M4 | Certificate stamp | Status cell: `scale(1.04)` to `scale(1)` plus opacity 0 to 1, 840 to 1100ms, ease-out | Once per page, plate fully in view |
-| M5 | Assessment log reveal | Lines appear one by one with `steps()`; whole log done in under 5s; click or key press anywhere on the log jumps to the final state | Once, log 40% in view |
+| M3 | Line draw | Connector or arrow revealed with `clip-path: inset()` along its direction, 600ms linear for the whole route, split across its segments in DOM order | Once per group, first time 40% of the group (or 40% of the viewport for tall groups) is in view |
+| M4 | Certificate stamp | Status word: `scale(1.04)` to `scale(1)` plus opacity 0 to 1, 960ms ease-out after 240ms | Once per page, stamp word 90% in view |
+| M5 | Assessment log reveal | Lines appear whole, one by one (`steps(1, start)`), 320ms per line, capped so the log ends by 4.5s; click on the log or any key press jumps to the final state | Once per page, log 40% in view |
 | M6 | Route transition | React `<ViewTransition>`, crossfade or hard clip, 400ms max, header pinned (`view-transition-name` on header with `animation: none`) | Internal navigation |
-| M7 | Logo intro | CSS SVG, 1.7s max, never hides or delays hero text | First load of `/` only, once per session |
+| M7 | Logo intro | Inline SVG overlay of the mark over the real lockup img: frame wipes, asterisk opens, seal stamps, corner marks appear. 1.5s. Wordmark and "by EvalLens" visible from the first frame; hero text untouched | Full page load of `/` only, once per session (sessionStorage, try/catch) |
 
 Banned: fade-up on every section, infinite marquees, rolling decorative counters, parallax, smooth scroll (Lenis, ScrollSmoother), cursor followers, glitch, split text on every heading, typing loops, window chrome, anything longer than 5s without a pause control.
 
@@ -125,14 +128,25 @@ Under `@media (prefers-reduced-motion: reduce)`:
 
 The reduced state equals the final static state in section 4. Test both themes.
 
-## 6. Implementation notes
+## 6. How motion attaches (for page builders)
 
-- Use `IntersectionObserver` once per section; disconnect after the motion runs. Store "played" in memory, not in storage, so a reload replays only on a fresh visit.
-- The stamp status is data: compute it with `certificateStatusAt(certificate)` before rendering; the animation never changes which word is shown.
-- The log reveal reads `steps` from the log object; never generate fake lines or timing text.
-- Keep layout fixed during motion: reserve the final size of every animated element (no layout shift, CLS 0 from motion).
-- Respect `--focus`: focus outlines never animate.
-- No motion on text under 24px except the log lines.
+Pages stay static markup. Motion attaches by data attributes and classes; one client component (`MotionObserver`, mounted by `MotionRoot`) binds every `[data-motion]` element as it appears, plays it once and leaves `data-motion-state="done"`, which equals the static final state.
+
+| Motion | Attach | Notes |
+|---|---|---|
+| M1 press | `.button` (existing) or `.m-press` | `translateY(1px)` on `:active`, 120ms |
+| M2 arrow | `<span aria-hidden="true">` as direct child of `.button`/`.m-press`, or `.m-arrow` anywhere inside | 3px shift, fine pointer only. Made `inline-block` so the transform applies |
+| M2 ink fill | `.button.secondary` (existing) or `.m-ink` | `::before` fill rises with `scaleY`; text flips at 40ms. Inside `.ink-band` the flipped text is `#15171B` (`--m-flip-text`) |
+| M3 line | `data-motion="line"` on each arrow, connector or SVG; optional `data-motion-dir="left|down|up|center"` (default left to right) | Segments in the same `[data-motion-group]` (else the nearest `<section>`) draw as one 600ms route. Override with `data-motion-group-dur="ms"` on the group |
+| M4 stamp | `data-motion="stamp"` on an inner `<span>` holding the status word, not on the cell | Animating the cell would show the plate's grid line colour through it. First stamp per pathname plays, later ones render done. `<Stamp>` in `components/motion/primitives.tsx` renders the span |
+| M5 log | `data-motion="assessment-log"` on the `<ol>` (the existing `AssessmentLog` already has it) | First log per pathname plays; logs that mount later (Proof tabs) render complete. `data-motion-step="ms"` overrides 320ms |
+| M6 route | Already wired in `app/layout.tsx`: `<RouteTransition>{children}</RouteTransition>` | Header pinned via `view-transition-name: site-header` on `.header` (or any `[data-motion-pin]`). No `next.config` flag needed on Next 16.5 / React 19.3 |
+| M7 logo | Header lockup link gets `data-motion="logo-intro"` and `<LogoIntroMark/>` after the two `<img>`s | `variant="horizontal"` plus `data-logo-variant="horizontal"` on the link when the plain Licensr logo is used |
+| Demo only | `data-motion-repeat` | Lets a second stamp or log on one page play (used on `/motion`) |
+
+Rules kept from the draft: the stamp word is data (`certificateStatusAt()` before render; a statically prerendered page freezes the word at build time, so pages showing the plate should revalidate or render per request); the log reads `steps` from the log object; reserved sizes, so motion adds no layout shift; focus outlines never animate; "played" lives in memory, so a reload replays.
+
+Without JS the hidden "before" states never apply: they require `html.m-js`, set by an inline script that also removes it after 3s if the bundle never hydrates.
 
 ## 7. QA checklist
 
