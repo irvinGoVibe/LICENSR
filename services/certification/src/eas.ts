@@ -9,6 +9,7 @@ export interface Attestation {
   attester: string;
   recipient: string;
   refUID: string;
+  time?: bigint;
   expirationTime: bigint;
   revocationTime: bigint;
   data: string;
@@ -100,6 +101,7 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
           attester: a.attester,
           recipient: a.recipient,
           refUID: a.refUID,
+          time: BigInt(a.time),
           expirationTime: BigInt(a.expirationTime),
           revocationTime: BigInt(a.revocationTime),
           data: a.data,

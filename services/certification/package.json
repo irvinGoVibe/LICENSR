@@ -10,7 +10,8 @@
     "register-schemas": "tsx scripts/register-schemas.ts",
     "issuer": "tsx scripts/issuer.ts",
     "manifest": "tsx scripts/manifest.ts",
-    "e2e": "tsx scripts/e2e.ts"
+    "e2e": "tsx scripts/e2e.ts",
+    "ens-publish": "tsx scripts/ens-publish.ts"
   },
   "type": "module",
   "dependencies": {
@@ -20,7 +21,8 @@
     "ajv": "^8.20.0",
     "dotenv": "^18.0.10",
     "ethers": "^6.17.0",
-    "hono": "^4.13.23"
+    "hono": "^4.13.23",
+    "viem": "2.58.10"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

@@ -30,7 +30,7 @@ import {
 } from './schemas.js';
 import { eq, verifyChain, type ChainLinks } from './verify.js';
 import { holderConsentSigner } from './consent.js';
-import { easGraphqlIndexer, IndexerError, type HolderIndexer } from './holders.js';
+import { easGraphqlIndexer, easTransactionLookup, IndexerError, type HolderIndexer } from './holders.js';
 import { digestManifestText, manifestText, type Manifest } from './manifest.js';
 import {
   DEFAULT_MANIFEST_PROFILE, MANIFEST_GENERATOR, manifestProfileError, manifestProfileSigner,
@@ -38,6 +38,8 @@ import {
 } from './manifest-profile.js';
 import { manifestPublication } from './manifest-publication.js';
 import { ManifestStoreError, publishedManifestPath, type ManifestStores } from './manifest-store.js';
+import { ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, type EnsNames, type NameRecords } from './ens.js';
+import { verifyPage } from './verify-page.js';
 
 // API v0 — internal/wiki/architecture/contracts/certification-api.md
 
@@ -78,6 +80,16 @@ function time(b: Body, k: string): number {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw bad(`${k} must be Unix seconds (0 = no expiry)`);
   return v;
 }
+function endpointRecords(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  const { protocol, url } = (value ?? {}) as Body;
+  if ((protocol !== 'mcp' && protocol !== 'web') || typeof url !== 'string' || url.length > 2048)
+    throw bad('endpoint must be { protocol: "mcp" | "web", url: HTTP URL }');
+  const parsed = URL.parse(url);
+  if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password)
+    throw bad('endpoint URL must be HTTP(S) without credentials');
+  return { [`agent-endpoint[${protocol}]`]: parsed.href };
+}
 function sig(b: Body, k = 'signature'): Signature {
   const s = b[k] as Body | undefined;
   if (!s || typeof s !== 'object' || typeof s.v !== 'number') throw bad(`${k} must be { v, r, s }`);
@@ -103,6 +115,8 @@ export interface AppDeps {
   holderIndexer?: HolderIndexer;
   manifestStores: ManifestStores;
   cronSecret?: string;
+  ens?: EnsNames;
+  certificateTransaction?: (uid: string) => Promise<string | null>;
 }
 
 export function createApp({
@@ -112,10 +126,13 @@ export function createApp({
   holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
   manifestStores,
   cronSecret,
+  ens,
+  certificateTransaction = easTransactionLookup(),
 }: AppDeps) {
   const app = new Hono();
   const uids = config.schemaUids;
   const publication = manifestPublication(manifestStores, chain);
+  app.get('/verify', (c) => c.html(verifyPage));
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
@@ -123,6 +140,10 @@ export function createApp({
       return c.json({ error: { code: 'manifest_store_unavailable', message: err.message } }, 502);
     if (err instanceof IndexerError)
       return c.json({ error: { code: 'indexer_unavailable', message: err.message } }, 502);
+    if (err instanceof EnsNameTaken)
+      return c.json({ error: { code: 'name_taken', message: 'ENS name already has records' } }, 409);
+    if (err instanceof EnsUnavailable)
+      return c.json({ error: { code: 'chain_unavailable', message: err.message } }, 502);
     if (err instanceof ChainError)
       return c.json({ error: { code: 'chain_unavailable', message: `RPC or EAS failed: ${err.message}` } }, 502);
     console.error(err);
@@ -375,15 +396,13 @@ export function createApp({
     return c.json(await chain.revokeByDelegation(a.schema, uid, issuer, signature, deadline), 200);
   });
 
-  // GET /certificates/:uid/verify?scope= — public
-  app.get('/certificates/:uid/verify', async (c) => {
-    const agent = await load(c.req.param('uid'), [uids.agent], 'agent certificate');
+  async function readCertificate(uid: string, scope?: string) {
+    const agent = await load(uid, [uids.agent], 'agent certificate');
     const master = await chain.getAttestation(agent.refUID);
     const accreditation = master ? await chain.getAttestation(master.refUID) : null;
-    const scopeParam = c.req.query('scope');
     const r = verifyChain(
       { accreditation, master, agent },
-      { licensrAddress: config.licensrAddress, schemaUids: uids, now: now(), scope: scopeParam || undefined },
+      { licensrAddress: config.licensrAddress, schemaUids: uids, now: now(), scope: scope || undefined },
     );
 
     const safe = <T>(fn: () => T): T | null => {
@@ -404,7 +423,7 @@ export function createApp({
     const link = (a: Attestation | null) =>
       a && { uid: a.uid, expiresAt: Number(a.expirationTime), revokedAt: Number(a.revocationTime) };
 
-    return c.json({
+    const body = {
       ...r,
       issuer: accreditation?.recipient ?? null,
       scope: accData?.scope ?? m?.scope ?? null,
@@ -420,9 +439,81 @@ export function createApp({
       chain: {
         accreditation: link(accreditation),
         master: link(master),
-        agent: { ...link(agent)!, reportHash: ag?.reportHash ?? null },
+        agent: { ...link(agent)!, issuedAt: agent.time === undefined ? null : Number(agent.time), reportHash: ag?.reportHash ?? null },
       },
+    };
+    return { agent, accreditation, body };
+  }
+
+  type CertificateCheck = Awaited<ReturnType<typeof readCertificate>>;
+
+  async function responseBody(c: Context, certificate: CertificateCheck) {
+    const { body } = certificate;
+    if (c.req.query('include') !== 'transaction') return body;
+    const txHash = await certificateTransaction(certificate.agent.uid).catch(() => null);
+    return { ...body, chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
+  }
+
+  // GET /certificates/:uid/verify?scope= — public
+  app.get('/certificates/:uid/verify', async (c) => {
+    const certificate = await readCertificate(c.req.param('uid'), c.req.query('scope'));
+    return c.json(await responseBody(c, certificate));
+  });
+
+  const ensReader = () => {
+    if (!ens) throw new ApiError(503, 'ens_unavailable', 'ENS lookup is not configured');
+    return ens;
+  };
+
+  function issuerMatches(records: NameRecords, certificate: CertificateCheck) {
+    const uid = records.texts[ensKeys.accreditation];
+    return !!(records.address && eq(records.address, certificate.agent.attester) && uid &&
+      certificate.accreditation && eq(uid, certificate.accreditation.uid));
+  }
+
+  app.post('/names', async (c) => {
+    admin(c);
+    const ens = ensReader();
+    if (!ens.publish) throw new ApiError(503, 'ens_unavailable', 'ENS publishing is not enabled');
+    const request = await readJson(c);
+    const certificateUid = b32(request, 'certificateUid');
+    const name = normalizeSubname(str(request, 'label') + '.' + ens.parent, ens.parent);
+    if (!name) throw bad('label must be one valid ENS label');
+    const issuerName = normalizeSubname(str(request, 'issuerName'), ens.parent);
+    if (!issuerName) throw bad('issuerName must be a Licensr subname');
+    const endpoint = endpointRecords(request.endpoint);
+
+    const certificate = await readCertificate(certificateUid);
+    if (certificate.body.status !== 'valid')
+      throw new ApiError(422, 'certificate_invalid', certificate.body.reason ?? 'certificate is not valid');
+    const issuer = await ens.read(issuerName, [ensKeys.accreditation]);
+    if (!issuerMatches(issuer, certificate))
+      throw new ApiError(422, 'issuer_name_mismatch', 'ENS issuer does not match the certificate and accreditation');
+
+    const txHash = await ens.publish(name, {
+      address: certificate.agent.recipient,
+      texts: { [ensKeys.certificate]: certificateUid, [ensKeys.issuer]: issuerName, ...endpoint },
     });
+    return c.json({ name, issuerName, certificateUid, txHash }, 201);
+  });
+
+  app.get('/names/:name/verify', async (c) => {
+    const ens = ensReader();
+    const name = normalizeSubname(c.req.param('name'), ens.parent);
+    if (!name) throw bad('name must be a Licensr subname');
+    const records = await ens.read(name, [ensKeys.certificate, ensKeys.issuer]);
+    const uid = records.texts[ensKeys.certificate];
+    if (!uid) throw new ApiError(404, 'name_not_found', 'ENS name has no agent certificate');
+    const certificate = await readCertificate(uid, c.req.query('scope'));
+    const issuerText = records.texts[ensKeys.issuer];
+    const issuerName = issuerText ? normalizeSubname(issuerText, ens.parent) : null;
+    const result = { ...await responseBody(c, certificate), name, issuerName };
+    if (result.status === 'invalid_chain') return c.json(result);
+    const mismatch = (reason: string) => c.json({ ...result, status: 'name_mismatch', failedLink: null, reason });
+    if (!records.address || !eq(records.address, certificate.agent.recipient)) return mismatch('ENS agent address does not match the certificate');
+    if (!issuerName || !issuerMatches(await ens.read(issuerName, [ensKeys.accreditation]), certificate))
+      return mismatch('ENS issuer does not match the certificate and accreditation');
+    return c.json(result);
   });
 
   return app;
