@@ -1,0 +1,450 @@
+/* Brandbook 0.5 components. Load last. Every value comes from tokens.css. */
+
+/* Pairs "do / don't". Samples sit on a white plate in both themes:
+   they show the medium, not the site. */
+.dodont { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lr-space-4); margin: var(--lr-space-4) 0 var(--lr-space-5); }
+.dodont + .dodont { margin-top: 0; }
+.dodont figure { margin: 0; min-width: 0; }
+.dodont .dd-plate {
+  min-height: 112px; padding: var(--lr-space-4); display: grid; place-items: center; gap: var(--lr-space-2);
+  background: var(--lr-color-white); color: var(--lr-color-ink);
+  border: 1px solid var(--line); /* no coloured bar on top (rule 3) */
+  font-family: var(--lr-font-text); overflow: hidden;
+}
+.dodont .dont .dd-plate { border: 1px dashed var(--lr-color-line-strong); }
+.dodont figcaption { margin-top: var(--lr-space-2); font-size: 13px; line-height: 1.45; color: var(--dim); }
+.dodont figcaption b { color: var(--ink); }
+.dd-label { display: block; font-weight: 700; }
+.dd-title { font: 700 22px/1.2 var(--lr-font-text); letter-spacing: -.02em; text-align: center; }
+.dd-note { font-size: 13px; color: var(--lr-color-ink-2); }
+.dd-acc { color: var(--lr-color-accent); }
+.dd-black { color: var(--lr-color-black); }
+.dd-yellow { background: #FFF3C4; padding: 2px 8px; border-radius: var(--lr-radius-tag); } /* only as a "don't" sample */
+.dd-warm { background: var(--lr-status-note-bg); color: var(--lr-status-note-text); padding: 2px 8px; border-radius: var(--lr-radius-tag); font-weight: 700; font-size: 13px; }
+.dd-reject { background: var(--lr-status-reject-bg); color: var(--lr-status-reject-text); padding: 2px 8px; border-radius: var(--lr-radius-tag); font-weight: 700; font-size: 13px; }
+
+/* Step circle: outline only, orange digit */
+.dd-steps { display: flex; align-items: center; gap: var(--lr-space-3); }
+.dd-step { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; font: 700 13px/1 var(--lr-font-text); font-variant-numeric: tabular-nums; }
+.dd-step.is-dont { color: var(--lr-color-white); background: var(--lr-color-accent); border: var(--lr-stroke-step) solid var(--lr-color-accent); }
+.dd-box { padding: var(--lr-space-1) var(--lr-space-2); border: 1px solid var(--lr-color-line); background: var(--lr-color-surface); font-size: 13px; font-weight: 650; }
+.dd-arrow { font-size: 18px; line-height: 1; font-weight: 700; }
+.dd-arrow.is-do { color: var(--lr-color-accent); }
+.dd-arrow.is-dont { color: var(--lr-color-line-strong); }
+
+/* Text inside a container */
+.dd-card { width: 150px; padding: var(--lr-space-2) var(--lr-space-3); background: var(--lr-color-surface); border: 1px solid var(--lr-color-line); font-size: 13px; line-height: 1.35; text-align: left; }
+.dd-card.is-dont { width: 120px; white-space: nowrap; overflow: visible; }
+.dodont .dont .dd-plate:has(.dd-card) { overflow: hidden; justify-items: start; }
+
+/* Icon next to a heading */
+.dd-icon-row { display: flex; align-items: center; gap: var(--lr-icon-gap); font: 700 17px/1.2 var(--lr-font-text); }
+.dd-icon-row img { width: 18px; height: 18px; flex: none; margin: 0; }
+.dd-icon-row.is-dont { align-items: flex-end; gap: 20px; }
+.dd-icon-row.is-dont img { width: 26px; height: 26px; }
+
+/* Slide frame: content block position */
+.dd-frame { width: min(100%, 220px); aspect-ratio: 16 / 9; display: grid; grid-template-rows: auto 1fr auto; gap: 4px; padding: 8px; border: 1px solid var(--lr-color-line); background: var(--lr-color-white); }
+.dd-frame i { display: block; height: 6px; background: var(--lr-color-ink); width: 70%; }
+.dd-frame b { display: block; height: 4px; background: var(--lr-color-line); }
+.dd-frame .dd-zone { display: flex; flex-direction: column; justify-content: center; }
+.dd-frame.is-dont .dd-zone { justify-content: flex-start; }
+.dd-frame .dd-zone span { display: block; height: 22px; background: var(--lr-color-surface); border: 1px solid var(--lr-color-line); }
+
+/* Page number with the star */
+.pageno-sample { display: inline-flex; align-items: center; gap: 7px; font: 600 24px/1 var(--lr-font-text); font-variant-numeric: tabular-nums; color: var(--lr-color-ink); }
+.pageno-sample img { width: 14px; height: 14px; margin: 0; position: relative; top: -1px; }
+.pageno-bar { display: inline-block; width: 18px; height: 2px; background: var(--lr-color-ink); margin-right: 10px; vertical-align: middle; }
+
+/* Token table */
+#tokens .tk-swatch { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -4px; border: 1px solid var(--line); border-radius: 3px; }
+#tokens td code, #tokens th code { white-space: nowrap; }
+
+@media (max-width: 660px) {
+  .dodont { grid-template-columns: 1fr; row-gap: var(--lr-space-5); } /* 24 px between samples in one column */
+}
+
+.version-log { padding-inline-start: 20px; max-inline-size: var(--prose-width); }
+.version-log li + li { margin-top: 8px; }
+
+/* The mobile plan frame grows with its labels so text never leaves the frame. */
+.frame.mobile.labeled { aspect-ratio: auto; max-width: 150px; min-height: 172px; }
+
+/* Masthead logo: logobook §05, horizontal logo 168 px in a site header (the 168 px exception).
+   The header geometry is shared with the logobook (logobook/build/page.mjs, .top) pixel for pixel:
+   see "Shared document header" below. */
+.mast .mast-logo, .mast .mast-logo img { flex: none; max-width: none; }
+.mast .mast-logo img { width: 168px; height: auto; aspect-ratio: 333.38 / 85; }
+.mast .mast-logo img.mast-mark { width: 48px; aspect-ratio: 1; }
+.mast .mast-logo .mast-mark { display: none !important; }
+
+/* Pairs: mini identity, watermark, founder portraits */
+.dd-card.dd-icon-row { width: auto; font: 650 14px/1.2 var(--lr-font-text); }
+.dd-slide { position: relative; width: min(100%, 220px); aspect-ratio: 16 / 9; padding: var(--lr-space-3); background: var(--lr-color-dark-field); color: var(--lr-color-dark-ink); font: 700 13px/1.25 var(--lr-font-text); text-align: left; }
+.dd-slide .dd-wm { position: absolute; left: var(--lr-space-3); bottom: var(--lr-space-3); width: 38%; margin: 0; } /* the SVG already carries 40 % opacity */
+.dd-slide.is-dont .dd-wm { top: var(--lr-space-2); bottom: auto; width: 70%; } /* opaque white logo over the text */
+.dd-photo { display: block; width: 104px; height: 104px; margin: 0; object-fit: cover; }
+.dd-photo-dont { position: relative; display: block; }
+.dd-photo-dont::after { content: ""; position: absolute; inset: 0; background: var(--lr-color-dark-accent); mix-blend-mode: multiply; opacity: .75; }
+
+/* Founder pair, chapter 09 (rule 11 of chapter 08): the mark frame around each photo, 9 px outside it,
+   2.5 px line as the Licensr frame in a diagram; smooth photo corners; cards with a grey fill and no border.
+   The frame SVG is 1 : 1 (100.5 px = 80 px photo + 2 × 9 px gap + 2.5 px line), geometry from gen.py mark_frame. */
+.fp-plate { padding: var(--lr-space-4) var(--lr-space-3); }
+.fp-pair { position: relative; display: flex; justify-content: center; gap: var(--lr-space-2); }
+.fp-card { display: grid; justify-items: center; align-content: start; gap: var(--lr-space-2); min-width: 0; padding: var(--lr-space-3); background: var(--lr-color-surface); border: 0; border-radius: var(--bb-r-card); color: var(--lr-color-ink); font: 13px/1.3 var(--lr-font-text); text-align: center; }
+.fp-card p { margin: 0; }
+.fp-card b { display: block; font-weight: 650; }
+.fp-photo { position: relative; display: block; width: 80px; height: 80px; margin: 10.25px; }
+.fp-photo img { display: block; width: 80px; height: 80px; margin: 0; object-fit: cover; border-radius: var(--bb-r-card); }
+.fp-frame { position: absolute; left: -10.25px; top: -10.25px; width: 100.5px; height: 100.5px; overflow: visible; pointer-events: none; }
+.fp-route, .fp-corner { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.fp-route { stroke: var(--lr-color-accent); }
+.fp-corner { stroke: var(--lr-color-ink); }
+.fp-pair-dont .fp-photo img { border-radius: 0; }
+.fp-frame-all { inset: 0; left: 0; top: 0; width: 100%; height: 100%; }
+.fp-frame-all path { vector-effect: non-scaling-stroke; }
+
+/* Optical compensation for the start icon sample: the SVG box has empty space on the right
+   and the glyph has a side bearing. Measured in Chromium: visible gap 8 px, icon centre on the cap-height middle. */
+.dd-icon-row:not(.is-dont):not(.dd-mini-dont) img { margin-inline-end: -2.44px; position: relative; top: -1.01px; }
+
+/* Orange punctuation in headings (decision 05.12), same colors as the pitch. */
+.hp { color: var(--lr-color-accent); }
+:root[data-theme="dark"] .hp { color: var(--lr-color-dark-accent); }
+
+/* Tabular figures wherever numbers are compared. */
+table td, table th, .version-log, time { font-variant-numeric: tabular-nums; }
+
+/* Reading measure: 60–75 characters per line in prose (chapter 06); tables keep their own width. */
+:root { --prose-width: min(100%, 35em); }
+:root:lang(en) { --prose-width: min(100%, 30.5em); }
+.brand-chapter ul.version-log { max-inline-size: var(--prose-width); }
+
+/* Mini identity board, chapter 08: four elements at 96 px on a 24 × 24 grid, with their origin in the mark. */
+.mi-board { margin: var(--lr-space-5) 0; }
+.mi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lr-space-4); margin-top: var(--lr-space-3); }
+.mi-item { margin: 0; min-width: 0; }
+.mi-pair { display: flex; align-items: center; justify-content: center; gap: var(--lr-space-5); padding: var(--lr-space-5) var(--lr-space-4); background: var(--lr-color-white); border: 1px solid var(--line); border-radius: var(--lr-radius-plate); }
+.mi-tile { flex: none; width: 96px; height: 96px; outline: 1px solid var(--lr-color-line);
+  background-color: var(--lr-color-white);
+  background-image: linear-gradient(to right, color-mix(in srgb, var(--lr-color-line) 70%, transparent) 1px, transparent 1px),
+                    linear-gradient(to bottom, color-mix(in srgb, var(--lr-color-line) 70%, transparent) 1px, transparent 1px);
+  background-size: 4px 4px; }
+.mi-mark { flex: none; width: 56px; height: 56px; }
+.mi-item figcaption { margin-top: var(--lr-space-2); font-size: 13px; line-height: 1.45; color: var(--dim); }
+.mi-item figcaption b { display: block; color: var(--ink); }
+@media (max-width: 420px) { .mi-grid { grid-template-columns: 1fr; } }
+
+/* Target size: text links get at least a 24 px hit box (WCAG 2.5.8) without changing the line. */
+:is(main, .site-foot) a[href]:not(:has(img, svg)) { padding-block: 3px; }
+.token-details > summary, .site-foot a { display: inline-block; min-block-size: 24px; }
+
+/* Token table folded by default (chapter 05). */
+.token-details { margin-block: var(--lr-space-4); }
+.token-details > summary { cursor: pointer; font-weight: 650; padding-block: var(--lr-space-1); }
+.token-details[open] > summary { margin-bottom: var(--lr-space-2); }
+
+/* Chapter 11: templates large, one per column, with an "Open" button. */
+.template-gallery { grid-template-columns: minmax(0, 1fr) !important; gap: var(--lr-space-6); }
+.template-gallery .template-preview { grid-row: auto; grid-template-rows: auto; grid-column: auto; }
+.template-gallery .template-image { aspect-ratio: auto !important; max-width: none; }
+.template-gallery .template-image img { position: static; width: auto; max-width: 100%; height: auto; margin-inline: auto; }
+.template-gallery figcaption a { display: inline-flex; align-items: center; min-block-size: 32px; padding: 4px 14px; border: 1px solid var(--line); border-radius: var(--lr-radius-pill); text-decoration: none; font-weight: 600; }
+
+/* Shell details from the web review. */
+dialog { overscroll-behavior: contain; }
+button, summary, .lang-switch a, .theme-toggle { touch-action: manipulation; -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 20%, transparent); }
+.mast { padding-inline: max(var(--mast-inset, 16px), env(safe-area-inset-left)) max(var(--mast-inset, 16px), env(safe-area-inset-right)); }
+
+@media print {
+  .site-foot { break-before: avoid; page-break-before: avoid; }
+  #governance > :last-child { break-after: avoid; }
+}
+
+/* Images carry width and height attributes for layout stability; CSS keeps the ratio. */
+img[width][height] { height: auto; }
+
+/* Press block, chapter 13. */
+.press-kit { margin-block: var(--lr-space-4) var(--lr-space-6); padding: var(--lr-space-5); background: var(--page); border: 1px solid var(--line); }
+.press-kit > h3 { margin-top: 0; }
+.press-pair .card { display: grid; gap: var(--lr-space-2); align-content: start; }
+.copy-btn, .press-zip { justify-self: start; display: inline-flex; align-items: center; min-block-size: 32px; padding: 4px 14px; border: 1px solid var(--line); border-radius: var(--lr-radius-pill); background: transparent; color: var(--ink); font: 600 13px/1.2 var(--lr-font-text); text-decoration: none; cursor: pointer; }
+.press-zip { border-color: var(--accent); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Round 4: hero status line, "Licensr in one minute", appendix parts */
+.hero-copy .hero-status { margin: 0 0 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.th-dark { display: none; }
+:root[data-theme="dark"] .th-light { display: none; }
+:root[data-theme="dark"] .th-dark { display: block; }
+#minute .minute-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); gap: var(--lr-space-6, 32px); align-items: start; }
+#minute .minute-lead { font-size: 1.125rem; line-height: 1.5; max-inline-size: var(--prose-width, 35em); margin: 0; }
+#minute .minute-claims { display: grid; gap: var(--lr-space-3, 12px); margin: var(--lr-space-5, 24px) 0 0; }
+#minute .minute-claims > div { border-inline-start: 2px solid var(--accent); padding-inline-start: 12px; }
+#minute .minute-claims dt { font-size: 13px; color: var(--dim); margin: 0; }
+#minute .minute-claims dd { margin: 2px 0 0; font-weight: 600; font-size: 1.0625rem; }
+#minute .minute-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--lr-space-4); margin-top: var(--lr-space-5, 24px); }
+#minute .minute-btn { display: inline-flex; align-items: center; min-block-size: 44px; padding: 6px 18px; border: 1px solid var(--line); border-radius: var(--lr-radius-pill); color: var(--ink); font: 600 14px/1.2 var(--lr-font-text); text-decoration: none; }
+#minute .minute-btn.is-primary { background: var(--ink); border-color: var(--ink); color: var(--page); }
+#minute .minute-btn:hover { border-color: var(--accent); }
+#minute .minute-mark { margin: 0; display: grid; gap: 12px; justify-items: start; }
+#minute .minute-mark img { inline-size: 120px; block-size: auto; }
+#minute .minute-mark figcaption { font-size: 14px; line-height: 1.45; }
+#minute .minute-route { margin: 6px 0 0; padding-inline-start: 1.3em; }
+#minute .minute-route li::marker { color: var(--accent); font-weight: 600; }
+#minute .minute-rules-title { margin-top: var(--lr-space-7, 40px); }
+#minute .minute-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lr-space-4, 16px); }
+#minute .minute-rule { border-top: 1px solid var(--line); padding-top: 12px; }
+#minute .minute-rule h3 { font-size: 1rem; margin: 0 0 6px; }
+#minute .minute-rule p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
+#appendix .chapter-part + .chapter-part { margin-top: var(--lr-space-7, 40px); padding-top: var(--lr-space-5, 24px); border-top: 1px solid var(--line); }
+#appendix .chapter-part > h3:first-child { font-size: 1.375rem; }
+@media (max-width: 760px) {
+  #minute .minute-grid, #minute .minute-rules { grid-template-columns: minmax(0, 1fr); }
+}
+/* Inter specimen, chapter 06 */
+#font-rule { font-size: 1.125rem; font-weight: 600; max-inline-size: var(--prose-width, 35em); }
+.inter-specimen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lr-space-5, 24px); margin: var(--lr-space-5, 24px) 0; }
+.inter-specimen figure { margin: 0; padding: 20px; border: 1px solid var(--line); background: var(--page); font-family: var(--lr-font-text); }
+.inter-specimen .is-head { margin: 0; font-size: clamp(28px, 3.2vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: -0.022em; text-wrap: balance; }
+.inter-specimen .is-body { margin: 14px 0 0; font-size: 17px; line-height: 1.5; }
+.inter-specimen .is-nums { margin: 14px 0 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.inter-specimen figcaption { margin-top: 14px; font-size: 13px; color: var(--dim); }
+@media (max-width: 760px) { .inter-specimen { grid-template-columns: minmax(0, 1fr); } }
+/* Chapter 10: intro videos */
+.motion-clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lr-space-5, 24px); margin: var(--lr-space-5, 24px) 0 var(--lr-space-3, 12px); }
+.motion-clip { margin: 0; display: grid; gap: var(--lr-space-2); align-content: start; min-width: 0; }
+.motion-clip figcaption { font-size: 15px; font-variant-numeric: tabular-nums; }
+.motion-clip video { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 16 / 9; background: var(--surface); border: 1px solid var(--line); }
+.clip-toggle { display: inline-flex; justify-self: start; border: 1px solid var(--line); border-radius: var(--lr-radius-pill); padding: 2px; gap: 2px; }
+.clip-toggle button { min-block-size: 44px; padding: 4px var(--lr-space-4); border: 0; border-radius: var(--lr-radius-pill); background: transparent; color: var(--ink); font: 600 13px/1.2 var(--lr-font-text); cursor: pointer; }
+.clip-toggle button[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+@media (max-width: 760px) { .motion-clips { grid-template-columns: minmax(0, 1fr); } }
+/* Shared document header: logobook · brandbook · templates (spec: reports/brand-review-2026-12-05/final/SHARED-NAV.md).
+   One geometry in both books (round 13): one row 64 px + 1 px line; logo link 48 px high, 32 px to the switch;
+   below 560 px the switch is the second row: 8 + 44 + 12 + 46 + 8 px + 1 px line = 119 px.
+   Full logo everywhere except 560–719 px, where the switch shares the row and the 48 px mark replaces the logo. */
+.mast { min-height: 65px; padding-block: 0; gap: var(--lr-space-4); justify-content: flex-start; }
+.mast .mast-logo { display: flex; align-items: center; block-size: 48px; gap: 0; margin-inline-end: var(--lr-space-4); }
+.mast .mast-actions { gap: var(--lr-space-4); margin-inline-start: auto; }
+.mast .doc-switch { display: flex; flex: none; gap: 0; padding: 0; border: var(--lr-stroke-hairline) solid var(--line); border-radius: var(--lr-radius-pill); }
+.mast .doc-switch a { display: inline-flex; align-items: center; justify-content: center; min-block-size: 28px; padding: 0 var(--lr-space-3); border-radius: var(--lr-radius-pill); color: var(--dim); font: 600 13px/1.2 var(--lr-font-text); text-decoration: none; white-space: nowrap; }
+.mast .doc-switch a:not([aria-current]):hover { color: var(--ink); }
+.mast .doc-switch a[aria-current="page"] { background: var(--lr-color-accent-tint); color: var(--lr-color-accent-text); }
+:root[data-theme="dark"] .mast .doc-switch a[aria-current="page"] { background: var(--lr-color-dark-accent-tint); color: var(--lr-color-dark-accent-text); }
+.mast .doc-switch a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 559.98px) {
+  .mast { flex-wrap: wrap; padding-block: var(--lr-space-2); row-gap: var(--lr-space-3); }
+  .mast .mast-logo { block-size: 44px; margin-inline-end: 0; }
+  .mast .doc-switch { order: 3; flex: 1 0 100%; }
+  .mast .doc-switch a { flex: 1 1 0; min-block-size: 44px; padding-inline: var(--lr-space-1); }
+}
+/* Up to 389 px the full logo, EN/RU and "Theme" fit one row only with 8 px gaps (168 + 8 + 82 + 8 + 61 = 327 px at 360). */
+@media (max-width: 389.98px) {
+  .mast { column-gap: var(--lr-space-2); }
+  .mast .mast-actions { gap: var(--lr-space-2); }
+  .mast .theme-toggle { padding-inline: var(--lr-space-2); }
+}
+@media print { .doc-switch { display: none !important; } }
+/* Below 360 px (narrower than any checked phone) the 168 px logo and the controls no longer fit one row: the mark keeps the page from scrolling sideways. */
+@media (min-width: 560px) and (max-width: 719.98px), (max-width: 359.98px) {
+  .mast .mast-logo .mast-full { display: none !important; }
+  .mast .mast-logo .mast-mark { display: block !important; }
+  .mast .mast-logo .mast-mark.mast-logo-dark { display: none !important; }
+  :root[data-theme="dark"] .mast .mast-logo .mast-mark.mast-logo-light { display: none !important; }
+  :root[data-theme="dark"] .mast .mast-logo .mast-mark.mast-logo-dark { display: block !important; }
+}
+.mast .mast-logo > span { display: none; } /* the document switch names the current document */
+
+/* ===== Graphics from the mark (decision 05.12 15:40, rules: chapter 08 #diagrams) =====
+   Smooth corners: border-radius is the fallback; where the browser supports corner-shape,
+   the corner becomes a squircle and the radius grows by (1 + smoothing) so the transition
+   is as long as the figma-squircle path in SVG. */
+:root {
+  --bb-k: 1;
+  --bb-r-card: calc(var(--lr-radius-card) * var(--bb-k));
+  --bb-r-block: calc(var(--lr-radius-diagram) * var(--bb-k));
+  --bb-r-chip: calc(var(--lr-radius-chip) * var(--bb-k));
+  --plate-radius: var(--bb-r-card);
+}
+@supports (corner-shape: squircle) {
+  :root { --bb-k: calc(1 + var(--lr-corner-smoothing)); }
+  .brand-chapter .card, .audience-card, .type-demo article, .brand-chapter figure.card > *, .dodont .dd-plate,
+  .mi-pair, .template-image, .note, .dark-preview, .layer-visual div, #graphics .layer-visual::before,
+  .certification-route li, .card .sample, .card .shot, .press-kit, .inter-specimen figure, .motion-clip video,
+  .color-tile, .dd-box, .dd-card, .dd-warm, .dd-reject, .dd-yellow, .dg-plate, .diagram-sample .ds-box,
+  .footnote-examples .sample-note, .filters button, .fp-card, .fp-photo img { corner-shape: squircle; }
+}
+
+/* Cards and sample plates: 14 px; diagram blocks: 12 px; tags and small boxes: 8 px. */
+.brand-chapter .card, .audience-card, .type-demo article, .mi-pair, .template-image, .note, .dark-preview,
+.card .sample, .card .shot, .press-kit, .inter-specimen figure, .motion-clip video, .dodont .dd-plate { border-radius: var(--bb-r-card); }
+.layer-visual div, .certification-route li, .diagram-sample .ds-box { border-radius: var(--bb-r-block); }
+.color-tile, .dd-box, .dd-card, .dd-warm, .dd-reject, .dd-yellow, .filters button { border-radius: var(--bb-r-chip); }
+.brand-chapter .footnote-examples figure.card > .large-sample { border-radius: var(--bb-r-card) var(--bb-r-card) 0 0; }
+.brand-chapter .footnote-examples .sample-note { border-radius: 0 0 var(--bb-r-card) var(--bb-r-card); }
+
+/* No coloured bars on top of cards: thin grey border or fill (rule 3). Plates and the press block: see their own rules. */
+#graphics .layer-visual > div:nth-child(3) { border-top: 1px solid var(--line); background: var(--lr-color-accent-tint); }
+:root[data-theme="dark"] #graphics .layer-visual > div:nth-child(3) { background: var(--lr-color-dark-accent-tint); }
+
+/* Tables without borders: a dark line under the header, thin lines between rows (rule 8). */
+.brand-chapter table :is(th, td) { background: transparent; }
+.brand-chapter thead th { border-bottom: 1.5px solid var(--ink); }
+.brand-chapter th[scope="rowgroup"] { padding-top: 18px; border-bottom: 1.5px solid var(--ink); }
+
+/* Step numbers: white circle, dark outline, orange digit (rule 9). */
+.dd-step.is-do, .route-step-number { background: var(--lr-color-white); border: var(--lr-stroke-step) solid var(--lr-color-ink); color: var(--lr-color-accent-text); }
+:root[data-theme="dark"] .route-step-number { background: var(--page); border-color: var(--lr-color-dark-ink); color: var(--lr-color-dark-accent-text); }
+
+/* Arrows drawn as the mark arrow, one geometry for SVG and CSS: 18 × 10 px box, line --lr-stroke-arrow (2.5 px),
+   solid head 14 : 12 (10 px wide, 8.57 px long), --lr-arrow-gap (6 px) to the block at both ends.
+   The box edges are the visible ends of the arrow, so the gap is set on the box. */
+.mk-arrow { display: block; width: 18px; height: 10px; overflow: visible; }
+.mk-arrow .mk-line { fill: none; stroke: currentColor; stroke-width: var(--lr-stroke-arrow); stroke-linecap: butt; vector-effect: non-scaling-stroke; }
+.mk-arrow .mk-head { fill: currentColor; stroke: none; }
+/* Route arrows of the certification sample: geometry in site.css (.route-arrow). */
+:root[data-theme="dark"] .route-arrow { color: var(--lr-color-dark-accent); }
+.dd-arrow { display: inline-flex; font-size: 0; }
+.dd-arrow.is-dont .mk-arrow { width: 22px; height: 14px; }
+.dd-arrow.is-dont .mk-arrow .mk-line { stroke-width: 1.2; vector-effect: none; }
+.diagram-sample { gap: 6px; }
+.diagram-sample .ds-box { padding: 6px 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 650; }
+.diagram-sample .mk-arrow { color: var(--accent); }
+
+/* ----- Section "Diagrams, cards, tables" ----- */
+.dg-section {
+  --dg-paper: var(--lr-color-white); --dg-route: var(--lr-color-accent); --dg-corner: var(--lr-color-ink);
+  --dg-tint: var(--lr-color-accent-tint); --dg-fill: var(--lr-color-surface); --dg-line: var(--lr-color-line);
+  --dg-muted: var(--lr-color-line-strong); --dg-ink: var(--lr-color-ink); --dg-ink-2: var(--lr-color-ink-2);
+  --dg-num: var(--lr-color-accent-text); --dg-icon: var(--lr-color-accent);
+  margin-top: var(--lr-space-6);
+}
+:root[data-theme="dark"] .dg-section {
+  --dg-paper: var(--lr-color-dark-field); --dg-route: var(--lr-color-dark-accent); --dg-corner: var(--lr-color-dark-ink);
+  --dg-tint: var(--lr-color-dark-accent-tint); --dg-fill: var(--lr-color-dark-surface); --dg-line: var(--lr-color-dark-line);
+  --dg-muted: var(--lr-color-line-strong); --dg-ink: var(--lr-color-dark-ink); --dg-ink-2: var(--lr-color-dark-ink-2);
+  --dg-num: var(--lr-color-dark-accent-text); --dg-icon: var(--lr-color-dark-accent);
+}
+.dg-section > h3 { margin: 30px 0 10px; }
+.dg-section h4 { margin: var(--lr-space-6) 0 var(--lr-space-2); font-size: 1.0625rem; }
+.dg-rules { max-inline-size: var(--prose-width); padding-inline-start: 1.6em; margin: var(--lr-space-3) 0 var(--lr-space-5); }
+.dg-rules li + li { margin-top: 6px; }
+.dg-rules li::marker { color: var(--accent); font-weight: 650; font-variant-numeric: tabular-nums; }
+.dg-fig { margin: 0; min-width: 0; }
+.dg-fig > figcaption { margin-top: var(--lr-space-2); font-size: 13px; line-height: 1.45; color: var(--dim); }
+.dg-fig > figcaption b { display: block; color: var(--ink); }
+.dg-plate { display: grid; place-items: center; min-width: 0; padding: var(--lr-space-4); background: var(--dg-paper); color: var(--dg-ink); border: 1px solid var(--line); border-radius: var(--bb-r-card); }
+.dodont .dd-plate.dg-plate { background: var(--dg-paper); color: var(--dg-ink); }
+.dg-plate-lg { padding: var(--lr-space-5); }
+.dg-plate-table { place-items: stretch; overflow-x: auto; }
+.dg-svg { display: block; width: 100%; height: auto; }
+.dg-wide { max-width: 820px; }
+.dg-narrow { display: none; max-width: 320px; }
+@media (max-width: 640px) { .dg-wide { display: none; } .dg-narrow { display: block; } }
+#diagram-example { margin: var(--lr-space-5) 0; }
+.dg-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--lr-space-4); margin: var(--lr-space-5) 0; }
+.dg-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lr-space-4); margin: var(--lr-space-5) 0; align-items: start; }
+.dg-corners { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lr-space-4); margin: var(--lr-space-5) 0; }
+.dg-tiles .dg-svg, .dg-corners .dg-svg { max-width: 260px; }
+#diagram-loop .dg-svg { max-width: 460px; }
+@media (max-width: 1100px) { .dg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .dg-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .dg-tiles, .dg-corners { grid-template-columns: minmax(0, 1fr); } }
+.dg-pairs .dg-svg { max-width: 300px; }
+
+/* SVG parts. Colours follow the theme through --dg-*. */
+.dg-svg text { font-family: var(--lr-font-text); }
+.dg-tint { fill: var(--dg-tint); }
+.dg-box { fill: var(--dg-fill); stroke: var(--dg-line); }
+.dg-route { fill: none; stroke: var(--dg-route); }
+.dg-head { fill: var(--dg-route); stroke: var(--dg-route); }
+.dg-flag, .dg-bar { fill: var(--dg-route); }
+.dg-corner { fill: none; stroke: var(--dg-corner); }
+.dg-muted { fill: none; stroke: var(--dg-muted); }
+.dg-muted-head { fill: var(--dg-muted); stroke: var(--dg-muted); }
+.dg-num { fill: var(--dg-paper); stroke: var(--dg-corner); }
+.dg-n { fill: var(--dg-num); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dg-t { fill: var(--dg-ink); font-size: 17px; font-weight: 650; }
+.dg-s { fill: var(--dg-ink-2); font-size: 13.5px; }
+.dg-l { fill: var(--dg-ink); font-size: 14px; font-weight: 500; }
+.dg-l-muted { fill: var(--dg-ink-2); }
+.dg-icon { stroke: var(--dg-icon); }
+.dg-icon .dg-icon-fill { fill: var(--dg-icon); stroke: none; }
+.dg-shape { fill: var(--dg-fill); stroke: var(--dg-corner); stroke-width: 2; }
+.dg-ghost { fill: none; stroke: var(--dg-muted); stroke-width: 2; stroke-dasharray: 6 5; }
+
+/* Table sample: no borders (do) and a border around every cell (don't). */
+.dg-table { width: 100%; margin: 0; border-collapse: collapse; font-size: 14px; color: var(--dg-ink); }
+.brand-chapter .dg-table :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; background: none; border: 0; border-bottom: 1px solid var(--dg-line); }
+.brand-chapter .dg-table thead th { border-bottom: 1.5px solid var(--dg-ink); color: var(--dg-ink-2); font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.brand-chapter .dg-table tbody th { font-weight: 650; }
+.brand-chapter .dg-table tr.is-accent > * { background: var(--dg-tint); }
+.brand-chapter .dg-table tr.is-accent > :first-child { box-shadow: inset 3px 0 0 var(--dg-route); }
+.brand-chapter .dg-table.is-bad { border-collapse: separate; border-spacing: 4px; }
+.brand-chapter .dg-table.is-bad :is(th, td) { border: 1.5px solid var(--dg-corner); border-top-color: var(--dg-route); border-right-color: var(--dg-route); border-radius: 6px; }
+.dg-pairs .dg-table { font-size: 12.5px; }
+.brand-chapter .dg-pairs .dg-table :is(th, td) { padding: 6px 6px; }
+.dodont .dd-plate:has(.dg-table) { place-items: stretch; }
+
+/* ===== Review 5 fixes ===== */
+/* 1. Anchor jumps stop below the sticky masthead: real height plus 8 px (site.css, html). */
+/* 7. Document switch: hairline pill, 4 px sides and 44 px targets on phones, 2 px focus outline (see the switch rules above). */
+/* 8. Print: no navigation in the footer, the version line stays next to the last block. */
+@media print {
+  .site-foot a { display: none !important; }
+  .site-foot { margin-top: var(--lr-space-4); padding-top: var(--lr-space-2); }
+  .brand-chapter:last-of-type { padding-bottom: var(--lr-space-4); }
+}
+
+/* ===== Review 5 improvements (approved 05.12 16:40). Values shared with the logobook. ===== */
+/* 1. First screen: title, purpose, one main action, a link to the neighbouring document.
+   Title to lead 16 px, lead to action 24 px. On phones the title comes before the picture. */
+.hero-copy h1 + p { margin-top: var(--lr-space-4); }
+.hero .quick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lr-space-3) var(--lr-space-5); margin-top: var(--lr-space-5); }
+.hero .quick a.quick-main { display: inline-flex; align-items: center; min-block-size: 44px; padding: 0 var(--lr-space-5); border: 0; border-radius: var(--lr-radius-pill); background: var(--lr-color-accent); color: var(--lr-color-white); font: 650 15px/1.2 var(--lr-font-text); text-decoration: none; }
+.hero .quick a.quick-main:hover { background: var(--lr-color-accent-text); }
+:root[data-theme="dark"] .hero .quick a.quick-main { background: var(--lr-color-dark-accent); color: var(--lr-color-dark-field); }
+.hero .quick a.quick-side { display: inline-flex; align-items: center; min-block-size: 44px; padding: 0; border: 0; background: none; color: var(--strong); font: 600 15px/1.2 var(--lr-font-text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* 2. Downloads: one button "Download the pack" with format, version and size on one line;
+   every other file is a labelled link. 8 px between lines, 16 px between groups, caption 12 px. */
+.dl-pack { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lr-space-2) var(--lr-space-3); }
+.dl-btn { display: inline-flex; align-items: center; min-block-size: 44px; padding: 0 var(--lr-space-5); border-radius: var(--lr-radius-pill); background: var(--ink); color: var(--page); font: 650 14px/1.2 var(--lr-font-text); text-decoration: none; }
+.dl-meta { font-size: var(--lr-slide-dense-foot); line-height: var(--lr-slide-dense-foot-lh); color: var(--dim); font-variant-numeric: tabular-nums; }
+.dl-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--lr-space-2); }
+.dl-links li { margin: 0; }
+.dl-block { display: grid; gap: var(--lr-space-3); justify-items: start; }
+.dl-block .dl-links { font-size: 14px; }
+.dl-links .dl-meta { white-space: nowrap; } /* the caption moves to the next line whole */
+.dl-masters { margin-block: var(--lr-space-3) var(--lr-space-4); font-size: 14px; }
+.press-kit .dl-block { margin-block: var(--lr-space-4); }
+
+/* 3. Rule, sample, caption: caption 8 px under the sample, the next sample 24 px, the next subtopic 32 px. */
+:is(#layout, #graphics) figure > figcaption, :is(#layout, #graphics) .dodont figcaption { margin-top: var(--lr-space-2); }
+:is(#layout, #graphics) :is(.dodont, .grid, figure.card, .graphic-rules, .mi-board, .dg-tiles, .dg-two, .dg-corners, #diagram-example) { margin-block: var(--lr-space-5); }
+:is(#layout, #graphics) .dodont + .dodont { margin-top: calc(var(--lr-space-5) - var(--lr-space-4)); }
+#layout > h3, #graphics > h3, #graphics .dg-section > h3 { margin-top: var(--lr-space-6); }
+
+/* 4. Long technical samples on a phone: token names stay whole; in the token table the value and role go on the next lines. */
+code.tk { white-space: nowrap; }
+@media (max-width: 560px) {
+  #tokens table, #tokens tbody, #tokens tr, #tokens th, #tokens td, #tokens caption { display: block; width: auto; min-width: 0; max-width: 100%; }
+  #tokens caption { text-align: start; margin-bottom: var(--lr-space-2); }
+  #tokens td { overflow-wrap: anywhere; }
+  #tokens thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #tokens tbody tr { padding: var(--lr-space-2) 0; border-bottom: 1px solid var(--line); }
+  #tokens tbody :is(th, td) { padding: 2px 0; border: 0; }
+  #tokens tbody th[scope="rowgroup"] { padding-top: var(--lr-space-4); border-bottom: 1.5px solid var(--ink); }
+  #tokens tbody tr:has(> th[scope="rowgroup"]) { padding: 0; border: 0; }
+  #tokens td:empty { display: none; }
+}
+
+/* 5. Players: title and duration above the frame, sound switch and links under it, 44 px targets. */
+.motion-clip .dl-links { margin-top: var(--lr-space-2); font-size: 14px; }
+:is(main, .brand-chapter, .press-kit) a.dl-btn, :is(main, .brand-chapter, .press-kit) a.dl-btn:visited { color: var(--page); text-decoration: none; }
+/* Hover: accent fill. Light: white on #D83E00, 4.56:1. Dark: #111318 on #FF650F, 6.3:1 (white there gives 2.95:1). */
+:is(main, .brand-chapter, .press-kit) a.dl-btn:hover { background: var(--lr-color-accent); color: var(--lr-color-white); }
+:root[data-theme="dark"] :is(main, .brand-chapter, .press-kit) a.dl-btn:hover { background: var(--lr-color-dark-accent); color: var(--lr-color-dark-field); }
+.dl-size { font-variant-numeric: tabular-nums; white-space: nowrap; }
