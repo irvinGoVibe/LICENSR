@@ -816,8 +816,11 @@ export function createApp({
   async function responseBody(c: Context, certificate: CertificateCheck) {
     const { body } = certificate;
     if (c.req.query('include') !== 'transaction') return body;
-    const txHash = await certificateTransaction(certificate.agent.uid).catch(() => null);
-    return { ...body, chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
+    const [workHistory, txHash] = await Promise.all([
+      uids.receiptBatch && receipts ? receipts.certificateWorkStats(certificate.agent.uid).then(stats => ({ stats })).catch(() => ({ unavailable: true })) : Promise.resolve({ stats: null }),
+      certificateTransaction(certificate.agent.uid).catch(() => null),
+    ]);
+    return { ...body, workHistory, workChainId: String(config.chainId ?? 8453), chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
   }
 
   // GET /certificates/:uid/verify?scope= — public
@@ -898,14 +901,16 @@ export function createApp({
       throw new ApiError(422, 'issuer_name_mismatch', 'ENS name does not match a trusted issuer accreditation');
 
     const issuer = accreditation.recipient;
+    async function mapBounded<T, R>(values: T[], map: (value: T) => Promise<R>): Promise<R[]> {
+      const results: R[] = [];
+      for (let offset = 0; offset < values.length; offset += 10)
+        results.push(...await Promise.all(values.slice(offset, offset + 10).map(map)));
+      return results;
+    }
     async function readAll(ids: Iterable<string>) {
       const unique = [...new Set([...ids].filter((uid) => BYTES32.test(uid)).map((uid) => uid.toLowerCase()))];
-      const items: Attestation[] = [];
-      for (let offset = 0; offset < unique.length; offset += 10) {
-        const batch = await Promise.all(unique.slice(offset, offset + 10).map((id) => chain.getAttestation(id)));
-        items.push(...batch.filter((item) => item !== null));
-      }
-      return items;
+      const items = await mapBounded(unique, (id) => chain.getAttestation(id));
+      return items.filter((item): item is Attestation => item !== null);
     }
     const issued = (await readAll((await issuerIndexer(issuer)).map(({ uid }) => uid)))
       .filter((item) => eq(item.attester, issuer));
@@ -942,11 +947,12 @@ export function createApp({
     return c.json({
       name, issuer,
       accreditation: { ...history(accreditation), ...decodeAccreditation(accreditation.data), status: accreditationCheck.status },
-      masterCertificates: [...programmes.values()].map(({ master, accreditation, certificates }) => {
+      masterCertificates: await mapBounded([...programmes.values()], async ({ master, accreditation, certificates }) => {
+        const workHistory = await (uids.receiptBatch && receipts ? receipts.issuerWorkStats(master.uid).then(stats => ({ stats })).catch(() => ({ unavailable: true })) : Promise.resolve({ stats: null }));
         const data = decodeMaster(master.data);
         const { assessmentId, assessmentVersion, assessmentHash, scope, criteria } = data;
         return {
-          ...history(master), assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
+          ...history(master), workHistory, workChainId: String(config.chainId ?? 8453), assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
           criteria: parseJson<Criterion[]>(criteria), programme: assessmentProgramme(data),
           status: verifyChain({ accreditation, master }, verify).status, certificates,
         };

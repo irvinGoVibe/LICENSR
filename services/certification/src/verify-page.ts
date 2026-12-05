@@ -138,6 +138,12 @@ export const verifyPage = String.raw`<!doctype html>
   .panels { display: grid; grid-template-columns: 7fr 5fr; grid-auto-flow: dense; align-items: stretch; }
   .panels > * { min-width: 0; padding: 21px 24px; }
   .activity { border-left: 1px solid var(--line); background: #f7f7f0; }
+  .issuer-work-history { margin: 14px 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #f7f7f0; min-width: 0; }
+  .issuer-work-history dl { display: block; }
+  .issuer-work-history h4 { margin: 0 0 4px; font-size: 14px; }
+  .work-values { font-variant-numeric: tabular-nums; }
+  .acceptor-address { font-family: var(--mono); overflow-wrap: anywhere; }
+  .acceptor-label { margin-top: 12px; font-size: 13px; font-weight: 630; }
   .heading-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; justify-content: space-between; }
   .heading-line :is(h2,h3) { font-size: 20px; line-height: 1.18; letter-spacing: -.047em; font-weight: 650; }
   .heading-line span { font-size: 12px; color: var(--muted); }
@@ -318,7 +324,7 @@ export const verifyPage = String.raw`<!doctype html>
         </section>
         <section class="activity" aria-labelledby="activity-heading">
           <div class="heading-line"><h3 id="activity-heading">Work history</h3></div>
-          <p class="activity-intro">On-chain work history is not available yet.</p>
+          <div id="work-history"></div><details class="disclosure" id="how-to-verify-work"><summary>How to verify</summary><p>Find Receipt Batch records in EAS using the Receipt Batch schema and Licensr as attester. Download each epoch file using dataUri and check its dataHash. Verify acceptor signatures, rebuild the Merkle roots and compare them with EAS. Recount receipts through upToEpoch and compare the totals with Stats.</p><p>Each receipt requires an allowlisted acceptor signature, so Licensr cannot inflate the count. The acceptor can check its inclusion proof, so Licensr cannot silently omit a receipt. The receipt proves the acceptor’s statement, not the agent’s participation. An acceptor alone or with an agent can create extra receipts; the allowlist and per-acceptor breakdown reduce this risk.</p></details>
         </section>
       </div>
       <footer class="evidence">
@@ -669,6 +675,7 @@ export const verifyPage = String.raw`<!doctype html>
     setLink("eas-link", eas(agent.uid));
     setLink("accreditation-link", eas(accreditation?.uid));
     setLink("tx-link", isHash(agent.txHash) ? "https://basescan.org/tx/" + agent.txHash : null);
+    renderWorkHistory(byId("work-history"), record.workHistory, record.workChainId, false);
     renderAssessment(record);
     renderProof(record);
     resetReassessment(record);
@@ -680,6 +687,36 @@ export const verifyPage = String.raw`<!doctype html>
     if (content !== undefined) node.textContent = content;
     if (className) node.className = className;
     return node;
+  }
+
+  function renderWorkHistory(target, history, chainId, master) {
+    target.replaceChildren();
+    if (history?.unavailable) { target.append(element("p", "Work history is temporarily unavailable", "activity-empty")); return; }
+    const stats = history?.stats || {};
+    const fields = master ? ["issued", "presented", "completed", "failed"] : ["presented", "completed", "failed"];
+    const makeList = (values, keys) => {
+      const list = element("dl", undefined, "proof-fields work-values");
+      for (const key of keys) {
+        const item = element("div");
+        item.append(element("dt", key[0].toUpperCase() + key.slice(1)), element("dd", String(values[key] ?? 0)));
+        list.append(item);
+      }
+      return list;
+    };
+    const list = makeList(stats, fields);
+    if (!master && stats.upToEpoch != null) {
+      const item = element("div");
+      const time = new Date(stats.upToEpoch * 1000).toISOString().slice(11, 19);
+      item.append(element("dt", "Up to epoch"), element("dd", date(stats.upToEpoch) + " · " + time + " UTC"));
+      list.append(item);
+    }
+    target.append(list);
+    const acceptors = Object.entries(stats.byAcceptor || {});
+    if (!master && acceptors.length) target.append(element("p", "By acceptor", "acceptor-label"));
+    if (!master) for (const [address, counts] of acceptors) {
+      target.append(element("p", address, "acceptor-address"), makeList(counts, ["presented", "completed", "failed"]));
+    }
+    if (isHash(stats.statsUid)) { const link = element("a", master ? "Issuer Stats in EAS" : "Certificate Stats in EAS"); link.href = "https://" + (chainId === "84532" ? "base-sepolia" : "base") + ".easscan.org/attestation/view/" + stats.statsUid; link.target = "_blank"; link.rel = "noopener noreferrer"; target.append(link); }
   }
 
   function issuerLink(label, uid) {
@@ -738,6 +775,7 @@ export const verifyPage = String.raw`<!doctype html>
     meta.append(statusBadge(master.status), element("span", master.scope, "issuer-secondary"), issuerLink("Master Certificate in EAS", master.uid));
     if (master.accreditationUid !== accreditation.uid) meta.append(issuerLink("Accreditation in EAS", master.accreditationUid));
     body.append(meta, programmeDetails(master.programme, master.criteria, true));
+    const work = element("section", undefined, "issuer-work-history"); work.append(element("h4", "Work history")); const workValues = element("div"); work.append(workValues); renderWorkHistory(workValues, master.workHistory, master.workChainId, true); body.append(work);
     const items = element("ul", undefined, "issuer-agent-list");
     for (const agent of master.certificates) {
       const row = element("li", undefined, "issuer-agent");
