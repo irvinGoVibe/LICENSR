@@ -25,7 +25,7 @@ const acceptor = signer(key);
 const secondAcceptor = signer(secondKey);
 const issuer = signer(hex(4));
 const licensr = signer(hex(5));
-const chainId = 84532;
+const chainId = 8453;
 const startTime = 1_796_562_000;
 const hour = 3600;
 const cronToken = 'test-cron-token';
@@ -38,7 +38,7 @@ const schemaUids = {
 };
 const config: AppConfig = {
   adminToken: 'test-admin-token', licensrAddress: licensr, schemaUids,
-  chainId: BigInt(chainId), receiptAcceptors: [acceptor, secondAcceptor],
+  receiptAcceptors: [acceptor, secondAcceptor],
 };
 
 let chain: FakeChain;

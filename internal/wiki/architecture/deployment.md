@@ -56,13 +56,15 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 Решение от 05.12.2026: MVP работает на Base mainnet, потому что краны Base Sepolia не выдают
 тестовый ETH. Все среды пишут в одну сеть; записи настоящие, остаются навсегда и различаются
 только UID. Запись стоит меньше цента.
+С 06.12.2026 тестовая сеть не используется и для STORY-0010: регистрация схем, замер газа
+и проверки квитанций идут в Base mainnet, газ оплачивается в ETH
+([решение владельца](../stories/story-0010-acceptor-receipts/index.md#изменения-после-согласования)).
 
 ## Переменные окружения
 
 | Переменная | Секрет | Значение |
 |---|---|---|
-| `CHAIN_ID` | Нет | Сеть EAS: `8453` Base mainnet (по умолчанию) или `84532` Base Sepolia |
-| `RPC_URL` | Нет | RPC сети `CHAIN_ID` |
+| `RPC_URL` | Нет | RPC Base mainnet; должен отвечать chain ID `8453`, иначе сервис не подписывает транзакции |
 | `PUBLIC_URL` | Нет | Внешний адрес в ссылках карточки и записи репутации ERC-8004. По умолчанию `https://licensr-certification.vercel.app` |
 | `EAS_ADDRESS` | Нет | Адрес контракта EAS |
 | `SCHEMA_UID_ACCREDITATION` | Нет | UID схемы |
@@ -71,7 +73,6 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 | `SCHEMA_UID_RECEIPT_BATCH` | Нет | UID [схемы](contracts/eas-schemas.md#схемы-квитанций-и-счётчиков) Receipt Batch; необязательна, сервис стартует без неё |
 | `SCHEMA_UID_CERTIFICATE_STATS` | Нет | UID схемы Certificate Stats; необязательна |
 | `SCHEMA_UID_ISSUER_STATS` | Нет | UID схемы Issuer Stats; необязательна |
-| `BUILDER_CODE` | Нет | [Builder code ERC-8021](contracts/eas-schemas.md#builder-code-erc-8021); пусто — транзакции без суффикса |
 | `RECEIPT_ACCEPTORS` | Нет | Allowlist адресов акцепторов квитанций через запятую |
 | `RECEIPT_EPOCH_SECONDS` | Нет | Длина первой эпохи квитанций в секундах ([границы эпох](contracts/acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr)), по умолчанию `3600`; расписание не меняет |
 | `LICENSR_PRIVATE_KEY` | **Да** | Ключ Licensr: подписывает аккредитации, платит газ |
@@ -79,7 +80,7 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 | `STAND_ISSUER_KEY` | **Да** | Демо-ключ эмитента для стенда `/stand`; без него стенд выключен |
 | `STAND_HOLDER_KEY` | **Да** | Демо-ключ сертификанта для стенда; его адрес — ключ предъявления |
 
-`RPC_URL` и `EAS_ADDRESS` по умолчанию берутся по `CHAIN_ID` (без него — Base mainnet). `PORT` — только для локального
+`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base mainnet (`https://mainnet.base.org`, EAS `0x4200…0021`). `PORT` — только для локального
 сервера. `ISSUER_PRIVATE_KEY` и `API_URL` читают только скрипты эмитента и e2e, сервису они не нужны.
 Шаблон — [`services/certification/.env.example`](../../../services/certification/.env.example).
 
@@ -87,7 +88,7 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 лежат в `.env`, в Vercel — в Environment Variables проекта. В Git — только
 `.env.example` без значений.
 
-`CHAIN_ID`, `BUILDER_CODE`, `RECEIPT_*` и три новые `SCHEMA_UID_*` читает код
+`RECEIPT_*` и три новые `SCHEMA_UID_*` читает код
 [STORY-0010](../stories/story-0010-acceptor-receipts/index.md) (`676d676`); их
 настройка в средах Vercel не выполнялась в рамках этой сверки и не подтверждена.
 

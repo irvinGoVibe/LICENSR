@@ -820,7 +820,7 @@ export function createApp({
       uids.receiptBatch && receipts ? receipts.certificateWorkStats(certificate.agent.uid).then(stats => ({ stats })).catch(() => ({ unavailable: true })) : Promise.resolve({ stats: null }),
       certificateTransaction(certificate.agent.uid).catch(() => null),
     ]);
-    return { ...body, workHistory, workChainId: String(config.chainId ?? 8453), chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
+    return { ...body, workHistory, chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
   }
 
   // GET /certificates/:uid/verify?scope= — public
@@ -952,7 +952,7 @@ export function createApp({
         const data = decodeMaster(master.data);
         const { assessmentId, assessmentVersion, assessmentHash, scope, criteria } = data;
         return {
-          ...history(master), workHistory, workChainId: String(config.chainId ?? 8453), assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
+          ...history(master), workHistory, assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
           criteria: parseJson<Criterion[]>(criteria), programme: assessmentProgramme(data),
           status: verifyChain({ accreditation, master }, verify).status, certificates,
         };

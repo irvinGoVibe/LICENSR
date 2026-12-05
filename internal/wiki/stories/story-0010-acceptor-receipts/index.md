@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/architecture/contracts/acceptor-sdk.md", "internal/wiki/architecture/contracts/presentation-signatures.md", "internal/wiki/architecture/contracts/eas-schemas.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/product/features/feat-0006-post-issuance-monitoring.md", "internal/wiki/product/features/feat-0004-certificate-consumption.md", "https://eips.ethereum.org/EIPS/eip-712", "https://eips.ethereum.org/EIPS/eip-8021", "https://docs.attest.org/docs/developer-tools/eas-sdk"]
+sources: ["internal/wiki/architecture/contracts/acceptor-sdk.md", "internal/wiki/architecture/contracts/presentation-signatures.md", "internal/wiki/architecture/contracts/eas-schemas.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/product/features/feat-0006-post-issuance-monitoring.md", "internal/wiki/product/features/feat-0004-certificate-consumption.md", "https://eips.ethereum.org/EIPS/eip-712", "https://docs.attest.org/docs/developer-tools/eas-sdk"]
 approved_by: "IrvinJang"
 approval_ref: "chat:2026-12-06 (Claude Code, /story-draft — «записывай, сразу апрувд»)"
 feature_ids: ["FEAT-0006", "FEAT-0004"]
@@ -43,8 +43,8 @@ on-chain записи по каждой задаче из
 Черновик DOC-0016 предлагает акцептору публиковать на каждую задачу записи
 EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
 `[idempotent-publication]`, `[history-index]`). Плательщик газа не выбран
-(`[gas-payer]`). Licensr отправляет транзакции по одной, без `multiAttest`
-и без builder code. Cron один, суточный. Базы данных нет.
+(`[gas-payer]`). Licensr отправляет транзакции по одной, без `multiAttest`.
+Cron один, суточный. Базы данных нет.
 
 **Требуется.**
 1. Акцептор подписывает квитанцию EIP-712 об одном событии.
@@ -63,11 +63,10 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
 - `POST /receipts` с идемпотентностью по `receiptId`.
 - Почасовая публикация эпохи: файл и `Receipt Batch`.
 - Суточная публикация `Certificate Stats` и `Issuer Stats`.
-- Три новые схемы EAS и их регистрация в Base Sepolia и Base mainnet.
+- Три новые схемы EAS и их регистрация только в Base mainnet.
 - `GET /certificates/:uid/receipts`, `GET /receipts/:receiptId/proof`.
 - Блок Work history в карточках Agent и Master Certificate в `/verify`.
-- Builder code ERC-8021 во всех транзакциях Licensr.
-- Замер газа на Base Sepolia.
+- Замер газа на Base mainnet.
 
 **Out of scope**
 - Проверка подписанного запроса в SDK и сигнал эмитенту — остаются в
@@ -143,9 +142,6 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
   - `Issuer Stats` для их Master Certificates. `issued` — число выпущенных
     Agent Certificates, включая отозванные; остальные поля — суммы по Agent
     Certificates этого эмитента. Прошлые факты при отзыве не пересчитываются.
-- **[builder-code]** Каждая транзакция Licensr несёт суффикс ERC-8021 с builder
-  code Licensr: публикация эпохи и Stats, выпуск сертификатов, ERC-8004, ENS.
-  base.dev учитывает транзакции (~25 в сутки), а не квитанции.
 - **[trust-limits]** Licensr не может завысить счётчик: каждая квитанция требует
   подписи акцептора из allowlist. Licensr не может незаметно выбросить квитанцию:
   акцептор получает доказательство включения и может его проверить. Публично
@@ -211,7 +207,7 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
 - [ ] **[ac-epoch-published]** Дано, что за эпоху принято N > 0 квитанций.
   Когда отрабатывает cron эпохи, тогда:
   - по постоянному URL доступен файл из N квитанций в порядке листьев;
-  - в EAS Scan на Base Sepolia видна одна запись `Receipt Batch`;
+  - в EAS Scan на Base mainnet видна одна запись `Receipt Batch`;
   - в ней `count = N`, а `dataHash` совпадает с хешем файла;
   - если квитанций нет, транзакция не отправлена.
   Проверяет `STORY-0010/epoch-batch`.
@@ -227,7 +223,7 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
   `multiAttest` создаёт K записей `Certificate Stats` и одну `Issuer Stats`.
   Значения равны предыдущим плюс прирост за сутки. Сертификаты без изменений
   новых записей не получают. Проверяет `STORY-0010/daily-stats`.
-- [ ] **[ac-independent-recount]** Дано, что на Base Sepolia опубликованы минимум
+- [ ] **[ac-independent-recount]** Дано, что на Base mainnet опубликованы минимум
   две эпохи и одна суточная Stats. Когда скрипт проверки выполняет сценарий 6
   только по публичным данным (EAS и `dataUri`), тогда:
   - все подписи акцепторов верны;
@@ -241,30 +237,19 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
   - в карточке Master — `Issued` и суммы.
   При недоступном EAS или хранилище блок сообщает о недоступности, данные
   сертификата остаются. Проверяет `FEAT-0006/ac-work-history-unavailable`.
-- [ ] **[ac-gas-budget]** Дано, что на Base Sepolia измерен `gasUsed` для
+- [ ] **[ac-gas-budget]** Дано, что на Base mainnet измерен `gasUsed` для
   `Receipt Batch` и для `multiAttest` при нескольких значениях K. Когда расчёт
   делается для 24 эпох и одной суточной транзакции при 200 000 квитанций в сутки,
-  с зафиксированной ценой газа и курсом ETH на Base mainnet, тогда суточная
+  с зафиксированной ценой газа Base mainnet и курсом ETH, тогда суточная
   стоимость ≤ $2. Замеры, допущение о K и расчёт сохранены как evidence.
   Если `multiAttest` не помещается в один блок, результат замера фиксирует разбиение.
-- [ ] **[ac-builder-code]** Дано, что builder code зарегистрирован. Когда Licensr
-  отправляет транзакции `Receipt Batch`, `multiAttest`, выпуска, ERC-8004 и ENS,
-  тогда calldata каждой оканчивается суффиксом ERC-8021, разбор которого даёт
-  builder code Licensr. После выпуска на mainnet транзакции видны в атрибуции
-  base.dev. Проверяет `STORY-0010/builder-code`.
 
 ## Техническое влияние
 
-- **`eas.ts`.**
-  - Добавить `multiAttest`.
-  - Добавить data suffix ERC-8021 ко всем отправкам Licensr. Поддержку suffix
-    в `eas-sdk` нужно проверить; запасной путь — сборка calldata вручную.
-  - `erc8004.ts`, `ens.ts`, `scripts/ens-publish.ts` тоже отправляют транзакции
-    и получают suffix.
+- **`eas.ts`.** Добавить `multiAttest` через `eas-sdk`.
 - **`config.ts`.**
   - Добавить в `SchemaUids` `receiptBatch`, `certificateStats`, `issuerStats`.
-  - Добавить настройки: интервал эпохи (по умолчанию 1 ч), allowlist акцепторов,
-    builder code.
+  - Добавить настройки: интервал эпохи (по умолчанию 1 ч), allowlist акцепторов.
 - **`api.ts`.**
   - Новые публичные маршруты.
   - Два cron-маршрута по существующему шаблону `/internal/...` + `CRON_SECRET`.
@@ -276,7 +261,7 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
 - **SDK акцептора.** Подпись EIP-712 и очередь. Хранение очереди — на стороне
   сервиса акцептора, как в `DOC-0016/[idempotent-publication]`.
 - **`verify-page.ts`.** Заменить заглушку Work history.
-- **Тесты.** `test/fake-chain.ts` расширяется под `multiAttest` и проверку suffix.
+- **Тесты.** `test/fake-chain.ts` расширяется под `multiAttest`.
   Нужны тестовые векторы EIP-712, листа и корня.
 - **Совместимость.** Существующие схемы и сертификаты не меняются. Схемы
   `Access Granted`/`Work Outcome` не регистрировались, миграции нет.
@@ -286,7 +271,7 @@ EAS `Access Granted` и `Work Outcome` (`[grant-record]`, `[outcome-record]`,
 | Документ | Изменение | Правила |
 |---|---|---|
 | [DOC-0016](../../architecture/contracts/acceptor-sdk.md) | Раздел «Замены требований»; новые правила квитанций, эпох, Stats; закрыть `[gas-payer]`: платит Licensr | `[grant-record]`, `[outcome-record]` → `[receipt-signing]`; `[idempotent-publication]` → `[receipt-intake]`; `[history-index]` → `[epoch-batch]`, `[receipt-proof]`, `[daily-stats]`. `[pilot-gate]`, `[issuer-signal]` без изменений |
-| [DOC-0006](../../architecture/contracts/eas-schemas.md) | Три новые схемы, регистрация в сетях, история схем | Новые правила схем |
+| [DOC-0006](../../architecture/contracts/eas-schemas.md) | Три новые схемы, регистрация в Base mainnet, история схем | Новые правила схем |
 | [DOC-0005](../../architecture/contracts/certification-api.md) | `POST /receipts`, `GET /certificates/:uid/receipts`, `GET /receipts/:receiptId/proof` | Новые правила API |
 | [FEAT-0006](../../product/features/feat-0006-post-issuance-monitoring.md) | Таблица истории: Presented / Completed / Failed вместо Presented / Jobs granted / Work submitted / Work accepted; квитанции и Stats вместо записей по задаче; раздел «Замены требований» | `[work-records]`, `[pilot-work-history]`, `[ac-work-stage-counts]` → новые ID |
 | [FEAT-0004](../../product/features/feat-0004-certificate-consumption.md) | Сверить пилотный SDK на упоминания публикации записей; обязанность подписывать квитанции | По итогам сверки |
@@ -302,8 +287,8 @@ Linear не подключён. Предложение (не согласова�
 2. SDK: подпись `Receipt`, очередь, пакетная отправка.
 3. `POST /receipts`, хранение, allowlist.
 4. Почасовой cron эпохи и proof API.
-5. Суточный `multiAttest` Stats и builder code во всех транзакциях.
-6. Work history в `/verify`, скрипт независимой проверки, замер газа на Sepolia.
+5. Суточный `multiAttest` Stats.
+6. Work history в `/verify`, скрипт независимой проверки, замер газа на Base mainnet.
 
 ## Проверка
 
@@ -312,21 +297,23 @@ Linear не подключён. Предложение (не согласова�
 | STORY-0010/ac-receipt-signed | pass | `test/receipts.test.ts` › «signs presented and completed with the same request and different IDs (ac-receipt-signed)»: одинаковые `jobIdHash` и `requestHash`, разные `receiptId`, `verifyReceiptSignature` даёт true по адресу акцептора и false при другом chainId, другом ключе или изменённом поле. Вектор EIP-712/лист/корень сверен с DOC-0016 («matches the independently generated EIP-712, leaf, root and gzip vectors») |
 | STORY-0010/ac-idempotent-retry | pass | `test/receipts-api.test.ts` › «deduplicates a 100-item SDK batch… (ac-idempotent-retry)»: ответ на первый пакет из 100 потерян, повтор через SDK даёт 100× `duplicate`. Эпоха `count: 100`, файл = порядок листьев, Stats 50/50/0. Повтор через 25 ч снова даёт `duplicate`, новых эпохи и Stats нет |
 | STORY-0010/ac-invalid-receipts | pass | `test/receipts-api.test.ts` › «returns ordered machine reasons… (ac-invalid-receipts)»: `bad_signature`, `acceptor_not_allowed`, `stale_timestamp`, `outcome_without_presented`, `conflicting_outcome`; дополнительно `future_timestamp`, `outcome_mismatch`, `conflicting_receipt`, `malformed`; остальные получают `accepted`. Код: `src/receipt-service.ts:165-182` |
-| STORY-0010/ac-epoch-published | pass локально; Sepolia — not_run | Локально: `test/receipts-api.test.ts` › «publishes ordered signed receipts, one Batch, and no empty transaction (ac-epoch-published)» — одна `Receipt Batch`, `count=3`, `dataHash = keccak256(file)`, файл в порядке листьев, пустая эпоха без транзакции (`txCount` = 1). Не проверены постоянный публичный URL в живом Blob и запись в EAS Scan Base Sepolia |
+| STORY-0010/ac-epoch-published | pass локально; Base mainnet — not_run | Локально: `test/receipts-api.test.ts` › «publishes ordered signed receipts, one Batch, and no empty transaction (ac-epoch-published)» — одна `Receipt Batch`, `count=3`, `dataHash = keccak256(file)`, файл в порядке листьев, пустая эпоха без транзакции (`txCount` = 1). Не проверены постоянный публичный URL в живом Blob и запись в EAS Scan Base mainnet |
 | STORY-0010/ac-late-receipt | pass | `test/receipts-api.test.ts` › «keeps a late receipt timestamp in the next epoch (ac-late-receipt)»: квитанция с `timestamp` −23 ч попадает в следующую эпоху с исходным `timestamp` |
-| STORY-0010/ac-proof-verifies | pass локально; против EAS Sepolia — not_run | `test/receipts-api.test.ts` › «returns pending, a proof tied to Batch… (ac-proof-verifies)»: до публикации `pending`. После публикации `verifyMerkleProof(leaf, proof, root)` = true, `root` равен корню из записи Batch (FakeChain). Квитанция с `timestamp+1` даёт false |
-| STORY-0010/ac-daily-stats | pass локально; Sepolia — not_run | `test/receipts-api.test.ts` › «publishes changed certificate and issuer totals in one tx per day (ac-daily-stats)»: один `multiAttest`, `[[certificateStats,2],[issuerStats,1]]`, txCount +1. Значения равны прошлым плюс приросту, разбивка `byAcceptor` верна. Неизменённый и отозванный сертификаты новых записей не получают; `issued=3` с учётом отозванного. `test/chain.test.ts` › «multiAttest: one transaction, K + 1 attestations» |
-| STORY-0010/ac-independent-recount | not_run (логика скрипта — pass) | Нужны ≥2 эпохи и одна Stats на Base Sepolia и прогон `npm run verify-receipts`. Логика проверена: `test/receipt-recount.test.ts` › «verifies two epochs, latest Stats and the issuer sum…» (`status: pass, uniqueEpochs: 2`) и негативные случаи (tampered, hash, signature, root, stats, duplicate, stale Stats, чужой attester) |
-| STORY-0010/ac-verify-card | not_run (API и рендер — pass) | Нужна визуальная проверка `/verify` в браузере на развёрнутом сервисе с опубликованной Stats. Из кода: `test/verify-page-work.test.ts` — состояния values/empty/error/disabled в API Agent и Master, данные сертификата сохраняются. Ссылки на `base`/`base-sepolia.easscan.org/attestation/view/<statsUid>`, нулевое состояние 3/4 строки. Рендер: `src/verify-page.ts` `renderWorkHistory` |
-| STORY-0010/ac-gas-budget | not_run | Нужен прогон `npm run gas-receipts` на Base Sepolia (ключ с ETH, не ключ Licensr-attester) с `--gas-price-gwei`, `--eth-usd`, `--out` и сохранение JSON как evidence. Расчёт проверен: `test/receipt-recount.test.ts` › «projects 24 hourly batches and rounded-up chunks of 200 Stats rows», «builds the Batch and one multiAttest per size…» |
-| STORY-0010/ac-builder-code | not_run (суффикс — pass) | Блокировано открытым вопросом `[builder-code]`: код не зарегистрирован, а атрибуцию base.dev можно проверить только после выпуска на mainnet. Локально суффикс проверен: `test/chain.test.ts` › «[spec:STORY-0010/builder-code] …» — тестовый вектор ERC-8021, attest/multiAttest/revoke/delegated, ERC-8004 register/certify, ENS multicall (ровно один раз), register-schemas |
+| STORY-0010/ac-proof-verifies | pass локально; против EAS Base mainnet — not_run | `test/receipts-api.test.ts` › «returns pending, a proof tied to Batch… (ac-proof-verifies)»: до публикации `pending`. После публикации `verifyMerkleProof(leaf, proof, root)` = true, `root` равен корню из записи Batch (FakeChain). Квитанция с `timestamp+1` даёт false |
+| STORY-0010/ac-daily-stats | pass локально; Base mainnet — not_run | `test/receipts-api.test.ts` › «publishes changed certificate and issuer totals in one tx per day (ac-daily-stats)»: один `multiAttest`, `[[certificateStats,2],[issuerStats,1]]`, txCount +1. Значения равны прошлым плюс приросту, разбивка `byAcceptor` верна. Неизменённый и отозванный сертификаты новых записей не получают; `issued=3` с учётом отозванного. `test/chain.test.ts` › «multiAttest: one transaction, K + 1 attestations» |
+| STORY-0010/ac-independent-recount | not_run (логика скрипта — pass) | Нужны ≥2 эпохи и одна Stats на Base mainnet и прогон `npm run verify-receipts`. Логика проверена: `test/receipt-recount.test.ts` › «verifies two epochs, latest Stats and the issuer sum…» (`status: pass, uniqueEpochs: 2`) и негативные случаи (tampered, hash, signature, root, stats, duplicate, stale Stats, чужой attester) |
+| STORY-0010/ac-verify-card | not_run (API и рендер — pass) | Нужна визуальная проверка `/verify` в браузере на развёрнутом сервисе с опубликованной Stats. Из кода: `test/verify-page-work.test.ts` — состояния values/empty/error/disabled в API Agent и Master, данные сертификата сохраняются. Ссылка на `base.easscan.org/attestation/view/<statsUid>`, нулевое состояние 3/4 строки. Рендер: `src/verify-page.ts` `renderWorkHistory` |
+| STORY-0010/ac-gas-budget | not_run | Нужен прогон `npm run gas-receipts -- --mainnet` на Base mainnet (отдельный ключ `GAS_BENCH_PRIVATE_KEY` с ETH, не ключ Licensr-attester; газ — реальный ETH) с `--gas-price-gwei`, `--eth-usd`, `--out` и сохранение JSON как evidence. Расчёт проверен: `test/receipt-recount.test.ts` › «projects 24 hourly batches and rounded-up chunks of 200 Stats rows», «builds the Batch and one multiAttest per size…» |
 
 QA-приёмка локальной части: pass, коммит `593af92`, 06.12.2026 (typecheck, `npm test` 198 passed / 1 skipped, `register-schemas --dry-run`, `docs_check` ok). Сетевые прогоны не выполнялись.
+После удаления builder code и Base Sepolia (06.12.2026, на базе `455fee2`, без коммита): typecheck ok, `npm test` 186 passed / 1 skipped, `register-schemas -- --dry-run` — UID всех шести схем не изменились. Сетевые прогоны не выполнялись.
 
 ## Выпуск и откат
 
-1. Base Sepolia: регистрация схем, замер газа, сквозной прогон.
-2. Base mainnet: отдельно, после регистрации builder code и фиксации UID схем.
+Тестовая сеть не используется; газ оплачивается в ETH на Base mainnet.
+1. Base mainnet: регистрация трёх новых схем (`npm run register-schemas`), фиксация их UID в env.
+2. Замер газа `npm run gas-receipts -- --mainnet` отдельным ключом `GAS_BENCH_PRIVATE_KEY`.
+3. Сквозной прогон: эпохи, суточная Stats, `npm run verify-receipts`.
 
 **Откат.** Отключить cron в `vercel.json` и приём `POST /receipts`. Опубликованные
 записи EAS и файлы эпох остаются и проверяются по сохранённым ссылкам. Release
@@ -341,16 +328,15 @@ IDs — после проверки.
   понадобиться БД.
 - **Газ `multiAttest`.** Зависит от числа K изменившихся сертификатов за сутки.
   K при целевом объёме неизвестно, газ не измерен; возможен выход за лимит блока.
-- **Builder code.** Код не зарегистрирован.
-- **Suffix.** Поддержка calldata suffix в `eas-sdk` и API `ox/erc8021`
-  (`Attribution.toDataSuffix`) не проверены.
+- **Замер газа в mainnet.** Скрипт тратит реальный ETH и оставляет синтетические
+  записи EAS от отдельного benchmark-attester. Защита — обязательный флаг
+  `--mainnet` и отказ, если ключ совпадает с `LICENSR_ATTESTER`.
 - **Накрутка акцептором.** Участие агента публично не проверяется; акцептор
   может создать лишние квитанции. Мера — `[trust-limits]`.
 
 ## Открытые вопросы
 
-Not decided: [builder-code] Значение builder code Licensr и кто его регистрирует.
-Зависит: `ac-builder-code`, выпуск на mainnet.
+Открытых вопросов нет.
 
 ## Definition of Done
 - [ ] Критерии проверены, evidence сохранено.
@@ -366,3 +352,17 @@ Not decided: [builder-code] Значение builder code Licensr и кто ег
 [DOC-0006](../../architecture/contracts/eas-schemas.md) ·
 [DOC-0005](../../architecture/contracts/certification-api.md).
 Дизайн-итерации, PR, коммиты и QA-прогоны появятся по мере работы.
+
+## Изменения после согласования
+
+**06.12.2026.** Решение владельца в чате: builder code ERC-8021 не нужен;
+тестовая сеть Base Sepolia не нужна — регистрация схем, замер газа и проверки
+идут в Base mainnet, газ оплачивается в ETH.
+
+Убрано:
+- правило `[builder-code]`, критерий `ac-builder-code` и открытый вопрос `[builder-code]`;
+- строки о builder code в Scope, «Техническом влиянии», «Рисках», «Проверке» и плане;
+- Base Sepolia: в `ac-epoch-published`, `ac-independent-recount`, `ac-gas-budget`,
+  Scope и «Выпуске и откате» теперь Base mainnet.
+
+Статус согласования не менялся.

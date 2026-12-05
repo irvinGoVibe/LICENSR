@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://docs.attest.org/docs/quick--start/contracts", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/schemas.ts", "services/certification/src/builder-code.ts", "services/certification/scripts/register-schemas.ts", "https://eips.ethereum.org/EIPS/eip-8021"]
+sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://docs.attest.org/docs/quick--start/contracts", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/schemas.ts", "services/certification/scripts/register-schemas.ts"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003", "FEAT-0006"]
@@ -81,29 +81,13 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006", "S
 | Issuer Stats | `0x31720d4d02cf6cbc40adcdb02dcb1c92679a0ec46b99766b0d5e845b0ddaad97` |
 
 UID вычисляется из строки схемы, resolver и `revocable` и не зависит от сети.
-**Регистрация не выполнена ни в Base Sepolia, ни в Base mainnet**; транзакций нет.
-По [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#выпуск-и-откат)
-сначала Sepolia, затем mainnet отдельным шагом. Скрипт
+**Регистрация в Base mainnet не выполнена**; транзакций нет. По
+[STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#выпуск-и-откат)
+схемы регистрируются только в Base mainnet. Скрипт
 [`register-schemas.ts`](../../../../services/certification/scripts/register-schemas.ts)
-выбирает сеть по `CHAIN_ID` и регистрирует отсутствующие схемы.
-
-## Builder code ERC-8021
-
-Суффикс добавляется в конец calldata транзакций Licensr
-(требование — `STORY-0010/builder-code`).
-
-- **[builder-code-suffix]** Формат — ERC-8021, Schema 0:
-  `data ‖ codes (ASCII) ‖ codesLength (1 байт) ‖ 0x00 (schemaId) ‖ 0x80218021802180218021802180218021`.
-  Licensr передаёт один код из env `BUILDER_CODE`: печатные ASCII-символы без
-  запятых и пробелов, не длиннее 255 байт. Пустое значение — calldata без суффикса.
-
-В коде ([`builder-code.ts`](../../../../services/certification/src/builder-code.ts),
-`676d676`) суффикс получают записи и отзывы EAS (включая делегированные и
-`multiAttest`), транзакции ERC-8004, записи ENS и скрипта ENS, регистрация схем.
-Ретранслятор модуля spend-guard ([deployment](../deployment.md#ретранслятор-story-0003)),
-отправляющий отдельным ключом, суффикс не добавляет. Значение кода не назначено
-(`STORY-0010/builder-code` в [открытых вопросах](../../stories/story-0010-acceptor-receipts/index.md#открытые-вопросы)),
-атрибуция в base.dev не проверена.
+работает только с Base mainnet (RPC должен отвечать chain ID `8453`), проверяет
+контракт по адресу реестра и регистрирует отсутствующие схемы, подтверждая каждую
+событием `Registered`.
 
 ## Сети
 
@@ -129,7 +113,7 @@ UID схем и адрес Licensr вносятся после регистра�
 Прежние схемы (`0xb7e99f3b…`, `0x526f1f9b…`) остались в сети, сервис их не читает.
 
 С 06.12.2026 (STORY-0010, `676d676`) в коде добавлены схемы Receipt Batch,
-Certificate Stats и Issuer Stats; в сетях они не зарегистрированы. Прежние три
+Certificate Stats и Issuer Stats; в Base mainnet они не зарегистрированы. Прежние три
 схемы не менялись. Предложенные ранее `Access Granted` и `Work Outcome`
 не регистрировались и [заменены квитанциями](acceptor-sdk.md#замены-требований).
 
@@ -139,7 +123,10 @@ Certificate Stats и Issuer Stats; в сетях они не зарегистр�
 оба контракта отвечают, EIP-712 домен EAS — версия `1.3.0` (SDK определяет её сам).
 С 05.12.2026 MVP работает на Base mainnet вместо Base Sepolia ([deployment](../deployment.md#среды)).
 
-Для STORY-0010 код принимает `CHAIN_ID=84532` (Base Sepolia, RPC
-`https://sepolia.base.org`, те же адреса EAS и SchemaRegistry). В этой конфигурации
-реестры ERC-8004 отсутствуют, а ENS доступен только на чтение. Сквозной прогон
-в Sepolia не выполнялся.
+Сервис и скрипты работают только с Base mainnet: RPC с другим chain ID
+отклоняется до подписи транзакции. Скрипт эмитента (`npm run issuer`, `scripts/common.ts`)
+тоже проверяет chain ID RPC до чтения EIP-712 домена EAS и nonce, поэтому не подписывает
+делегацию с доменом другой сети. Исключение — ENS: имена читаются и публикуются в
+Ethereum mainnet (chain ID `1`, `ETH_RPC_URL`), но в записях хранятся адрес и UID из
+Base mainnet. Тестовая сеть не используется
+([решение владельца от 06.12.2026](../../stories/story-0010-acceptor-receipts/index.md#изменения-после-согласования)).

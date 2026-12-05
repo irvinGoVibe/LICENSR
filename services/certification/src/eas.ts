@@ -1,8 +1,7 @@
 import type { Delegated, Signature } from '@ethereum-attestation-service/eas-sdk';
 import { EAS, ZERO_BYTES32 } from './sdk.js';
-import { JsonRpcProvider, Transaction, Wallet, type TransactionReceipt, type TransactionRequest } from 'ethers';
-import type { Hex } from 'viem';
-import { withBuilderCode } from './builder-code.js';
+import { JsonRpcProvider, Transaction, Wallet, type TransactionReceipt } from 'ethers';
+import { BASE } from './config.js';
 
 /** On-chain attestation as read from EAS (only the fields the service uses). */
 export interface Attestation {
@@ -96,16 +95,9 @@ async function wrap<T>(fn: () => Promise<T>): Promise<T> {
  */
 const CONFIRMATIONS = 3;
 
-export function createEasChain(opts: {
-  rpcUrl: string;
-  easAddress: string;
-  privateKey: string;
-  /** Expected network; the provider refuses to read or sign on an RPC of another chain. Unset → whatever the RPC reports. */
-  chainId?: bigint;
-  /** ERC-8021 builder code appended to the calldata of every write; unset → calldata unchanged. */
-  builderCode?: string;
-}): Chain {
-  const provider = new JsonRpcProvider(opts.rpcUrl, opts.chainId === undefined ? undefined : Number(opts.chainId));
+/** EAS on Base mainnet. The provider expects chain 8453 and refuses to read or sign on an RPC of another chain. */
+export function createEasChain(opts: { rpcUrl: string; easAddress: string; privateKey: string }): Chain {
+  const provider = new JsonRpcProvider(opts.rpcUrl, Number(BASE.chainId));
   const wallet = new Wallet(opts.privateKey, provider);
   const eas = new EAS(opts.easAddress);
   eas.connect(wallet);
@@ -114,37 +106,14 @@ export function createEasChain(opts: {
   const delegatedTransaction = (p: AttestParams, attester: string, signature: Signature, deadline: bigint) =>
     eas.attestByDelegation({ schema: p.schema, data: { ...p, revocable: true, value: 0n }, attester, signature, deadline });
 
-  // The EAS SDK only builds the calldata; Licensr signs and sends it with the builder code appended.
-  const attributed = <T extends { data: string }>(request: T): T =>
-    ({ ...request, data: withBuilderCode(request.data as Hex, opts.builderCode) });
-
-  async function send(request: TransactionRequest & { data: string }): Promise<TransactionReceipt> {
-    const response = await wallet.sendTransaction(attributed(request));
-    const receipt = await response.wait(CONFIRMATIONS);
-    if (!receipt) throw new Error(`Unable to confirm transaction ${response.hash}`);
-    return receipt;
-  }
-
-  /** UIDs of the EAS `Attested` events, in log order (= request order for multiAttest). */
-  function attestedUids(receipt: TransactionReceipt): string[] {
-    const uids: string[] = [];
+  function attestationResult(receipt: TransactionReceipt): AttestationProgress {
+    if (receipt.status !== 1) return { status: 'failed' };
     for (const log of receipt.logs) {
       if (log.address.toLowerCase() !== opts.easAddress.toLowerCase()) continue;
       const event = eas.contract.interface.parseLog({ topics: [...log.topics], data: log.data });
-      if (event?.name === 'Attested') uids.push(String(event.args.uid));
+      if (event?.name === 'Attested') return { status: 'confirmed', uid: String(event.args.uid), txHash: receipt.hash };
     }
-    return uids;
-  }
-
-  function attestedUid(receipt: TransactionReceipt): string {
-    const [uid] = attestedUids(receipt);
-    if (!uid) throw new Error('Confirmed transaction did not produce an EAS UID');
-    return uid;
-  }
-
-  function attestationResult(receipt: TransactionReceipt): AttestationProgress {
-    if (receipt.status !== 1) return { status: 'failed' };
-    return { status: 'confirmed', uid: attestedUid(receipt), txHash: receipt.hash };
+    throw new Error('Confirmed transaction did not produce an EAS UID');
   }
 
   return {
@@ -169,14 +138,14 @@ export function createEasChain(opts: {
     attest: (p) =>
       wrap(async () => {
         const tx = await eas.attest({ schema: p.schema, data: { ...p, revocable: true, value: 0n } });
-        const receipt = await send(tx.data);
-        return { uid: attestedUid(receipt), txHash: receipt.hash };
+        const uid = await tx.wait(CONFIRMATIONS);
+        return { uid, txHash: tx.receipt!.hash };
       }),
     revoke: (schema, uid) =>
       wrap(async () => {
         const tx = await eas.revoke({ schema, data: { uid, value: 0n } });
-        const receipt = await send(tx.data);
-        return { uid, txHash: receipt.hash };
+        await tx.wait(CONFIRMATIONS);
+        return { uid, txHash: tx.receipt!.hash };
       }),
     multiAttest: async (requests) => {
       assertMultiAttest(requests);
@@ -185,23 +154,23 @@ export function createEasChain(opts: {
           schema,
           data: items.map((p) => ({ ...p, revocable: true, value: 0n })),
         })));
-        const receipt = await send(tx.data);
-        const uids = attestedUids(receipt);
+        // The SDK reads the UIDs from the EAS `Attested` logs, in log order = the order of requests and items.
+        const uids = await tx.wait(CONFIRMATIONS);
         const expected = requests.reduce((n, r) => n + r.items.length, 0);
         if (uids.length !== expected) throw new Error(`multiAttest produced ${uids.length} EAS UIDs, expected ${expected}`);
-        return { uids, txHash: receipt.hash };
+        return { uids, txHash: tx.receipt!.hash };
       });
     },
     attestByDelegation: (p, attester, signature, deadline) =>
       wrap(async () => {
         const tx = await delegatedTransaction(p, attester, signature, deadline);
-        const receipt = await send(tx.data);
-        return { uid: attestedUid(receipt), txHash: receipt.hash };
+        const uid = await tx.wait(CONFIRMATIONS);
+        return { uid, txHash: tx.receipt!.hash };
       }),
     prepareAttestation: (p, attester, signature, deadline) =>
       wrap(async () => {
         const request = await delegatedTransaction(p, attester, signature, deadline);
-        const raw = await wallet.signTransaction(await wallet.populateTransaction(attributed(request.data)));
+        const raw = await wallet.signTransaction(await wallet.populateTransaction(request.data));
         return { raw, txHash: Transaction.from(raw).hash! };
       }),
     advanceAttestation: (tx, deadline, wait) =>
@@ -241,8 +210,8 @@ export function createEasChain(opts: {
     revokeByDelegation: (schema, uid, revoker, signature, deadline) =>
       wrap(async () => {
         const tx = await eas.revokeByDelegation({ schema, data: { uid, value: 0n }, revoker, signature, deadline });
-        const receipt = await send(tx.data);
-        return { uid, txHash: receipt.hash };
+        await tx.wait(CONFIRMATIONS);
+        return { uid, txHash: tx.receipt!.hash };
       }),
   };
 }

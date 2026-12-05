@@ -2,7 +2,7 @@ import { getAddress, isHexString, JsonRpcProvider, Wallet, ZeroAddress, id } fro
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { BASE_SEPOLIA, baseNetwork, loadBuilderCode, requireEnv, requirePrivateKey } from '../src/config.js';
+import { BASE, requireEnv, requirePrivateKey } from '../src/config.js';
 import { createEasChain, type AttestParams, type Chain, type MultiAttestRequest } from '../src/eas.js';
 import { encodeCertificateStats, encodeIssuerStats, encodeReceiptBatch } from '../src/schemas.js';
 import { ZERO_BYTES32 } from '../src/sdk.js';
@@ -20,15 +20,36 @@ function positive(name: string, value: number, integer = false) {
   return value;
 }
 
-export function calculateDailyGasCost(batchGas: bigint, statsGasPerChunk: bigint, kDay: number, gasPriceGwei: number, ethUsd: number) {
+/** Measured cost of one transaction (or one 200-row Stats chunk): L2 execution gas and the OP Stack L1 data fee in wei. */
+export interface GasCost { gas: bigint; l1FeeWei: bigint }
+
+/**
+ * Daily cost = execution (gas × supplied gas price) + L1 data fee (measured `l1Fee` of the receipts), both in USD.
+ * The budget ($2/day) applies to the sum.
+ */
+export function calculateDailyGasCost(batch: GasCost, statsPerChunk: GasCost, kDay: number, gasPriceGwei: number, ethUsd: number) {
   positive('kDay', kDay, true);
   positive('gasPriceGwei', gasPriceGwei);
   positive('ethUsd', ethUsd);
+  if (batch.l1FeeWei < 0n || statsPerChunk.l1FeeWei < 0n) throw new Error('L1 data fee must not be negative');
   const statsChunksPerDay = Math.ceil(kDay / MAX_STATS_SIZE);
-  const gasPerDay = batchGas * 24n + statsGasPerChunk * BigInt(statsChunksPerDay);
-  const costUsd = Number(gasPerDay) * gasPriceGwei * 1e-9 * ethUsd;
+  const gasPerDay = batch.gas * 24n + statsPerChunk.gas * BigInt(statsChunksPerDay);
+  const l1FeeWeiPerDay = batch.l1FeeWei * 24n + statsPerChunk.l1FeeWei * BigInt(statsChunksPerDay);
+  const executionCostUsd = Number(gasPerDay) * gasPriceGwei * 1e-9 * ethUsd;
+  const l1DataCostUsd = Number(l1FeeWeiPerDay) * 1e-18 * ethUsd;
+  const costUsd = executionCostUsd + l1DataCostUsd;
   if (!Number.isFinite(costUsd)) throw new Error('Projected cost is outside the supported range');
-  return { batchTransactionsPerDay: 24, statsChunksPerDay, gasPerDay: gasPerDay.toString(), costUsd, withinBudget: costUsd <= 2 };
+  return {
+    batchTransactionsPerDay: 24, statsChunksPerDay, gasPerDay: gasPerDay.toString(), l1FeeWeiPerDay: l1FeeWeiPerDay.toString(),
+    executionCostUsd, l1DataCostUsd, costUsd, withinBudget: costUsd <= 2,
+  };
+}
+
+/** OP Stack receipts carry the L1 data fee as `l1Fee` (hex wei); ethers' receipt type drops it. */
+export function receiptL1Fee(raw: unknown, txHash: string): bigint {
+  const fee = (raw as { l1Fee?: unknown } | null)?.l1Fee;
+  if (typeof fee !== 'string' || !/^0x[0-9a-fA-F]+$/.test(fee)) throw new Error(`L1 data fee (l1Fee) unavailable for ${txHash}`);
+  return BigInt(fee);
 }
 
 type GasSchemas = Record<'receiptBatch' | 'certificateStats' | 'issuerStats', string>;
@@ -107,9 +128,9 @@ function schemaUid(name: string) {
 }
 
 async function main() {
-  await import('dotenv/config');
   const { values } = parseArgs({
     options: {
+      mainnet: { type: 'boolean' },
       k: { type: 'string' },
       'k-day': { type: 'string' },
       'receipts-per-certificate': { type: 'string' },
@@ -119,8 +140,11 @@ async function main() {
       out: { type: 'string' },
     },
   });
-  const network = baseNetwork();
-  if (network.chainId !== BASE_SEPOLIA.chainId) throw new Error('gas-receipts requires CHAIN_ID=84532 (Base Sepolia)');
+  // Refuse before .env, the key or an RPC: the benchmark spends real ETH on Base mainnet.
+  if (!values.mainnet) throw new Error('gas-receipts sends real Base mainnet transactions: pass --mainnet to confirm');
+  console.warn('WARNING: gas-receipts sends real transactions to Base mainnet (chain 8453). Gas is paid in real ETH '
+    + 'from GAS_BENCH_PRIVATE_KEY; the synthetic attestations stay on chain permanently.');
+  await import('dotenv/config');
   const output = values.out?.trim();
   if (!output) throw new Error('Provide an evidence path with --out');
   const sizes = values.k === undefined ? DEFAULT_K : [...new Set(values.k.split(',').map(Number))].sort((a, b) => a - b);
@@ -135,30 +159,30 @@ async function main() {
     issuerStats: schemaUid('SCHEMA_UID_ISSUER_STATS'),
   };
   const plan = buildGasPlan(uids, sizes, BigInt(Math.floor(Date.now() / 3_600_000) * 3600), dataUri);
-  const rpcUrl = process.env.RPC_URL || network.rpcUrl;
-  const easAddress = process.env.EAS_ADDRESS || network.easAddress;
+  const rpcUrl = process.env.RPC_URL || BASE.rpcUrl;
+  const easAddress = process.env.EAS_ADDRESS || BASE.easAddress;
   const privateKey = requirePrivateKey('GAS_BENCH_PRIVATE_KEY');
   const attester = new Wallet(privateKey).address;
   const licensrAttester = process.env.LICENSR_ATTESTER?.trim();
   if (licensrAttester && getAddress(licensrAttester.toLowerCase()) === attester) {
     throw new Error('GAS_BENCH_PRIVATE_KEY must use a different address from LICENSR_ATTESTER');
   }
-  const builderCode = loadBuilderCode();
-  const provider = new JsonRpcProvider(rpcUrl, Number(network.chainId));
-  type Measurement = { kind: GasRequest['kind']; k?: number; txHash: string; gasUsed: string };
+  const provider = new JsonRpcProvider(rpcUrl, Number(BASE.chainId));
+  type Measurement = { kind: GasRequest['kind']; k?: number; txHash: string; gasUsed: string; l1FeeWei: string };
   const measurements: Measurement[] = [];
   const errors: { k?: number; txHash?: string; reason: string }[] = [];
   let projection: Record<string, unknown> | undefined;
   const timestamp = new Date().toISOString();
   const saveEvidence = (flag = 'w') => writeFile(output, JSON.stringify({
-    timestamp, chainId: Number(network.chainId), attester, easAddress, schemaUids: uids, builderCode, dataUri,
+    timestamp, chainId: Number(BASE.chainId), attester, easAddress, schemaUids: uids, dataUri,
     requestedK: sizes, measurements, errors, projection,
     referenceSetupGasUsed: measurements.reduce((total, entry) =>
       entry.kind === 'reference setup' ? total + BigInt(entry.gasUsed) : total, 0n).toString(),
     assumptions: {
       receiptsPerDay: RECEIPTS_PER_DAY, receiptsPerCertificate: average, kDay, kDayOverridden: values['k-day'] !== undefined,
-      gasPriceGwei, ethUsd, costScope: 'Execution gas at supplied Base mainnet prices. L1 data and operator fees are excluded.',
-      fixture: 'Synthetic benchmark attestations with a placeholder epoch commitment. Use a separate Sepolia benchmark attester.',
+      gasPriceGwei, ethUsd,
+      costScope: 'Execution gas at the supplied Base mainnet gas price plus the L1 data fee (l1Fee) measured in the receipts. Operator fees are excluded.',
+      fixture: 'Synthetic benchmark attestations with a placeholder epoch commitment, sent by a separate benchmark attester (not Licensr).',
       setup: 'Receipt Batch attestations provide distinct reference targets. Setup transactions are excluded from the daily projection.',
       k: 'Total Stats rows per transaction, including one issuer row for K > 1. K_day models Stats rows and may be overridden for issuer overhead.',
     },
@@ -167,8 +191,8 @@ async function main() {
   // Ensure evidence is writable before submitting any transaction.
   await saveEvidence('wx');
   try {
-    if ((await provider.getNetwork()).chainId !== BASE_SEPOLIA.chainId) throw new Error('RPC must point to Base Sepolia');
-    const chain = createEasChain({ rpcUrl, easAddress, privateKey, chainId: network.chainId, builderCode });
+    if ((await provider.getNetwork()).chainId !== BASE.chainId) throw new Error('RPC must point to Base mainnet (8453)');
+    const chain = createEasChain({ rpcUrl, easAddress, privateKey });
     async function measure(request: GasRequest) {
       const k = request.kind === 'Receipt Batch' ? undefined : request.k;
       let txHash: string | undefined;
@@ -178,7 +202,8 @@ async function main() {
         txHash = result.txHash;
         const receipt = await provider.getTransactionReceipt(txHash);
         if (receipt?.status !== 1) throw new Error(`Successful receipt unavailable for ${txHash}`);
-        const measurement = { kind: request.kind, k, txHash, gasUsed: receipt.gasUsed.toString() };
+        const l1FeeWei = receiptL1Fee(await provider.send('eth_getTransactionReceipt', [txHash]), txHash);
+        const measurement = { kind: request.kind, k, txHash, gasUsed: receipt.gasUsed.toString(), l1FeeWei: l1FeeWei.toString() };
         measurements.push(measurement);
         console.log(JSON.stringify(measurement));
       } catch (error) {
@@ -203,11 +228,15 @@ async function main() {
     const stats = measurements.filter(({ kind }) => kind === 'multiAttest').at(-1);
     if (!batch || !stats?.k) throw new Error('A successful Batch and multiAttest gas measurement are required');
     const transactionsPerChunk = Math.ceil(MAX_STATS_SIZE / stats.k);
-    const statsGasPerChunk = BigInt(stats.gasUsed) * BigInt(transactionsPerChunk);
+    const statsPerChunk = {
+      gas: BigInt(stats.gasUsed) * BigInt(transactionsPerChunk),
+      l1FeeWei: BigInt(stats.l1FeeWei) * BigInt(transactionsPerChunk),
+    };
     projection = {
-      measuredStatsSize: stats.k, transactionsPerChunk, statsGasPerChunk: statsGasPerChunk.toString(),
+      measuredStatsSize: stats.k, transactionsPerChunk,
+      statsGasPerChunk: statsPerChunk.gas.toString(), statsL1FeeWeiPerChunk: statsPerChunk.l1FeeWei.toString(),
       sizing: transactionsPerChunk === 1 ? 'Measured 200-row chunk' : 'Split model: price every sub-batch at the largest successful measured size',
-      ...calculateDailyGasCost(BigInt(batch.gasUsed), statsGasPerChunk, kDay, gasPriceGwei, ethUsd),
+      ...calculateDailyGasCost({ gas: BigInt(batch.gasUsed), l1FeeWei: BigInt(batch.l1FeeWei) }, statsPerChunk, kDay, gasPriceGwei, ethUsd),
     };
     console.log(JSON.stringify(projection, null, 2));
   } catch (error) {

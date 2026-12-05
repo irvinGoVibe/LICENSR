@@ -13,19 +13,13 @@ import { blobEpochPublisher } from './receipt-store.js';
 
 // Entry point: Vercel Functions (Hono zero-config, default export) and local server.
 const config = loadConfig();
-const chain = createEasChain({
-  rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey,
-  chainId: config.chainId, builderCode: config.builderCode,
-});
+const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey });
 const { ETH_RPC_URL, ENS_PARENT_NAME, ENS_WRITES_ENABLED } = process.env;
 const ens = ETH_RPC_URL ? createEnsNames({
   rpcUrl: ETH_RPC_URL,
   parent: ENS_PARENT_NAME || 'licensr.eth',
   owner: config.licensrAddress,
   privateKey: ENS_WRITES_ENABLED === 'true' ? config.licensrPrivateKey : undefined,
-  builderCode: config.builderCode,
-  // ENS writes only for Base mainnet UIDs; on another CHAIN_ID the names are read-only (API answers ens_unavailable).
-  baseChainId: config.chainId,
 }) : undefined;
 const { PRIVATE_MANIFEST_READ_WRITE_TOKEN, BLOB_READ_WRITE_TOKEN } = process.env;
 const manifestStores = {

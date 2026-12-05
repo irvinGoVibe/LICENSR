@@ -5,7 +5,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { Hex } from 'viem';
 import { ZERO_BYTES32 } from './sdk.js';
 import type { ReceiptResult } from './acceptor-receipts.js';
-import { BASE, BASE_SEPOLIA, DEFAULT_RECEIPT_EPOCH_SECONDS, type AppConfig } from './config.js';
+import { BASE, DEFAULT_RECEIPT_EPOCH_SECONDS, type AppConfig } from './config.js';
 import { ChainError, type AttestParams, type Attestation, type Chain, type MultiWriteResult } from './eas.js';
 import { easIssuerIndexer, type IssuerIndexer } from './holders.js';
 import { ReceiptStoreUnavailable, receiptStore, type ReceiptStores } from './receipt-store.js';
@@ -137,10 +137,9 @@ const workStatsPath = (kind: 'certificate' | 'issuer', uid: string) => `stats/${
 export function createReceiptService({
   config, chain, stores,
   now = () => BigInt(Math.floor(Date.now() / 1000)),
-  issuerIndexer = easIssuerIndexer([config.schemaUids.agent],
-    config.chainId === BASE_SEPOLIA.chainId ? 'https://base-sepolia.easscan.org/graphql' : undefined),
+  issuerIndexer = easIssuerIndexer([config.schemaUids.agent]),
 }: ReceiptServiceOptions) {
-  const chainId = Number(config.chainId ?? BASE.chainId);
+  const chainId = Number(BASE.chainId);
   const store = receiptStore(stores, chainId);
   const acceptors = new Set(config.receiptAcceptors ?? []);
   const interval = config.receiptEpochSeconds ?? DEFAULT_RECEIPT_EPOCH_SECONDS;

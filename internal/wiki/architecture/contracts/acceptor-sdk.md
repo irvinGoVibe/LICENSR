@@ -53,7 +53,6 @@ Licensr публикует в Base корни эпох и накопительн
 | `STORY-0010/epoch-batch` | Сбор эпохи, публичный файл, запись `Receipt Batch` |
 | `STORY-0010/receipt-proof` | Доказательство включения |
 | `STORY-0010/daily-stats` | Суточные `Certificate Stats` и `Issuer Stats` |
-| `STORY-0010/builder-code` | Суффикс ERC-8021 ([формат](eas-schemas.md#builder-code-erc-8021)) |
 | `STORY-0010/trust-limits` | Что проверяемо публично и что нет |
 
 Схемы EAS — в [контракте схем](eas-schemas.md#схемы-квитанций-и-счётчиков),
@@ -71,7 +70,7 @@ HTTP-маршруты — в [контракте API](certification-api.md#кв�
 
 - **[receipt-typed-data]** Квитанция подписывается как EIP-712 с доменом
   `{ name: "Licensr Receipt", version: "1", chainId }` (без `verifyingContract`
-  и `salt`) и `primaryType` `Receipt`. `chainId` — сеть EAS: `8453` или `84532`.
+  и `salt`) и `primaryType` `Receipt`. `chainId` — сеть EAS, Base mainnet: `8453`.
 
 ```text
 Receipt(bytes32 certificateUid,address acceptor,uint8 kind,bytes32 jobIdHash,bytes32 requestHash,bytes32 agentSigHash,bytes32 receiptId,uint64 timestamp)

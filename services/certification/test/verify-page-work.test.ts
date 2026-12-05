@@ -36,7 +36,7 @@ it.each(['values', 'empty', 'error', 'disabled'] as const)('returns %s work hist
   expect(issuerBody).toMatchObject({ issuer, masterCertificates: [{ uid: master, status: 'valid', workHistory: state === 'error' ? { unavailable: true } : { stats: state === 'values' ? issuerStats : null } }] });
 });
 
-it.each([['8453', 'base'], ['84532', 'base-sepolia']])('renders %s stats links and zero state', (chainId, network) => {
+it('renders Base mainnet stats links and zero state', () => {
   class Node {
     children: Node[] = [];
     textContent = '';
@@ -48,12 +48,12 @@ it.each([['8453', 'base'], ['84532', 'base-sepolia']])('renders %s stats links a
   }
   const source = verifyPage.slice(verifyPage.indexOf('  function element('), verifyPage.indexOf('  function issuerLink('));
   const context = { document: { createElement: (tag: string) => new Node(tag) }, isHash: (value: string) => /^0x[0-9a-f]{64}$/i.test(value), date: () => 'Jan 1, 2025' };
-  const render = runInNewContext(`${source}\nrenderWorkHistory`, context) as (target: Node, data: unknown, chain: string, master: boolean) => void;
+  const render = runInNewContext(`${source}\nrenderWorkHistory`, context) as (target: Node, data: unknown, master: boolean) => void;
   for (const master of [false, true]) {
     const target = new Node('section');
-    render(target, { stats: { ...certStats, ...issuerStats } }, chainId, master);
-    expect(target.children.find(item => item.tag === 'a')?.href).toBe(`https://${network}.easscan.org/attestation/view/${issuerStats.statsUid}`);
-    render(target, { stats: null }, chainId, master);
+    render(target, { stats: { ...certStats, ...issuerStats } }, master);
+    expect(target.children.find(item => item.tag === 'a')?.href).toBe(`https://base.easscan.org/attestation/view/${issuerStats.statsUid}`);
+    render(target, { stats: null }, master);
     const rows = target.children[0].children;
     expect(rows).toHaveLength(master ? 4 : 3);
     expect(rows.every(row => row.children[1].textContent === '0')).toBe(true);

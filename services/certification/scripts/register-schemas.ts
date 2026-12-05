@@ -1,15 +1,12 @@
-// Registers the EAS schemas on the network chosen by CHAIN_ID: 8453 Base mainnet (default) or 84532 Base Sepolia.
-// Usage: npm run register-schemas            — register missing schemas (needs LICENSR_PRIVATE_KEY with ETH on that network)
+// Registers the EAS schemas on Base mainnet (chain 8453).
+// Usage: npm run register-schemas            — register missing schemas (needs LICENSR_PRIVATE_KEY with ETH on Base)
 //        npm run register-schemas -- --dry-run — print expected schema UIDs, no network
-// RPC_URL / SCHEMA_REGISTRY_ADDRESS override the CHAIN_ID defaults; the RPC must report CHAIN_ID.
-// Schema UIDs do not depend on the network. BUILDER_CODE adds the ERC-8021 suffix to registrations.
+// RPC_URL / SCHEMA_REGISTRY_ADDRESS override the Base mainnet defaults; the RPC must report chain 8453.
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
 import { SchemaRegistry, ZERO_ADDRESS, ZERO_BYTES32 } from '../src/sdk.js';
 import { JsonRpcProvider, Wallet, id, type TransactionReceipt } from 'ethers';
-import type { Hex } from 'viem';
-import { withBuilderCode } from '../src/builder-code.js';
-import { baseNetwork, loadBuilderCode, requirePrivateKey } from '../src/config.js';
+import { BASE, requirePrivateKey } from '../src/config.js';
 import { SCHEMAS, type SchemaKind } from '../src/schemas.js';
 
 export const ENV_NAMES: Record<SchemaKind, string> = {
@@ -42,10 +39,9 @@ function confirmsRegistration(receipt: TransactionReceipt, registryAddress: stri
  * no contract at the registry address, an RPC or ABI error while reading, an unexpected record, or a
  * transaction without the registry's `Registered` event for the expected UID.
  */
-export async function registerSchemas({ wallet, registryAddress, builderCode, report }: {
+export async function registerSchemas({ wallet, registryAddress, report }: {
   wallet: Wallet;
   registryAddress: string;
-  builderCode?: string;
   report: (kind: SchemaKind, uid: string, note: string) => void;
 }): Promise<void> {
   const provider = wallet.provider;
@@ -66,8 +62,9 @@ export async function registerSchemas({ wallet, registryAddress, builderCode, re
     }
     if (record.uid !== ZERO_BYTES32) throw new Error(`SchemaRegistry returned record ${record.uid} for ${uid}`);
 
+    // The SDK builds the request; the registry's Registered event is checked below, not by the SDK's callback.
     const { data: request } = await registry.register({ schema, resolverAddress: ZERO_ADDRESS, revocable: true });
-    const response = await wallet.sendTransaction({ ...request, data: withBuilderCode(request.data as Hex, builderCode) });
+    const response = await wallet.sendTransaction(request);
     const receipt = await response.wait();
     if (!receipt || !confirmsRegistration(receipt, registryAddress, uid))
       throw new Error(`Transaction ${response.hash} did not register ${kind} (${uid}) in SchemaRegistry ${registryAddress}`);
@@ -77,8 +74,6 @@ export async function registerSchemas({ wallet, registryAddress, builderCode, re
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
-  const network = baseNetwork();
-  const builderCode = loadBuilderCode();
   const print = (kind: SchemaKind, uid: string, note: string) => console.log(`${ENV_NAMES[kind]}=${uid}  # ${SCHEMAS[kind]} (${note})`);
   if (dryRun) {
     for (const kind of Object.keys(SCHEMAS) as SchemaKind[]) print(kind, schemaUid(SCHEMAS[kind]), 'dry-run');
@@ -86,13 +81,13 @@ async function main() {
   }
 
   const privateKey = requirePrivateKey('LICENSR_PRIVATE_KEY');
-  const provider = new JsonRpcProvider(process.env.RPC_URL || network.rpcUrl);
+  const provider = new JsonRpcProvider(process.env.RPC_URL || BASE.rpcUrl);
   const { chainId } = await provider.getNetwork();
-  if (chainId !== network.chainId) throw new Error(`RPC_URL is on chain ${chainId}, but CHAIN_ID is ${network.chainId}`);
+  if (chainId !== BASE.chainId) throw new Error(`RPC_URL is on chain ${chainId}, expected Base mainnet ${BASE.chainId}`);
   const wallet = new Wallet(privateKey, provider);
-  console.log(`Licensr address: ${wallet.address} (chain ${chainId}, builder code ${builderCode ?? 'none'})`);
+  console.log(`Licensr address: ${wallet.address} (chain ${chainId})`);
   await registerSchemas({
-    wallet, registryAddress: process.env.SCHEMA_REGISTRY_ADDRESS || network.schemaRegistryAddress, builderCode, report: print,
+    wallet, registryAddress: process.env.SCHEMA_REGISTRY_ADDRESS || BASE.schemaRegistryAddress, report: print,
   });
 }
 

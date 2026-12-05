@@ -675,7 +675,7 @@ export const verifyPage = String.raw`<!doctype html>
     setLink("eas-link", eas(agent.uid));
     setLink("accreditation-link", eas(accreditation?.uid));
     setLink("tx-link", isHash(agent.txHash) ? "https://basescan.org/tx/" + agent.txHash : null);
-    renderWorkHistory(byId("work-history"), record.workHistory, record.workChainId, false);
+    renderWorkHistory(byId("work-history"), record.workHistory, false);
     renderAssessment(record);
     renderProof(record);
     resetReassessment(record);
@@ -689,7 +689,7 @@ export const verifyPage = String.raw`<!doctype html>
     return node;
   }
 
-  function renderWorkHistory(target, history, chainId, master) {
+  function renderWorkHistory(target, history, master) {
     target.replaceChildren();
     if (history?.unavailable) { target.append(element("p", "Work history is temporarily unavailable", "activity-empty")); return; }
     const stats = history?.stats || {};
@@ -716,7 +716,7 @@ export const verifyPage = String.raw`<!doctype html>
     if (!master) for (const [address, counts] of acceptors) {
       target.append(element("p", address, "acceptor-address"), makeList(counts, ["presented", "completed", "failed"]));
     }
-    if (isHash(stats.statsUid)) { const link = element("a", master ? "Issuer Stats in EAS" : "Certificate Stats in EAS"); link.href = "https://" + (chainId === "84532" ? "base-sepolia" : "base") + ".easscan.org/attestation/view/" + stats.statsUid; link.target = "_blank"; link.rel = "noopener noreferrer"; target.append(link); }
+    if (isHash(stats.statsUid)) { const link = element("a", master ? "Issuer Stats in EAS" : "Certificate Stats in EAS"); link.href = "https://base.easscan.org/attestation/view/" + stats.statsUid; link.target = "_blank"; link.rel = "noopener noreferrer"; target.append(link); }
   }
 
   function issuerLink(label, uid) {
@@ -775,7 +775,7 @@ export const verifyPage = String.raw`<!doctype html>
     meta.append(statusBadge(master.status), element("span", master.scope, "issuer-secondary"), issuerLink("Master Certificate in EAS", master.uid));
     if (master.accreditationUid !== accreditation.uid) meta.append(issuerLink("Accreditation in EAS", master.accreditationUid));
     body.append(meta, programmeDetails(master.programme, master.criteria, true));
-    const work = element("section", undefined, "issuer-work-history"); work.append(element("h4", "Work history")); const workValues = element("div"); work.append(workValues); renderWorkHistory(workValues, master.workHistory, master.workChainId, true); body.append(work);
+    const work = element("section", undefined, "issuer-work-history"); work.append(element("h4", "Work history")); const workValues = element("div"); work.append(workValues); renderWorkHistory(workValues, master.workHistory, true); body.append(work);
     const items = element("ul", undefined, "issuer-agent-list");
     for (const agent of master.certificates) {
       const row = element("li", undefined, "issuer-agent");

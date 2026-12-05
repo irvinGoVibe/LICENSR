@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 import type { Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
-import { buildGasPlan, calculateDailyGasCost, submitGasRequest } from '../scripts/gas-receipts.js';
+import { buildGasPlan, calculateDailyGasCost, receiptL1Fee, submitGasRequest } from '../scripts/gas-receipts.js';
 import type { MultiAttestRequest } from '../src/eas.js';
 import { recountReceipts } from '../src/receipt-recount.js';
 import { buildEpoch, encodeEpochFile, epochDataHash, receiptId, signReceipt, slotOf, type ReceiptKind } from '../src/receipts.js';
 import { decodeCertificateStats, decodeIssuerStats, encodeCertificateStats, encodeIssuerStats, encodeReceiptBatch } from '../src/schemas.js';
 import { FakeChain, ZERO_BYTES32 } from './fake-chain.js';
 
-const chainId = 84532;
+const chainId = 8453;
 const uid = (n: number) => toBeHex(n, 32) as Hex;
 const attester = '0x1000000000000000000000000000000000000000';
 const signer = privateKeyToAccount(uid(42));
@@ -160,12 +160,37 @@ class ReferenceCheckingChain extends FakeChain {
 
 describe('receipt gas benchmark', () => {
   it('projects 24 hourly batches and rounded-up chunks of 200 Stats rows', () => {
-    const projection = calculateDailyGasCost(100_000n, 1_000_000n, 201, 0.01, 3000);
+    const noL1 = { batch: { gas: 100_000n, l1FeeWei: 0n }, stats: { gas: 1_000_000n, l1FeeWei: 0n } };
+    const projection = calculateDailyGasCost(noL1.batch, noL1.stats, 201, 0.01, 3000);
     expect(projection).toMatchObject({
-      batchTransactionsPerDay: 24, statsChunksPerDay: 2, gasPerDay: '4400000', withinBudget: true,
+      batchTransactionsPerDay: 24, statsChunksPerDay: 2, gasPerDay: '4400000', l1FeeWeiPerDay: '0', withinBudget: true,
     });
     expect(projection.costUsd).toBeCloseTo(0.132);
-    expect(calculateDailyGasCost(100_000n, 1_000_000n, 201, 1, 3000).withinBudget).toBe(false);
+    expect(calculateDailyGasCost(noL1.batch, noL1.stats, 201, 1, 3000).withinBudget).toBe(false);
+  });
+
+  it('adds the L1 data fee to execution cost and applies the $2 budget to the sum', () => {
+    // Execution: 4 400 000 gas × 0.01 gwei × $3000 = $0.132.
+    // L1: (10 µETH × 24 + 100 µETH × 2 chunks) = 440 µETH × $3000 = $1.32 → total $1.452, within budget.
+    const batch = { gas: 100_000n, l1FeeWei: 10n ** 13n };
+    const stats = { gas: 1_000_000n, l1FeeWei: 10n ** 14n };
+    const within = calculateDailyGasCost(batch, stats, 201, 0.01, 3000);
+    expect(within).toMatchObject({ l1FeeWeiPerDay: (44n * 10n ** 13n).toString(), withinBudget: true });
+    expect(within.executionCostUsd).toBeCloseTo(0.132);
+    expect(within.l1DataCostUsd).toBeCloseTo(1.32);
+    expect(within.costUsd).toBeCloseTo(1.452);
+    // Execution alone stays at $0.132, but a doubled L1 fee pushes the total to $2.772: over budget.
+    const over = calculateDailyGasCost({ ...batch, l1FeeWei: 2n * 10n ** 13n }, { ...stats, l1FeeWei: 2n * 10n ** 14n }, 201, 0.01, 3000);
+    expect(over.executionCostUsd).toBeCloseTo(0.132);
+    expect(over.costUsd).toBeCloseTo(2.772);
+    expect(over.withinBudget).toBe(false);
+    expect(() => calculateDailyGasCost({ ...batch, l1FeeWei: -1n }, stats, 201, 0.01, 3000)).toThrow(/L1 data fee/);
+  });
+
+  it('reads l1Fee from the raw OP Stack receipt and fails without it', () => {
+    expect(receiptL1Fee({ l1Fee: '0x2386f26fc10000' }, '0xabc')).toBe(10n ** 16n);
+    expect(() => receiptL1Fee({}, '0xabc')).toThrow(/l1Fee\) unavailable for 0xabc/);
+    expect(() => receiptL1Fee(null, '0xabc')).toThrow(/l1Fee/);
   });
 
   it('builds the Batch and one multiAttest per size with production-shaped EAS requests', async () => {
@@ -210,20 +235,26 @@ describe('receipt script CLI exit codes', () => {
     expect(JSON.parse(result.stdout)).toEqual({ status: 'fail', reasons: ['Expected a bytes32 --certificate-uid'] });
   });
 
-  it('exits 1 for Base mainnet before reading the key or opening an RPC', () => {
-    const result = runCli('gas-receipts', [], { CHAIN_ID: '8453' });
+  it('exits 1 without --mainnet before reading the key or opening an RPC', () => {
+    // A malformed key and an unreachable RPC: neither is touched, the flag check comes first.
+    const result = runCli('gas-receipts', ['--gas-price-gwei', '0.01', '--eth-usd', '3000', '--out', 'unused.json'], {
+      GAS_BENCH_PRIVATE_KEY: 'not-a-key', RPC_URL: 'http://127.0.0.1:9',
+    });
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('requires CHAIN_ID=84532');
+    expect(result.stderr).toContain('pass --mainnet to confirm');
+    expect(result.stderr).not.toContain('GAS_BENCH_PRIVATE_KEY');
+    expect(result.stderr).not.toContain('WARNING');
   });
 
-  it('exits 1 when the benchmark key belongs to the Licensr attester', () => {
-    const result = runCli('gas-receipts', ['--gas-price-gwei', '0.01', '--eth-usd', '3000', '--out', 'unused.json'], {
-      CHAIN_ID: '84532', LICENSR_ATTESTER: signer.address.toLowerCase(), GAS_BENCH_PRIVATE_KEY: uid(42),
+  it('exits 1 when the benchmark key belongs to the Licensr attester, after the real-ETH warning', () => {
+    const result = runCli('gas-receipts', ['--mainnet', '--gas-price-gwei', '0.01', '--eth-usd', '3000', '--out', 'unused.json'], {
+      LICENSR_ATTESTER: signer.address.toLowerCase(), GAS_BENCH_PRIVATE_KEY: uid(42),
       SCHEMA_UID_RECEIPT_BATCH: uids.receiptBatch,
       SCHEMA_UID_CERTIFICATE_STATS: uids.certificateStats,
       SCHEMA_UID_ISSUER_STATS: uids.issuerStats,
     });
     expect(result.status).toBe(1);
+    expect(result.stderr).toContain('WARNING: gas-receipts sends real transactions to Base mainnet (chain 8453)');
     expect(result.stderr).toContain('GAS_BENCH_PRIVATE_KEY must use a different address from LICENSR_ATTESTER');
   });
 });

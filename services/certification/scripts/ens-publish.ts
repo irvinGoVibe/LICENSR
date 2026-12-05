@@ -2,10 +2,9 @@ import 'dotenv/config';
 import { createPublicClient, createWalletClient, encodeAbiParameters, encodeFunctionData, erc20Abi, formatUnits, isAddress, keccak256, parseAbi, parseUnits, size, stringToHex, zeroAddress, zeroHash, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mainnet } from 'viem/chains';
-import { builderCodeSuffix } from '../src/builder-code.js';
-import { baseNetwork, loadBuilderCode, loadConfig, requireEnv, requirePrivateKey } from '../src/config.js';
+import { loadConfig, requireEnv, requirePrivateKey } from '../src/config.js';
 import { createEasChain } from '../src/eas.js';
-import { assertEnsWritesAllowed, createEnsNames, ensKeys, ensTransport, normalizeParent, normalizeSubname, resolverAbi } from '../src/ens.js';
+import { createEnsNames, ensKeys, ensTransport, normalizeParent, normalizeSubname, resolverAbi } from '../src/ens.js';
 import { verifyChain } from '../src/verify.js';
 
 const registrar = '0xd6d8369e55c94ae8afa714e6cf7ab5be54d5cc81';
@@ -34,9 +33,6 @@ async function main() {
       args.length !== (command === 'issuer' ? 2 : 0)) {
     throw new Error('Usage: npm run ens-publish -- quote|resolver|commit|register|root [--send], or issuer <label> <accreditationUid> [--send]');
   }
-  // root and issuer write Base mainnet records (coin type 8453, accreditation UID): refuse another CHAIN_ID before any RPC.
-  const baseChainId = baseNetwork().chainId;
-  if (command === 'root' || command === 'issuer') assertEnsWritesAllowed(baseChainId);
   const rpcUrl = requireEnv('ETH_RPC_URL');
   const parent = normalizeParent(process.env.ENS_PARENT_NAME || 'licensr.eth');
   const transport = ensTransport(rpcUrl);
@@ -64,10 +60,7 @@ async function main() {
 
   const privateKey = requirePrivateKey('LICENSR_PRIVATE_KEY') as Hex;
   const account = privateKeyToAccount(privateKey);
-  // ERC-8021 builder code on every Licensr transaction this script sends.
-  const builderCode = loadBuilderCode();
-  const dataSuffix = builderCodeSuffix(builderCode);
-  const ens = createEnsNames({ rpcUrl, parent, owner: account.address, privateKey, builderCode, baseChainId });
+  const ens = createEnsNames({ rpcUrl, parent, owner: account.address, privateKey });
   if (command === 'resolver') {
     // ENSv2 Permissioned Resolver owned by the Licensr key: https://docs.ens.domains/ensv2/verifiable-factory
     const factory = { address: resolverFactory, abi: factoryAbi } as const;
@@ -85,7 +78,7 @@ async function main() {
       console.log(JSON.stringify({ action: command, owner: account.address, resolver: result, dryRun: true }));
       return;
     }
-    const wallet = createWalletClient({ account, chain: mainnet, transport, dataSuffix });
+    const wallet = createWalletClient({ account, chain: mainnet, transport });
     const hash = await wallet.writeContract(request);
     const receipt = await client.waitForTransactionReceipt({ hash, confirmations: 2, timeout: 90_000 });
     if (receipt.status !== 'success') throw new Error('Resolver deployment failed');
@@ -101,9 +94,7 @@ async function main() {
       name = normalizeSubname(issuerLabel + '.' + parent, parent) ?? '';
       if (!name || !/^0x[0-9a-f]{64}$/i.test(uid)) throw new Error('Expected one ENS label and an accreditation UID');
       const config = loadConfig();
-      const chain = createEasChain({
-        rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey, chainId: config.chainId, builderCode: config.builderCode,
-      });
+      const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey });
       const accreditation = await chain.getAttestation(uid);
       const result = verifyChain({ accreditation }, {
         licensrAddress: config.licensrAddress, schemaUids: config.schemaUids, now: BigInt(Math.floor(Date.now() / 1000)),
@@ -137,7 +128,7 @@ async function main() {
     return;
   }
 
-  const wallet = createWalletClient({ account, chain: mainnet, transport, dataSuffix });
+  const wallet = createWalletClient({ account, chain: mainnet, transport });
   const confirmed = async (hash: Hex) => {
     const receipt = await client.waitForTransactionReceipt({ hash, confirmations: 2, timeout: 90_000 });
     if (receipt.status !== 'success' || receipt.transactionHash !== hash) throw new Error('Transaction was not confirmed successfully');

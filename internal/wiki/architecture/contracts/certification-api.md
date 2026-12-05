@@ -217,7 +217,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 ### `GET /holders/:address/certificates` — публичный
 Agent Certificate, выпущенные на ключ предъявления `address`: последние 50, новые первыми.
 Источник — индексатор EAS GraphQL сети (Base: `https://base.easscan.org/graphql`), поиск по `recipient` и схеме Agent Certificate.
-Адрес индексатора в этом маршруте не зависит от `CHAIN_ID`. Индексатор отстаёт от сети примерно на минуту. Статус сертификатов не проверяется: каждый UID проверяют через `/verify`.
+Индексатор отстаёт от сети примерно на минуту. Статус сертификатов не проверяется: каждый UID проверяют через `/verify`.
 ```json
 { "certificates": [ { "uid": "0x…", "issuedAt": 0 } ] }
 ```
@@ -259,7 +259,7 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 
 Реализовано в коде [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#api)
 ([`receipt-service.ts`](../../../../services/certification/src/receipt-service.ts)),
-проверено без сети. **Не выпущено: в Base Sepolia и Base mainnet функция квитанций
+проверено без сети. **Не выпущено: в Base mainnet функция квитанций
 не развёрнута, её схемы EAS [не зарегистрированы](eas-schemas.md#схемы-квитанций-и-счётчиков).**
 
 Формат квитанции, дерева, файла эпохи и поведение повторов — в
@@ -449,9 +449,10 @@ JSON с `assessmentHash`, а также идентификатор, версию
 Поиск по адресу использует `GET /holders/:address/certificates` и проверку по UID. Обе проверки возвращают `chain.agent.issuedAt` из EAS. При `include=transaction` сервис запрашивает `chain.agent.txHash` в индексаторе Base для того же UID. Если индексатор не вернул хеш, поле равно `null`, а карточка показывает ссылку на EAS Explorer по UID и результат проверки цепочки.
 
 С `include=transaction` ответы `/certificates/:uid/verify` и `/names/:name/verify`
-содержат также `workHistory` и `workChainId`. В `/names/:name/issuer` оба поля есть
-всегда, в каждом элементе `masterCertificates`. `workChainId` — строка с сетью EAS
-(`"8453"` или `"84532"`). `workHistory` принимает одну из форм:
+содержат также `workHistory`. В `/names/:name/issuer` поле есть всегда, в каждом
+элементе `masterCertificates`. Stats публикуются в EAS Base mainnet; карточка
+ссылается на `https://base.easscan.org/attestation/view/<statsUid>`.
+`workHistory` принимает одну из форм:
 
 | Значение | Когда |
 |---|---|

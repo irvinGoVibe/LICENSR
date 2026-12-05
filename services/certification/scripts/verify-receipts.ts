@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { getAddress, isHexString, JsonRpcProvider } from 'ethers';
 import { parseArgs } from 'node:util';
-import { BASE_SEPOLIA, baseNetwork, requireEnv } from '../src/config.js';
+import { BASE, requireEnv } from '../src/config.js';
 import { BASE_EAS_GRAPHQL } from '../src/holders.js';
 import { recountReceipts, type RecountSchemas } from '../src/receipt-recount.js';
 import { EAS, ZERO_BYTES32 } from '../src/sdk.js';
@@ -16,7 +16,6 @@ async function main() {
   const { values } = parseArgs({ options: { 'certificate-uid': { type: 'string' } } });
   const certificateUid = values['certificate-uid'];
   if (certificateUid !== undefined && !isHexString(certificateUid, 32)) throw new Error('Expected a bytes32 --certificate-uid');
-  const network = baseNetwork();
   const attester = getAddress(requireEnv('LICENSR_ATTESTER').trim());
   const schemaUids: RecountSchemas = {
     receiptBatch: requireSchemaUid('SCHEMA_UID_RECEIPT_BATCH'),
@@ -29,15 +28,14 @@ async function main() {
   const acceptors = allowlist
     ? new Set(allowlist.split(',').map((address) => getAddress(address.trim()).toLowerCase()))
     : undefined;
-  const provider = new JsonRpcProvider(process.env.RPC_URL || network.rpcUrl, Number(network.chainId));
+  const provider = new JsonRpcProvider(process.env.RPC_URL || BASE.rpcUrl, Number(BASE.chainId));
   try {
-    if ((await provider.getNetwork()).chainId !== network.chainId) throw new Error('RPC chainId does not match CHAIN_ID');
-    const eas = new EAS(process.env.EAS_ADDRESS || network.easAddress);
+    if ((await provider.getNetwork()).chainId !== BASE.chainId) throw new Error('RPC must point to Base mainnet (8453)');
+    const eas = new EAS(process.env.EAS_ADDRESS || BASE.easAddress);
     eas.connect(provider);
     const report = await recountReceipts({
-      chainId: Number(network.chainId), schemaUids, attester, certificateUid, acceptors,
-      indexerUrl: process.env.EAS_GRAPHQL_URL
-        || (network.chainId === BASE_SEPOLIA.chainId ? 'https://base-sepolia.easscan.org/graphql' : BASE_EAS_GRAPHQL),
+      chainId: Number(BASE.chainId), schemaUids, attester, certificateUid, acceptors,
+      indexerUrl: process.env.EAS_GRAPHQL_URL || BASE_EAS_GRAPHQL,
       chain: {
         async getAttestation(uid) {
           const row = await eas.getAttestation(uid);
