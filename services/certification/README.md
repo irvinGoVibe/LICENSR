@@ -3,6 +3,7 @@
 The certification API runs over EAS on Base. EAS supplies certificate status.
 STORY-0005 uses separate private and public Vercel Blob stores to publish each
 manifest after issuance is confirmed.
+STORY-0006 adds ERC-8004 agent cards, identity binding, public profiles and certification feedback.
 
 - API contract: [certification-api](../../internal/wiki/architecture/contracts/certification-api.md)
 - Schemas and network: [eas-schemas](../../internal/wiki/architecture/contracts/eas-schemas.md)
@@ -13,7 +14,7 @@ manifest after issuance is confirmed.
 |---|---|
 | `src/index.ts` | App from env; default export for Vercel Functions |
 | `src/server.ts` | Local Node server (`npm run dev`) |
-| `src/api.ts` | Certification, manifest profiles, and public verification |
+| `src/api.ts` | Certification, manifest profiles, ERC-8004 agent cards and profiles, and ENS verification |
 | `src/schemas.ts` | Schema strings, encoding, `criteria` / `results` validation |
 | `src/stand.ts`, `src/stand-page.ts` | Demo page at `/stand` and its `/stand/*` routes (on when `STAND_*` keys are set) |
 | `src/manifest.ts`, `src/manifest-profile.ts` | Canonical JSON, content digest, issuer's assessment-specific validation rules |
@@ -22,11 +23,28 @@ manifest after issuance is confirmed.
 | `src/holders.ts` | Certificates by presentation key via the EAS GraphQL indexer |
 | `src/verify.ts` | Chain check (pure function) |
 | `src/eas.ts` | EAS client (`Chain` interface) |
+| `src/erc8004.ts` | ERC-8004 registry client, registration files and EIP-712 card request signing |
+| `src/card-metadata.ts` | Read registration JSON from supported `tokenURI` values |
 | `src/requests.ts`, `src/issuer.ts` | Shared attestation builders, issuer EIP-712 signing |
 | `scripts/register-schemas.ts` | Register the three schemas (`--dry-run` prints UIDs offline) |
 | `scripts/issuer.ts` | Issuer CLI: sign and call the API (`fields.json` must include `criteria` for master; `manifest`, `results`, `holderSignature`, `holderDeadline` for agent; `consent` signs the holder part — example in [development](../../internal/wiki/architecture/development.md)) |
 | `scripts/e2e.ts` | End-to-end scenario on Base mainnet |
-| `test/` | vitest, no network (in-memory EAS fake) |
+| `test/` | Vitest with in-memory EAS and ERC-8004 fakes |
+
+## ERC-8004 agent cards (STORY-0006)
+
+Use `signAgentCard` with the presentation key to sign a `POST /agent-cards` request.
+Licensr pays for the Base registration and transfers the record to that key.
+Use the returned `agentId` in the certificate request and assessment report. A
+holder who already owns a Base ERC-8004 registration can use that ID directly.
+Set `PUBLIC_URL` for the profile and certificate verification links embedded
+in the registries. The default is `https://licensr-certification.vercel.app`.
+
+On `/stand`, use **Agent owner → Issue an ERC-8004 agent card** to sign with the
+demo holder key and fill the certificate form's agent ID. Use the returned
+profile link to view the agent JSON and verified certificate status. Run
+`npm test` for offline coverage. `npm run e2e` uses real ETH on Base mainnet and
+writes persistent records.
 
 ## Manifest setup
 

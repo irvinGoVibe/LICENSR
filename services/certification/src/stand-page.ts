@@ -182,7 +182,7 @@ export const STAND_PAGE = String.raw`<!doctype html>
       <div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
       <div>
         <h1>Licensr Certification Stand</h1>
-        <p class="sub">Accreditation → master certificate → agent certificate → verification <span class="pill" title="Every action writes a permanent record to EAS on Base mainnet">Base mainnet · live records</span></p>
+        <p class="sub">Accreditation → master certificate → agent card and certificate → verification <span class="pill" title="Issuance writes permanent records to Base mainnet">Base mainnet · live records</span></p>
       </div>
     </div>
     <form class="signin" id="signin-form">
@@ -323,8 +323,9 @@ export const STAND_PAGE = String.raw`<!doctype html>
       <h3><span class="num">3</span>Issue an agent certificate</h3>
       <div class="result" id="picked-master" style="background:var(--surface-2)"></div>
       <div class="field">
-        <label for="agentId">Agent<span class="req" aria-hidden="true">*</span></label>
-        <input id="agentId" value="demo-agent" required>
+        <label for="agentId">ERC-8004 agent ID<span class="req" aria-hidden="true">*</span></label>
+        <input id="agentId" class="mono" placeholder="eip155:8453:0x…:…" spellcheck="false" aria-describedby="agent-id-help" required>
+        <div class="help" id="agent-id-help">Use an existing Base registration owned by the presentation key, or <a class="link" href="#agent-card-form">issue an agent card</a> below.</div>
       </div>
       <div class="field">
         <label for="presentationKey">Certificant wallet (presentation key)<span class="req" aria-hidden="true">*</span></label>
@@ -368,6 +369,29 @@ export const STAND_PAGE = String.raw`<!doctype html>
         <div class="addr-row"><span class="mono muted" id="addr-holder">—</span></div>
       </div>
     </div>
+
+    <form class="block" id="agent-card-form" novalidate>
+      <h3>Issue an ERC-8004 agent card</h3>
+      <p class="lead">Licensr pays for registration on Base and transfers the card to the demo holder wallet.</p>
+      <div class="field">
+        <label for="agent-card-name">Agent name</label>
+        <input id="agent-card-name" required>
+      </div>
+      <div class="field">
+        <label for="agent-card-description">Description</label>
+        <textarea id="agent-card-description" rows="2" required></textarea>
+      </div>
+      <div class="field">
+        <label for="agent-card-service">Service</label>
+        <select id="agent-card-service"><option value="web">Web</option><option>MCP</option><option>A2A</option></select>
+      </div>
+      <div class="field">
+        <label for="agent-card-endpoint">Service endpoint</label>
+        <input id="agent-card-endpoint" type="url" inputmode="url" spellcheck="false" placeholder="https://…" required>
+      </div>
+      <div class="actions"><button class="btn btn-primary" type="submit" data-act="agent-card">Issue agent card</button></div>
+      <div id="out-agent-card" aria-live="polite"></div>
+    </form>
 
     <form class="block" id="holder-form" novalidate>
       <h3>My certificates</h3>
@@ -784,6 +808,36 @@ export const STAND_PAGE = String.raw`<!doctype html>
       showWrite('out-master', 'Master certificate revoked', r);
       if (r.ok) { state.masters.forEach(function (m) { if (m.uid === uid) m.revoked = true; }); saveMasters(); renderIssuer(); }
     },
+    'agent-card': async function () {
+      var name = $('agent-card-name'), description = $('agent-card-description'), endpoint = $('agent-card-endpoint');
+      if (!need(name.value.trim(), 'out-agent-card', 'Enter an agent name.')) { name.focus(); return; }
+      if (!need(description.value.trim(), 'out-agent-card', 'Enter a description.')) { description.focus(); return; }
+      if (!need(endpoint.value && endpoint.validity.valid, 'out-agent-card', 'Enter a valid service endpoint URL.')) { endpoint.focus(); return; }
+      var card = { name: name.value.trim(), description: description.value.trim(), services: [
+        { name: $('agent-card-service').value, endpoint: endpoint.value.trim() }
+      ] };
+      var out = $('out-agent-card');
+      out.textContent = 'Registering the card and waiting for Base confirmations…';
+      try {
+        var signedCard = await call('POST', '/stand/sign', { kind: 'agent-card', fields: card }, true);
+        if (!signedCard.ok) { showError('out-agent-card', signedCard.json.error?.message || 'Card signing failed.'); return; }
+        var r = await call('POST', '/agent-cards', signedCard.json);
+        if (!r.ok) { showError('out-agent-card', r.json.error?.message || 'Card registration failed.'); return; }
+        $('agentId').value = r.json.agentId;
+        $('presentationKey').value = state.holder;
+        store.set('agent-card-' + state.holder, r.json.agentId);
+        var box = el('div', 'result ok');
+        box.appendChild(el('div', 'title', 'Agent card issued'));
+        box.appendChild(addrLine(r.json.agentId, 'agent ID'));
+        var links = el('div', 'actions');
+        links.appendChild(link('/agents/8453/' + r.json.tokenId, 'View agent profile'));
+        links.appendChild(link('https://8004scan.io/agents/base/' + r.json.tokenId, 'View on 8004scan'));
+        box.appendChild(links);
+        out.replaceChildren(box);
+      } catch {
+        showError('out-agent-card', 'Could not confirm registration. Check the activity log and the wallet’s registrations.');
+      }
+    },
     agent: async function (button) {
       var body = state.pendingAgentRequest;
       if (!body) {
@@ -792,7 +846,7 @@ export const STAND_PAGE = String.raw`<!doctype html>
         var key = $('presentationKey').value.trim(), agentId = $('agentId').value.trim(), manifest = null;
         var manifestInput = $('manifest').value;
         try { manifest = JSON.parse(manifestInput); } catch (e) { manifest = null; }
-        if (!need(agentId, 'out-agent', 'Enter the agent name.')) { $('agentId').focus(); return; }
+        if (!need(agentId, 'out-agent', 'Enter the ERC-8004 agent ID.')) { $('agentId').focus(); return; }
         if (!need(isAddr(key), 'out-agent', 'Certificant wallet must be 0x followed by 40 hex characters.')) { $('presentationKey').focus(); return; }
         if (!need(manifest && typeof manifest === 'object', 'out-agent', 'Agent manifest must be a JSON object.')) { $('manifest').focus(); return; }
         var checked = await call('POST', '/master-certificates/' + m.uid + '/manifest-profile/validate', { manifest: manifest });
@@ -956,6 +1010,7 @@ export const STAND_PAGE = String.raw`<!doctype html>
     $('addr-holder').textContent = r.json.holder;
     if (!$('acc-issuer').value) $('acc-issuer').value = state.wallet || r.json.issuer;
     if (!$('presentationKey').value) $('presentationKey').value = r.json.holder;
+    if (!$('agentId').value) $('agentId').value = store.get('agent-card-' + r.json.holder);
     if (!$('holder-addr').value) $('holder-addr').value = r.json.holder;
     log('Signed in.');
     renderIssuer();
@@ -983,10 +1038,11 @@ export const STAND_PAGE = String.raw`<!doctype html>
     setTimeout(function () { if (b.isConnected) { b.classList.remove('armed'); b.textContent = label; } }, 4000);
     return false;
   }
-  var FORM_ACT = { 'signin-form': null, 'acc-form': 'accredit', 'master-form': 'master', 'agent-form': 'agent', 'holder-form': 'holder-certs', 'verify-form': 'verify' };
+  var FORM_ACT = { 'signin-form': null, 'acc-form': 'accredit', 'master-form': 'master', 'agent-form': 'agent', 'agent-card-form': 'agent-card', 'holder-form': 'holder-certs', 'verify-form': 'verify' };
   document.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var f = ev.target, b = f.querySelector('button[type=submit]');
+    if (b && b.disabled) return;
     if (f.id === 'signin-form') { run(connect, b); return; }
     var act = FORM_ACT[f.id];
     if (act) run(actions[act], b);

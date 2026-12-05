@@ -16,7 +16,7 @@
 | Код приложения | `services/certification/` ([README](../../../services/certification/README.md)) |
 | Установка зависимостей | `npm install` (Node.js ≥ 22) |
 | Сборка приложения | Отдельной сборки нет; проверка типов `npm run typecheck` |
-| Unit / integration tests приложения | `npm test` (vitest, без сети: EAS заменён фейком в памяти) |
+| Unit / integration tests приложения | `npm test` (vitest, без сети: EAS и ERC-8004 заменены фейками в памяти) |
 | Dev server | `cp .env.example .env`, заполнить, `npm run dev` → `http://localhost:3000` |
 | Регистрация схем EAS | `npm run register-schemas` (нужен ключ Licensr с ETH на Base); `-- --dry-run` печатает UID без сети |
 | Скрипт эмитента | `npm run issuer -- master|agent <fields.json>`, `npm run issuer -- revoke <uid> master|agent` |
@@ -30,17 +30,21 @@
 
 ```json
 {
-  "masterCertificateUid": "0x…", "agentId": "my-agent", "presentationKey": "0x…", "expiresAt": 0,
+  "masterCertificateUid": "0x…", "agentId": "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:123", "presentationKey": "0x…", "expiresAt": 0,
   "manifest": {
     "model": { "provider": "anthropic", "snapshot": "claude-sonnet-5-5-20261101" },
     "systemPromptHash": "0x…", "orchestrationHash": "0x…",
     "tools": [ { "name": "search", "version": "1.2.0" } ], "knowledge": [], "config": {}, "permissions": []
   },
-  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "my-agent", "codeDigest": "0x…", "outcome": "passed" },
+  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:123", "codeDigest": "0x…", "outcome": "passed" },
   "results": { "security": 8 },
   "holderSignature": { "v": 27, "r": "0x…", "s": "0x…" }, "holderDeadline": 0
 }
 ```
+
+Для локальной реализации [STORY-0006](../stories/story-0006-erc8004-agent-card.md) подставьте ID
+существующей регистрации, которой владеет `presentationKey`. Сквозной сценарий `npm run e2e`
+сам выпускает карточку на свежий ключ и проверяет записи репутации.
 
 Ограничение: ESM-сборка EAS SDK 2.10 не грузится в чистом Node ESM (именованный импорт из lodash),
 поэтому SDK подключается через CommonJS-сборку в `src/sdk.ts`.
