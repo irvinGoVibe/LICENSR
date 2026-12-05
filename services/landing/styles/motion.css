@@ -18,11 +18,12 @@
   --dur-logo: 1500ms; /* cap 1700ms */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-line: linear;
-  --m-flip-text: var(--bg);
   --m-logo-clip: 19.4%; /* mark width share of the "by EvalLens" lockup (96 / 495.47) */
 }
 
-/* Black bands redefine --ink as light but keep the page --bg, so the flipped text needs its own colour. */
+/* Flipped secondary text: var(--bg) resolved on the button itself (so nested data-theme panels
+   get their own field colour). Black bands redefine --ink as light but keep the page --bg,
+   so they set their own value. */
 .ink-band { --m-flip-text: #15171b; }
 
 /* ---------- M1 press + M2 hover: buttons ---------- */
@@ -67,7 +68,7 @@
   }
   html :is(.button.secondary, .m-ink):hover {
     background: transparent;
-    color: var(--m-flip-text);
+    color: var(--m-flip-text, var(--bg));
     /* discrete colour swap 40ms in, when the ease-out fill already covers the label */
     transition: transform var(--dur-press) var(--ease-out), color 0s linear 40ms;
   }
@@ -128,23 +129,7 @@ span[data-motion~="stamp"] { display: inline-block; }
   to { opacity: 1; }
 }
 
-[data-motion~="assessment-log"] > li:nth-child(1) { --m-i: 0; }
-[data-motion~="assessment-log"] > li:nth-child(2) { --m-i: 1; }
-[data-motion~="assessment-log"] > li:nth-child(3) { --m-i: 2; }
-[data-motion~="assessment-log"] > li:nth-child(4) { --m-i: 3; }
-[data-motion~="assessment-log"] > li:nth-child(5) { --m-i: 4; }
-[data-motion~="assessment-log"] > li:nth-child(6) { --m-i: 5; }
-[data-motion~="assessment-log"] > li:nth-child(7) { --m-i: 6; }
-[data-motion~="assessment-log"] > li:nth-child(8) { --m-i: 7; }
-[data-motion~="assessment-log"] > li:nth-child(9) { --m-i: 8; }
-[data-motion~="assessment-log"] > li:nth-child(10) { --m-i: 9; }
-[data-motion~="assessment-log"] > li:nth-child(11) { --m-i: 10; }
-[data-motion~="assessment-log"] > li:nth-child(12) { --m-i: 11; }
-[data-motion~="assessment-log"] > li:nth-child(13) { --m-i: 12; }
-[data-motion~="assessment-log"] > li:nth-child(14) { --m-i: 13; }
-[data-motion~="assessment-log"] > li:nth-child(15) { --m-i: 14; }
-[data-motion~="assessment-log"] > li:nth-child(16) { --m-i: 15; }
-[data-motion~="assessment-log"] > li:nth-child(n + 17) { --m-i: 16; }
+/* --m-i (line index) and --m-log-step are set per line by MotionObserver from the real count. */
 
 @media (prefers-reduced-motion: no-preference) {
   html.m-js [data-motion~="assessment-log"]:not([data-motion-state="done"]) > li {
