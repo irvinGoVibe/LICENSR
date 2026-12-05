@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
 verified_at: null
-sources: ["internal/wiki/product/features/feat-0004-certificate-consumption.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/architecture/technical-context.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/notes/research/agent-spending-assessment-research.md", "internal/notes/daily/2026-12-04/youtube-r5LvGGjNU3w.md", "internal/notes/ideas/paid-ens-name-on-issuance.md", "https://docs.ens.domains/ensv2/subnames/", "https://docs.ens.domains/ensv2/eth-registrar/"]
+sources: ["internal/wiki/product/features/feat-0004-certificate-consumption.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/architecture/technical-context.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/notes/research/agent-spending-assessment-research.md", "internal/notes/daily/2026-12-04/youtube-r5LvGGjNU3w.md", "internal/notes/ideas/paid-ens-name-on-issuance.md", "internal/wiki/stories/story-0006-erc8004-agent-card.md", "https://docs.ens.domains/ensv2/subnames/", "https://docs.ens.domains/ensv2/eth-registrar/", "https://docs.ens.domains/ensv2/verifiable-factory", "https://docs.ens.domains/ensv2/permissioned-resolver"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0004", "FEAT-0003"]
@@ -19,7 +19,7 @@ delivery_status: "in_progress"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
-related_ids: ["STORY-0001", "STORY-0002", "STORY-0003", "FEAT-0005", "FEAT-0006", "DOC-0002", "DOC-0004", "DOC-0005", "DOC-0007", "DOC-0008", "NOTE-0018"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0003", "STORY-0005", "STORY-0006", "FEAT-0005", "FEAT-0006", "DOC-0002", "DOC-0004", "DOC-0005", "DOC-0007", "DOC-0008", "NOTE-0018"]
 ---
 
 # ENS-имена эмитентов и агентов и проверка сертификата по имени
@@ -56,8 +56,9 @@ ENS здесь не украшение, а точка входа в провер
 
 **In:**
 - Имя `licensr.eth` в ENS mainnet; поддомены эмитента и агентов.
-- Опция «выдать имя агенту»: метод `POST /names` после выпуска сертификата.
-- Имя эмитента — скриптом `scripts/ens-publish.ts`.
+- Имена эмитента и агента публикуются автоматически при выпуске Agent Certificate. Метку эмитента передаёт блок выпуска пайплайна в поле `issuerName` запроса `POST /agent-certificates`. Метка агента берётся из `name` его карточки ERC-8004 ([STORY-0006](story-0006-erc8004-agent-card.md)).
+- `POST /names` остаётся admin-методом для ручной выдачи и повтора.
+- Регистрация `licensr.eth`, резолвер и ручные записи — скриптом `scripts/ens-publish.ts`.
 - Метод `GET /names/:name/verify` в `services/certification/`.
 - Отдельная публичная страница `/verify`. Поиск по ENS использует новый метод проверки по имени. Поиск по адресу использует список UID по ключу предъявления и проверку выбранного UID.
 - README, `FEEDBACK.md` для ENS, живая ссылка, кусок видео.
@@ -65,7 +66,8 @@ ENS здесь не украшение, а точка входа в провер
 **Out:**
 - Изменение схем EAS (имя в сертификат не пишется; связь только из ENS в EAS).
 - ENSIP-25 (связь с ERC-8004), ENSIP-31 (предпочтения оплаты), Enhanced Access Control — возможные следующие шаги.
-- Обязательное имя для каждого сертификата; поле имени внутри `POST /agent-certificates`; удаление имени при отзыве.
+- Обязательное имя для каждого сертификата; удаление имени при отзыве.
+- Имя агента в манифесте: манифест описывает поведение, его хеш — версия агента ([DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md), [STORY-0005](story-0005-manifest-publication.md)). Переименование не должно требовать новой аттестации.
 - Регистрация имён эмитентов на их собственных доменах.
 - Изменение `/stand`.
 - Платная выдача имён через x402. [NOTE-0018](../../notes/ideas/paid-ens-name-on-issuance.md) хранит предложение по оплате.
@@ -81,13 +83,13 @@ ENS здесь не украшение, а точка входа в провер
 | Тема | Решение |
 |---|---|
 | Сеть ENS | Ethereum mainnet (бонус приза). Сертификаты остаются в EAS на Base mainnet |
-| Родительское имя | `licensr.eth`, владелец — кошелёк аккредитатора Licensr. Для приёмки предлагается явно записать Base-адрес аккредитатора на родительском имени |
-| Эмитент | `<эмитент>.licensr.eth` |
-| Агент | `<агент>.licensr.eth` — **опция**: имя выдаётся, только если его запросили после выпуска сертификата. Без имени сертификат проверяется по UID, как сейчас |
+| Родительское имя | `licensr.eth` зарегистрировано 05.12.2026 на год. Владелец — кошелёк Licensr `0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0` (ключ `LICENSR_PRIVATE_KEY`). Резолвер — Permissioned Resolver `0x563E794b2e7F7b3A5968D95438CB9CAA5c770fe7`, все роли у того же ключа. На имени записан Base-адрес Licensr. Хеши транзакций — в разделе «Проверка» |
+| Эмитент | `<эмитент>.licensr.eth`. Метку задаёт эмитент в блоке выпуска пайплайна, она приходит в `issuerName` запроса `POST /agent-certificates`. Если имени ещё нет, сервис публикует его при выпуске. Если имя уже указывает на этого эмитента и его аккредитацию, записи не меняются. Если имя занято другим адресом, имена не выдаются, сертификат выпускается |
+| Агент | `<агент>.licensr.eth`. Метка — `name` карточки ERC-8004 по `agentId` сертификата: нижний регистр, символы кроме `a-z`, `0-9` и `-` заменяются на `-`, затем нормализация ENSIP-15. Имя выдаётся, если в запросе выпуска есть `issuerName`. Метка занята — имя не выдаётся, сертификат проверяется по UID |
 | Поддомены | Набор записей для каждого полного имени в резолвере `licensr.eth` (wildcard, без отдельного токена). Адрес родительского имени публикуется на самом имени, чтобы свободные подимена не наследовали его из набора по умолчанию. Оплачивается газ записей. [ENSv2](https://docs.ens.domains/ensv2/subnames/) |
 | Записи эмитента | `addr` для Base (coinType 2147492101) = ключ эмитента; text `io.licensr.accreditation` = UID Issuer Accreditation |
 | Записи агента | `addr` для Base = ключ предъявления (`recipient` Agent Certificate); text `io.licensr.certificate` = UID Agent Certificate; text `io.licensr.issuer` = имя эмитента; ENSIP-26 `agent-endpoint[mcp]` или `[web]`, если у агента есть адрес |
-| Кто пишет | Имя агента публикует Licensr через admin-метод `POST /names`. Для имени эмитента используется `scripts/ens-publish.ts`. Параметры и отказы описаны в [контракте API](../architecture/contracts/certification-api.md#расширение-ens) |
+| Кто пишет | Licensr ключом `LICENSR_PRIVATE_KEY` сразу после подтверждения Agent Certificate в EAS: сначала имя эмитента, затем имя агента. Сбой ENS не отменяет выпуск; ответ сообщает причину. Газ в Ethereum mainnet платит кошелёк Licensr. Параметры и отказы описаны в [контракте API](../architecture/contracts/certification-api.md#расширение-ens) |
 | Чтение | `viem` (`getEnsText`, `getEnsAddress`) через ENS Universal Resolver и RPC Ethereum mainnet (`ETH_RPC_URL`) |
 | Статус | Только из EAS через существующую проверку цепочки; ENS статус не хранит |
 
@@ -103,7 +105,7 @@ ENS здесь не украшение, а точка входа в провер
 Никаких зашитых имён и адресов: всё берётся резолвом.
 
 ## Сценарии
-1. Licensr регистрирует `licensr.eth` и публикует имя эмитента. Эмитент выпускает сертификат и по желанию запрашивает имя агенту у Licensr, который публикует имя через `POST /names`.
+1. Licensr зарегистрировал `licensr.eth`. Агент выпускает карточку ERC-8004 с именем. Пайплайн выпускает сертификат через `POST /agent-certificates` с меткой эмитента в `issuerName`. Licensr пишет в EAS, затем публикует имя эмитента (если его нет) и имя агента из карточки.
 2. Акцептор вводит ENS-имя агента или адрес кошелька на `/verify`. Если у кошелька несколько сертификатов, он может выбрать нужный. Агент-клиент обращается к API.
 3. Видит: эмитент `<эмитент>.licensr.eth`, аккредитован, сертификат действителен, оценки.
 4. Эмитент отзывает сертификат в EAS; та же проверка по имени показывает `revoked` без изменений в ENS.
@@ -124,7 +126,9 @@ ENS здесь не украшение, а точка входа в провер
 
 ## Критерии приёмки
 - [ ] **[ac-names-resolve]** Дано: имена опубликованы в ENS mainnet. Когда клиент резолвит `licensr.eth`, он получает Base-адрес аккредитатора. Имена эмитента и агента возвращают свои Base-адреса и text-записи из таблицы решений.
-- [ ] **[ac-name-option]** Дано: действительный сертификат без имени. Когда вызывают `POST /names` с его UID, свободной меткой и опубликованным именем эмитента, подимя агента резолвится с записями из таблицы решений. Для отозванного сертификата или занятой метки запрос отклоняется до записи в ENS. Без имени сертификат проверяется по UID.
+- [ ] **[ac-names-on-issue]** Дано: у агента карточка ERC-8004 с `name` `Relay`, у эмитента действующая аккредитация. Когда пайплайн вызывает `POST /agent-certificates` с `issuerName: "evallens"`, после подтверждения в EAS `evallens.licensr.eth` и `relay.licensr.eth` резолвятся с записями из таблицы решений, а ответ содержит оба имени и хеши ENS-транзакций.
+- [ ] **[ac-issuer-name-reused]** Дано: `evallens.licensr.eth` уже указывает на этого эмитента. Когда он выпускает следующий сертификат с тем же `issuerName`, записи эмитента не переписываются, публикуется только имя агента.
+- [ ] **[ac-name-skipped]** Дано: метка агента или эмитента занята другим адресом, или в запросе нет `issuerName`. Когда выпускают сертификат, он выпускается в EAS, имя агента не выдаётся, ответ сообщает причину. Сертификат проверяется по UID.
 - [ ] **[ac-name-concurrent-issue]** Дано: два действительных сертификата. Когда два запроса пытаются занять одну метку, только один получает имя. ENS возвращает полный набор записей выданного имени, а второй запрос не перезаписывает эти записи.
 - [ ] **[ac-verify-by-name-valid]** Дано: у агента действительный сертификат. Когда вызывают `GET /names/<агент>.licensr.eth/verify`, ответ — `valid`, с `name`, `issuerName` и той же цепочкой, что проверка по UID. Проверяет `FEAT-0004/check-applicability`.
 - [ ] **[ac-verify-by-name-revoked]** Дано: сертификат отозван в EAS, записи ENS не менялись. Когда вызывают проверку по имени, ответ — `revoked`.
@@ -141,14 +145,15 @@ ENS здесь не украшение, а точка входа в провер
 `ac-public-verify` заменяет `ac-stand` по запросу перенести проверку на отдельную публичную страницу.
 
 ## Техническое влияние
-- `services/certification/src/names.ts` — выдача имени, резолв и сверка. `api.ts` — методы выдачи и проверки имени. `/verify` — отдельный публичный маршрут сертификата.
-- `scripts/ens-publish.ts` — регистрация `licensr.eth` и имени эмитента ключом Licensr в mainnet.
+- `services/certification/src/ens.ts` — резолв, сверка и публикация. `api.ts` — публикация имён после подтверждения выпуска в `POST /agent-certificates`, поле `issuerName`, методы `POST /names` и `GET /names/:name/verify`. `/verify` — отдельный публичный маршрут сертификата.
+- Метка агента читается из карточки ERC-8004 через `tokenURI` (`src/erc8004.ts`).
+- `scripts/ens-publish.ts` — `resolver` (Permissioned Resolver через `VerifiableFactory`), `commit`, `register`, `root`, `issuer` ключом Licensr в mainnet.
 - Новая переменная `ETH_RPC_URL`; газ записей в Ethereum mainnet платит кошелёк Licensr.
 - Адреса контрактов ENSv2 берутся из официальной документации; ENSv2 в mainnet с 27.10.2026.
 
 ## Влияние на документацию
-- [Контракт API](../architecture/contracts/certification-api.md): методы `POST /names` и `GET /names/:name/verify`, статус `name_mismatch`, `404 name_not_found`.
-- [deployment](../architecture/deployment.md): `ETH_RPC_URL`, владелец `licensr.eth`.
+- [Контракт API](../architecture/contracts/certification-api.md): поле `issuerName` и блок `ens` в выпуске, методы `POST /names` и `GET /names/:name/verify`, статус `name_mismatch`, `404 name_not_found`.
+- [deployment](../architecture/deployment.md): `ETH_RPC_URL`, владелец и резолвер `licensr.eth`, ETH в mainnet на газ.
 - [Технический контекст](../architecture/technical-context.md): ENS — точка входа проверки, ключи записей.
 - [Глоссарий](../product/glossary.md): заменить заглушку `io.evallens.certificate.*` ключами `io.licensr.*`.
 - [FEAT-0004](../product/features/feat-0004-certificate-consumption.md): ссылка на Story в «Реализации».
@@ -159,13 +164,27 @@ Linear не подключён. Задачи не создаются; tracking �
 ## Проверка
 Реализация проверена локально на тестовых адаптерах EAS и ENS. Успешная выдача по API, отзыв, сверка адресов и аккредитации, занятая метка и ошибки проверяются в [names.test.ts](../../../services/certification/test/names.test.ts). Сетевой сценарий с настоящей записью ENS ещё не пройден.
 
+Регистрация `licensr.eth` в Ethereum mainnet, 05.12.2026, ключ Licensr, 8 USDC за 365 дней:
+
+| Шаг | Транзакция |
+|---|---|
+| Permissioned Resolver | [0x62e6…508a](https://etherscan.io/tx/0x62e68d8cbb651c09e9ff75cd1495b4bf10f592fd8c7ddd3d058164583ba9508a) |
+| commit | [0xcfc0…128c](https://etherscan.io/tx/0xcfc049e59a4c39990e2cffee245358430b85432fee6e686406171a25e2ca128c) |
+| approve USDC | [0xfc25…c0d1](https://etherscan.io/tx/0xfc2536517e918f7eb1904029c100740c9eaaad839333bc52f40cd85ef4a0c0d1) |
+| register | [0xe2a1…a791](https://etherscan.io/tx/0xe2a10134a3ac629a59594141b8966595aea9d2b9e102e6306a40251ba41ba791) |
+| Base-адрес на `licensr.eth` | [0xa5b9…8057](https://etherscan.io/tx/0xa5b94e8a8b78fd803c7887e47b63ac8cc480384a66d346cdd7c171b2ce928057) |
+
+Чтение после записи: владелец в ETH Registry и Base-адрес через Universal Resolver равны `0x05C1…6Cc0`, `isAvailable("licensr")` = `false`.
+
 Unit-тесты сверки — `vitest` с фейковым резолвером и фейковым EAS.
 Сквозной сценарий — реальные имена в ENS mainnet и сертификаты в Base mainnet.
 
 | AC | Локально | Mainnet | Evidence |
 |---|---|---|---|
-| STORY-0004/ac-names-resolve | — | not_run | — |
-| STORY-0004/ac-name-option | not_run | not_run | — |
+| STORY-0004/ac-names-resolve | — | partial | `licensr.eth` резолвится в Base-адрес Licensr (проверено чтением 05.12.2026). Имена эмитента и агента ещё не опубликованы |
+| STORY-0004/ac-names-on-issue | not_run | not_run | — |
+| STORY-0004/ac-issuer-name-reused | not_run | — | — |
+| STORY-0004/ac-name-skipped | not_run | — | — |
 | STORY-0004/ac-name-concurrent-issue | not_run | — | — |
 | STORY-0004/ac-verify-by-name-valid | not_run | not_run | — |
 | STORY-0004/ac-verify-by-name-revoked | not_run | not_run | — |
@@ -186,15 +205,15 @@ Unit-тесты сверки — `vitest` с фейковым резолверо
 ## Открытые вопросы
 Блокирующие:
 
-`isAvailable("licensr")` вернул `true` на [блоке Ethereum mainnet 26560202](https://etherscan.io/block/26560202) через PublicNode и dRPC. Перед регистрацией повторить чтение и получить актуальную цену. Предыдущее наблюдение и оценка стоимости находятся в [NOTE-0018](../../notes/ideas/paid-ens-name-on-issuance.md). Регистрация требует [commit и register](https://docs.ens.domains/ensv2/eth-registrar/#registering-a-name) с паузой между транзакциями.
+Нет.
 
-Not decided: [ens-name] Какой кошелёк Licensr подпишет регистрацию, кто пополнит его на регистрацию и газ и какое родительское имя используем, если `licensr.eth` станет недоступно?
+Decided: [ens-name] Регистрацию подписал серверный кошелёк Licensr (`LICENSR_PRIVATE_KEY`), владелец пополнил его в Ethereum mainnet. Имя — `licensr.eth`, куплено 05.12.2026. Решение владельца (IrvinJang) в рабочей сессии 05.12.2026.
+
+Decided: [agent-naming] Метка агента — `name` карточки ERC-8004, метка эмитента — `issuerName` из блока выпуска пайплайна. Имя в манифест не кладём. Решение владельца (IrvinJang) в рабочей сессии 05.12.2026.
 
 Неблокирующие:
 
-Not decided: [agent-naming] Как предлагать метку агенту: из `agentId` или из имени в карточке агента, когда появится каталог? Для MVP администратор передаёт `label` явно. В манифесте v0 отдельного имени агента нет. [STORY-0002](story-0002-agent-binding.md)
-
-До подключения каталога администратор может передать опциональный endpoint при выдаче имени. Проверка сертификата не зависит от этой записи. [Контракт API](../architecture/contracts/certification-api.md#расширение-ens) · [FEAT-0005](../product/features/feat-0005-agent-discovery.md)
+Администратор может передать опциональный endpoint при ручной выдаче имени через `POST /names`. Проверка сертификата не зависит от этой записи. [Контракт API](../architecture/contracts/certification-api.md#расширение-ens) · [FEAT-0005](../product/features/feat-0005-agent-discovery.md)
 
 Not decided: [name-certificate-update] Как сохранять выданное имя при новом сертификате или новой версии агента? При первой выдаче занятая метка отклоняется. Сценарий обновления привязки требует отдельного правила.
 

@@ -105,7 +105,16 @@ lockfile сервиса по инструкции пакета и проверь
 
 Для [STORY-0004](../stories/story-0004-ens-names.md) задать `ETH_RPC_URL` для Ethereum mainnet. `RPC_URL` продолжает обслуживать EAS на Base mainnet. Доступ к `ETH_RPC_URL` может содержать секрет провайдера, поэтому значение хранится в локальном `.env` или в настройках нужной среды Vercel. С `ENS_WRITES_ENABLED=true` сервис подписывает записи ключом Licensr. По умолчанию с настроенным RPC доступны только чтение ENS и проверка сертификатов.
 
-Перед включением записи подтвердить владельца `licensr.eth`, права подписанта на запись в Permissioned Resolver и наличие ETH на газ. Отдельная страница `/verify` открывается без `ADMIN_TOKEN` и работает независимо от ключей стенда. Поиск по ENS читает обе сети, поиск по адресу использует индексатор Base и проверку цепочки EAS. Живое демо проверяется после публикации реальных записей, со ссылками на транзакции.
+`licensr.eth` зарегистрировано 05.12.2026 на год, продление до 05.12.2027.
+
+| Что | Значение |
+|---|---|
+| Владелец | `0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0` — адрес `LICENSR_PRIVATE_KEY` |
+| Резолвер | Permissioned Resolver `0x563E794b2e7F7b3A5968D95438CB9CAA5c770fe7`, все роли у ключа Licensr |
+| Газ | ETH в **Ethereum mainnet** на адресе Licensr; около 0,0003 ETH на запись имени при газе ~1 gwei |
+| Скрипт | `npm run ens-publish -- quote\|resolver\|commit\|register\|root\|issuer`, без `--send` — пробный прогон |
+
+Для выдачи имён при выпуске в Vercel задать `ETH_RPC_URL`, `ENS_PARENT_NAME=licensr.eth` и `ENS_WRITES_ENABLED=true`. Переменные `ENS_RESOLVER_ADDRESS`, `ENS_REGISTRATION_SECRET`, `ENS_REGISTRATION_DAYS` и `ENS_REGISTRATION_MAX_USDC` нужны только скрипту регистрации; секрет хранится локально. Отдельная страница `/verify` открывается без `ADMIN_TOKEN` и работает независимо от ключей стенда. Поиск по ENS читает обе сети, поиск по адресу использует индексатор Base и проверку цепочки EAS. Живое демо проверяется после публикации реальных записей, со ссылками на транзакции.
 
 ## Демо-страница сертификации (`/stand`)
 https://licensr-certification.vercel.app/stand — страница «Licensr Certification Stand» на английском:
