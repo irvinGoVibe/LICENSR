@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  decodeAbiParameters, domainSeparator, encodeAbiParameters, getAddress, keccak256, parseAbiParameters, serializeSignature, toBytes,
-  toHex, verifyTypedData, type Hex,
+  decodeAbiParameters, domainSeparator, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, parseAbi, parseAbiParameters,
+  serializeSignature, toBytes, toHex, verifyTypedData, type Hex,
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { masterFields } from "../../agent-check/src/licensr";
@@ -10,6 +10,7 @@ import {
   type AttestedEvent, type AttestTypedData, type EasReader, type OnchainAttestation,
 } from "../src/certification";
 import { openDatabase } from "../src/db";
+import { accreditationPage } from "../src/pages";
 import { DEFAULT_METHODOLOGY } from "../src/domain";
 import { createService } from "../src/service";
 import { Workspace } from "../src/workspace";
@@ -28,23 +29,43 @@ const ATTEST = [
 
 type Mode = "ok" | "reject" | "leak" | "fail502" | "lost" | "hang" | "proxy" | "gate";
 const EAS = "0x4200000000000000000000000000000000000021";
+// EAS attestByDelegation from the Base deployment ABI (eas-contracts 1.7.1), written out independently of src/certification.ts.
+const EAS_CALL = parseAbi([
+  "function attestByDelegation((bytes32 schema, (address recipient, uint64 expirationTime, bool revocable, bytes32 refUID, bytes data, uint256 value) data, (uint8 v, bytes32 r, bytes32 s) signature, address attester, uint64 deadline) delegatedRequest) payable returns (bytes32)",
+]);
+type Sig = { v: number; r: string; s: string };
+const delegationCall = (record: { schema: string; refUID: string; expirationTime: bigint; data: Hex }, attester: string, signature: Sig, deadline: number) =>
+  encodeFunctionData({
+    abi: EAS_CALL, functionName: "attestByDelegation",
+    args: [{
+      schema: record.schema as Hex,
+      data: {
+        recipient: "0x0000000000000000000000000000000000000000", expirationTime: record.expirationTime, revocable: true,
+        refUID: record.refUID as Hex, data: record.data, value: 0n,
+      },
+      signature: { v: signature.v, r: signature.r as Hex, s: signature.s as Hex }, attester: getAddress(attester), deadline: BigInt(deadline),
+    }],
+  });
 const randomBytes32 = () => toHex(crypto.getRandomValues(new Uint8Array(32)));
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-type Receipt = { hash: string; success: boolean; blockNumber: bigint; events: AttestedEvent[] };
+type Receipt = { hash: string; success: boolean; blockNumber: bigint; events: AttestedEvent[]; to: string | null; input: Hex };
 
 /** Base as the cabinet reads it: records, receipts with confirmations, nonces and block time, all in memory. */
 function fakeChain(clock: { now: number }) {
   const attestations = new Map<string, OnchainAttestation>();
   const nonces = new Map<string, bigint>();
   const receipts = new Map<string, Receipt>();
-  /** blockTime null: blocks follow the cabinet clock. confirmations: depth a new transaction gets right away. */
-  const state = { head: 1000n, blockTime: null as number | null, confirmations: 3 };
+  /**
+   * blockTime null: blocks follow the cabinet clock. confirmations: depth a new transaction gets right away.
+   * chainId: what the RPC reports. down: every read fails.
+   */
+  const state = { head: 1000n, blockTime: null as number | null, confirmations: 3, chainId: 8453, down: false };
   const time = () => state.blockTime ?? Math.floor(clock.now / 1000);
-  function land(record: Omit<OnchainAttestation, "time"> & { time?: bigint }) {
+  function land(record: Omit<OnchainAttestation, "time"> & { time?: bigint }, call: { to?: string; input?: Hex } = {}) {
     const blockNumber = state.head + 1n;
     state.head = blockNumber + BigInt(state.confirmations - 1);
     const full: OnchainAttestation = { ...record, time: record.time ?? BigInt(time()) };
@@ -53,20 +74,25 @@ function fakeChain(clock: { now: number }) {
     receipts.set(hash, {
       hash, success: true, blockNumber,
       events: [{ contract: EAS, uid: full.uid, schema: full.schema, attester: full.attester, recipient: full.recipient }],
+      to: call.to ?? EAS, input: call.input ?? "0x",
     });
     return { uid: full.uid, txHash: hash };
   }
+  const up = () => {
+    if (state.down) throw new Error("RPC unavailable");
+  };
   const reader: EasReader = {
-    chainId: async () => 8453,
-    eip712Version: async () => "1.3.0",
-    domainSeparator: async () => domainSeparator({ domain: easDomain("1.3.0") }),
-    getNonce: async address => nonces.get(address.toLowerCase()) ?? 0n,
-    getAttestation: async uid => attestations.get(uid.toLowerCase()) ?? null,
+    chainId: async () => (up(), state.chainId),
+    eip712Version: async () => (up(), "1.3.0"),
+    domainSeparator: async () => (up(), domainSeparator({ domain: easDomain("1.3.0") })),
+    getNonce: async address => (up(), nonces.get(address.toLowerCase()) ?? 0n),
+    getAttestation: async uid => (up(), attestations.get(uid.toLowerCase()) ?? null),
     transaction: async hash => {
+      up();
       const receipt = receipts.get(hash.toLowerCase());
       return receipt ? { ...receipt, confirmations: Number(state.head - receipt.blockNumber) + 1 } : null;
     },
-    confirmedNonce: async address => ({ nonce: nonces.get(address.toLowerCase()) ?? 0n, blockNumber: state.head - 2n, blockTime: time() }),
+    confirmedNonce: async address => (up(), { nonce: nonces.get(address.toLowerCase()) ?? 0n, blockNumber: state.head - 2n, blockTime: time() }),
   };
   /** Receipt of the transaction that wrote `uid`. */
   const txOf = (uid: string) => [...receipts.values()].find(receipt => receipt.events.some(event => event.uid === uid))!.hash;
@@ -103,6 +129,7 @@ function fakeApi(chain: ReturnType<typeof fakeChain>) {
       const error = (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status });
       if (mode === "proxy") return new Response("<html>400 Bad Request</html>", { status: 400, headers: { "content-type": "text/html" } });
       let record: Omit<OnchainAttestation, "time">;
+      let input: Hex | undefined;
       if (path === "/accreditations") {
         if (req.headers.get("authorization") !== `Bearer ${TOKEN}`) return error(401, "unauthorized", "missing or invalid admin token");
         if (mode === "reject") return error(400, "invalid_request", "scope must be a non-empty string");
@@ -128,13 +155,14 @@ function fakeApi(chain: ReturnType<typeof fakeChain>) {
           uid: randomBytes32(), schema: DEFAULT_SCHEMA_UIDS.master, attester: getAddress(issuer), recipient: "0x0000000000000000000000000000000000000000",
           refUID: body.accreditationUid, expirationTime: BigInt(body.expiresAt), revocationTime: 0n, revocable: true, data: masterData(body),
         };
+        input = delegationCall(record, issuer, body.signature, body.deadline);
         if (mode !== "lost") chain.nonces.set(issuer, nonce + 1n);
       } else {
         return error(404, "not_found", "route");
       }
       // "lost": the request failed before a transaction; other failure modes simulate a transaction that landed.
       if (mode === "lost") return error(502, "chain_unavailable", "Chain request failed: timeout");
-      const written = chain.land(record);
+      const written = chain.land(record, { input });
       if (mode === "fail502") return error(502, "chain_unavailable", "Chain request failed: timeout");
       if (mode === "hang") await Bun.sleep(500);
       if (mode === "gate") {
@@ -367,11 +395,16 @@ describe("package accreditation", () => {
       code: "record_unproven", message: expect.stringContaining("no EAS Attested event with this UID"),
     });
 
+    // The cabinet clock may run up to five minutes ahead of Base block time.
+    landed.time = BigInt(pending.body.attemptStartedAt - 120);
     const bound = await bind(t, digest, { uid: landed.uid, txHash: landedTx.toUpperCase().replace("0X", "0x") });
     expect(bound.body).toMatchObject({
       status: "accredited", accreditationUid: landed.uid, accreditationTxHash: landedTx, accreditationState: "valid",
     });
-    expect(bound.body.history.at(-1).comment).toContain(`bound by transaction ${landedTx}`);
+    const entry = bound.body.history.at(-1);
+    expect(entry.actor).toBeTruthy();
+    expect(entry.comment).toContain(`Admin ${entry.actor} bound UID ${landed.uid} by transaction ${landedTx}`);
+    expect(entry.comment).toContain("not this link");
     expect(apiCalls(t, "/accreditations")).toHaveLength(1);
   });
 
@@ -393,7 +426,7 @@ describe("package accreditation", () => {
     const shallow = t.chain.land(accreditationRecord(request));
     t.chain.state.confirmations = 3;
     await refused(shallow, "record_unproven", "2 of 3 confirmations");
-    const earlier = t.chain.land({ ...accreditationRecord(request), time: BigInt(pending.body.attemptStartedAt - 60) });
+    const earlier = t.chain.land({ ...accreditationRecord(request), time: BigInt(pending.body.attemptStartedAt - 360) });
     await refused(earlier, "record_before_attempt", "before this digest was approved");
     await refused(t.chain.land(accreditationRecord(request, { revocable: false })), "accreditation_mismatch", "not revocable");
     await refused(t.chain.land(accreditationRecord(request, { refUID: randomBytes32() })), "accreditation_mismatch", "references another");
@@ -642,7 +675,9 @@ describe("Master Certificate issuance", () => {
 
     t.chain.state.blockTime = deadline + 1;
     const checked = await t.call(`${project(t)}/master/reconcile`, t.issuerCookie, { digest });
-    expect(checked.body).toMatchObject({ message: expect.stringContaining("nonce moved"), view: { issue: { status: "needs_reconciliation" } } });
+    expect(checked.body).toMatchObject({ message: expect.stringContaining("can no longer be used"), view: { issue: { status: "needs_reconciliation" } } });
+    const queue = (await t.call("/admin/packages?status=needs_reconciliation", t.adminCookie)).body;
+    expect(queue.map((item: { digest: string; master: { status: string } }) => [item.digest, item.master.status])).toEqual([[digest, "needs_reconciliation"]]);
     expect((await t.call(`${project(t)}/master/reconcile`, t.issuerCookie, { digest, uid: accreditationUid })).status).toBe(400);
 
     const masterBind = (data: Record<string, unknown>) => t.call(`${pkgPath(digest)}/master/bind`, t.adminCookie, data);
@@ -652,13 +687,23 @@ describe("Master Certificate issuance", () => {
     expect((await masterBind({ uid: accreditationUid, txHash: t.chain.txOf(accreditationUid) })).body.error.code).toBe("record_unproven");
     expect((await masterBind({ uid: landed.uid, txHash: t.chain.txOf(accreditationUid) })).body.error.code).toBe("record_unproven");
     const { time: _, ...copy } = landed;
-    const fixed = t.chain.land({ ...copy, uid: randomBytes32(), revocable: false });
-    expect((await masterBind(fixed)).body.error).toMatchObject({ code: "master_mismatch", message: expect.stringContaining("not revocable") });
-    const otherParent = t.chain.land({ ...copy, uid: randomBytes32(), refUID: randomBytes32() });
-    expect((await masterBind(otherParent)).body.error.code).toBe("master_mismatch");
+    const original = t.chain.receipts.get(landedTx)!.input;
+    const mismatch = async (proof: { uid: string; txHash: string }, message: string) =>
+      expect((await masterBind(proof)).body.error).toMatchObject({ code: "master_mismatch", message: expect.stringContaining(message) });
+    // The same record fields written by another delegated signature (a later one, after this deadline) are not ours.
+    const other = (await sign(newAccount(), typedData)).slice(2);
+    const foreignSig = { v: 27, r: `0x${other.slice(0, 64)}`, s: `0x${other.slice(64, 128)}` };
+    await mismatch(t.chain.land({ ...copy, uid: randomBytes32() }, { input: delegationCall(copy, t.issuerAddress, foreignSig, deadline) }), "another signature");
+    const ours = JSON.parse(t.db.query<{ signature: string }, []>("SELECT signature FROM master_issue").get()!.signature) as Sig;
+    await mismatch(t.chain.land({ ...copy, uid: randomBytes32() }, { input: delegationCall(copy, t.issuerAddress, ours, deadline + 600) }), "deadline");
+    await mismatch(t.chain.land({ ...copy, uid: randomBytes32() }, { input: original, to: newAccount().address }), "does not call the EAS contract");
+    await mismatch(t.chain.land({ ...copy, uid: randomBytes32() }), "not an EAS attestByDelegation call");
+    await mismatch(t.chain.land({ ...copy, uid: randomBytes32(), revocable: false }, { input: original }), "not revocable");
+    await mismatch(t.chain.land({ ...copy, uid: randomBytes32(), refUID: randomBytes32() }, { input: original }), "does not reference");
 
     const bound = await masterBind({ uid: landed.uid, txHash: landedTx });
     expect(bound.body.master).toMatchObject({ status: "issued", uid: landed.uid, txHash: landedTx, recordState: "valid" });
+    expect(bound.body.history.at(-1).comment).toContain(`by transaction ${landedTx}, which carries the submitted signature`);
     expect((await t.call(`${project(t)}/master`, t.issuerCookie)).body.issue).toMatchObject({ status: "issued", uid: landed.uid, txHash: landedTx });
     expect(apiCalls(t, "/master-certificates")).toHaveLength(1);
   });
@@ -734,5 +779,120 @@ describe("Master Certificate issuance", () => {
     expect(t.certification.packageDetail(digest).accreditationState).toBe("expired");
     const prepare = t.certification.prepareMaster(t.projectId, t.issuerAddress, { digest, expiresAt: t.nowSeconds() + DAY });
     await expect(prepare).rejects.toMatchObject({ status: 409, code: "accreditation_required" });
+  });
+});
+
+describe("reconciliation safeguards", () => {
+  const unknownIssue = async (t: Setup) => {
+    const { digest } = await accredited(t);
+    t.api.modes.master = "lost";
+    const { typedData, deadline } = await prepared(t, digest);
+    expect((await submitMaster(t, digest, await sign(t.issuer, typedData))).body.issue.status).toBe("needs_reconciliation");
+    return { digest, deadline };
+  };
+  const storedStatus = (t: Setup) => t.db.query<{ status: string }, []>("SELECT status FROM master_issue").get()!.status;
+
+  test("a database from an earlier build stops the start with a clear error and is left untouched", () => {
+    for (const ddl of [
+      // 4323a59: no attempt columns; a stored refusal could reopen a retry.
+      `CREATE TABLE package_review (project_id TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL, comment TEXT, request TEXT,
+        accreditation_uid TEXT UNIQUE, accreditation_tx TEXT, error TEXT, decided_by TEXT NOT NULL, updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, digest));
+       INSERT INTO package_review VALUES ('p', 'd', 'accreditation_failed', NULL, '{}', NULL, NULL, 'http_408: Request refused', 'admin', '2026-12-01');`,
+      // d77a906: attempt columns, but no stored signature for a submission.
+      `CREATE TABLE master_issue (project_id TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL,
+        uid TEXT UNIQUE, tx_hash TEXT, error TEXT, updated_at TEXT NOT NULL, attempt_id TEXT, attempt_started_at INTEGER, revoked_at INTEGER,
+        PRIMARY KEY (project_id, digest));`,
+    ]) {
+      const db = openDatabase(":memory:");
+      cleanups.push(() => db.close());
+      const workspace = new Workspace(db, undefined, { allowStubPackages: true });
+      db.exec(ddl);
+      const before = JSON.stringify(db.query("SELECT name, sql FROM sqlite_master ORDER BY name").all());
+      expect(() => new Certification(workspace, { reader: fakeChain({ now: Date.now() }).reader })).toThrow("empty DATA_DIR");
+      expect(JSON.stringify(db.query("SELECT name, sql FROM sqlite_master ORDER BY name").all())).toBe(before);
+    }
+    const fresh = openDatabase(":memory:");
+    cleanups.push(() => fresh.close());
+    const workspace = new Workspace(fresh, undefined, { allowStubPackages: true });
+    new Certification(workspace);
+    expect(() => new Certification(workspace)).not.toThrow();
+  });
+
+  test("the admin page says that the admin confirms which approval an accreditation transaction belongs to", async () => {
+    const page = accreditationPage() as unknown;
+    const html = typeof page === "string" ? page : await (page as Response).text();
+    expect(html).toContain("You confirm the link");
+    expect(html).toContain("Your admin ID and the transaction hash are written to the history");
+  });
+
+  test("an RPC that is not Base mainnet changes no status", async () => {
+    const t = await setup();
+    const { digest, deadline } = await unknownIssue(t);
+    // On Base this state proves the signature unused; on another chain it proves nothing.
+    t.chain.state.blockTime = deadline + 1;
+    t.chain.state.chainId = 10;
+    const wrong = { status: 409, body: { error: { code: "wrong_chain" } } };
+    expect(await t.call(`${project(t)}/master/reconcile`, t.issuerCookie, { digest })).toMatchObject(wrong);
+    expect(await t.call(`${project(t)}/master/close`, t.issuerCookie, { digest })).toMatchObject(wrong);
+    expect(await t.call(`${pkgPath(digest)}/master/close`, t.adminCookie, {})).toMatchObject(wrong);
+    expect(storedStatus(t)).toBe("needs_reconciliation");
+
+    t.chain.state.chainId = 8453;
+    const closed = await t.call(`${pkgPath(digest)}/master/close`, t.adminCookie, {});
+    expect(closed.body.master.status).toBe("failed");
+    // Read the fields first: toMatchObject with asymmetric matchers rewrites the received object in Bun.
+    const { status, actor, comment } = closed.body.history.at(-1) as { status: string; actor: string; comment: string };
+    expect(status).toBe("master_failed");
+    expect(comment).toContain(`Closed by ${actor}: deadline passed with nonce 0 unchanged`);
+  });
+
+  test("a moved nonce lets the issuer close the attempt with its basis in the history, never while the signature can still be used", async () => {
+    const t = await setup();
+    const { digest } = await unknownIssue(t);
+    const close = () => t.call(`${project(t)}/master/close`, t.issuerCookie, { digest });
+    expect((await close()).body.error).toMatchObject({ code: "close_not_allowed", message: expect.stringContaining("still be used") });
+
+    // Another delegated attestation of the same EOA took nonce 0: this signature can never be used again.
+    t.chain.nonces.set(t.issuerAddress.toLowerCase(), 1n);
+    expect((await t.call(`${project(t)}/master/reconcile`, t.issuerCookie, { digest })).body).toMatchObject({
+      message: expect.stringContaining("can no longer be used"), view: { issue: { status: "needs_reconciliation" } },
+    });
+    expect(storedStatus(t)).toBe("needs_reconciliation");
+    const closed = await close();
+    expect(closed.body.issue.status).toBe("failed");
+    expect(t.db.query("SELECT actor, comment FROM package_review_event WHERE status = 'master_failed'").all()).toEqual([{
+      actor: expect.stringMatching(/^issuer:0x/), comment: expect.stringContaining("the EAS nonce 1 is past the signed 0, so the signature can no longer be used"),
+    }]);
+
+    t.api.modes.master = "ok";
+    const again = await prepared(t, digest);
+    expect(again.typedData.message.nonce).toBe("1");
+    expect((await submitMaster(t, digest, await sign(t.issuer, again.typedData))).body.issue.status).toBe("issued");
+  });
+
+  test("the issuance screen rereads the revocation of an issued Master Certificate and shows when it was last known", async () => {
+    const t = await setup();
+    const { digest } = await accredited(t);
+    const { typedData } = await prepared(t, digest);
+    const uid = (await submitMaster(t, digest, await sign(t.issuer, typedData))).body.issue.uid as string;
+    const screen = async () => (await t.call(`${project(t)}/master?digest=${digest}`, t.issuerCookie)).body.issue;
+    const at = () => new Date(t.nowSeconds() * 1000).toISOString();
+
+    t.clock.now += 60_000;
+    const checked = at();
+    expect(await screen()).toMatchObject({ status: "issued", recordState: "valid", recordStale: false, recordCheckedAt: checked });
+
+    t.chain.attestations.get(uid)!.revocationTime = BigInt(t.nowSeconds());
+    t.clock.now += 60_000;
+    t.chain.state.down = true;
+    expect(await screen()).toMatchObject({ recordState: "valid", recordStale: true, recordCheckedAt: checked });
+    t.chain.state.down = false;
+    t.chain.state.chainId = 1;
+    expect(await screen()).toMatchObject({ recordState: "valid", recordStale: true, recordCheckedAt: checked });
+
+    t.chain.state.chainId = 8453;
+    expect(await screen()).toMatchObject({ recordState: "revoked", recordStale: false, recordCheckedAt: at() });
+    expect((await t.call(pkgPath(digest), t.adminCookie)).body.master).toMatchObject({ recordState: "revoked", recordCheckedAt: at() });
   });
 });

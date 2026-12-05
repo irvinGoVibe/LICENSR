@@ -1,12 +1,12 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import {
-  createPublicClient, decodeAbiParameters, domainSeparator, encodeAbiParameters, getAddress, http, parseAbi,
-  parseAbiParameters, parseEventLogs, parseSignature, TransactionReceiptNotFoundError, verifyTypedData, type Hex,
+  createPublicClient, decodeAbiParameters, decodeFunctionData, domainSeparator, encodeAbiParameters, getAddress, http, parseAbi,
+  parseAbiParameters, parseEventLogs, parseSignature, TransactionNotFoundError, TransactionReceiptNotFoundError, verifyTypedData,
+  type Hex,
 } from "viem";
 import { base } from "viem/chains";
 import { ISSUER_RULES } from "../../agent-check/src/methodologyParams";
 import { SPENDING_RULES } from "../../agent-check/src/scenarios/spendingVerdict";
-import { addColumn } from "./db";
 import {
   canonicalJson, choice, conflict, hashAssessment, integer, invalid, RULE_IDS, sha256, string, WorkspaceError,
   type MethodologyParameters, type PackageManifest,
@@ -34,6 +34,8 @@ export const DEFAULT_LICENSR_ADDRESS = "0x05C15EA07dEf6a37C327A5a0C66CaE62FC376C
 export const SIGNATURE_TTL_SECONDS = 900;
 /** The API answers after three confirmations of the EAS write. */
 export const DEFAULT_API_TIMEOUT_MS = 90_000;
+/** Allowed difference between the cabinet clock and Base block time when a record is compared with an attempt start. */
+export const CLOCK_SKEW_SECONDS = 300;
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const ZERO_BYTES32 = `0x${"0".repeat(64)}`;
@@ -297,7 +299,11 @@ export interface OnchainAttestation {
   expirationTime: bigint; revocationTime: bigint; revocable: boolean; data: Hex;
 }
 export interface AttestedEvent { contract: string; uid: string; schema: string; attester: string; recipient: string }
-export interface TransactionProof { hash: string; success: boolean; blockNumber: bigint; confirmations: number; events: AttestedEvent[] }
+export interface TransactionProof {
+  hash: string; success: boolean; blockNumber: bigint; confirmations: number; events: AttestedEvent[];
+  /** Destination and calldata of the transaction itself. */
+  to: string | null; input: Hex;
+}
 export interface NonceState { nonce: bigint; blockNumber: bigint; blockTime: number }
 
 export interface EasReader {
@@ -307,7 +313,7 @@ export interface EasReader {
   domainSeparator(): Promise<string>;
   getNonce(address: string): Promise<bigint>;
   getAttestation(uid: string): Promise<OnchainAttestation | null>;
-  /** Receipt of a Base transaction with its `Attested` events and confirmations; null without a receipt. */
+  /** Receipt and calldata of a Base transaction with its `Attested` events and confirmations; null without a receipt. */
   transaction(hash: string): Promise<TransactionProof | null>;
   /** EAS nonce of the address and the timestamp of the same block, CONFIRMATIONS deep. */
   confirmedNonce(address: string): Promise<NonceState>;
@@ -321,6 +327,10 @@ const EAS_ABI = parseAbi([
   "function getAttestation(bytes32 uid) view returns ((bytes32 uid, bytes32 schema, uint64 time, uint64 expirationTime, uint64 revocationTime, bytes32 refUID, address recipient, address attester, bool revocable, bytes data))",
 ]);
 const ATTESTED_EVENT = parseAbi(["event Attested(address indexed recipient, address indexed attester, bytes32 uid, bytes32 indexed schemaUID)"]);
+/** EAS >= 1.2 `attestByDelegation`, the call the certification API sends through the EAS SDK. */
+export const ATTEST_BY_DELEGATION_ABI = parseAbi([
+  "function attestByDelegation((bytes32 schema, (address recipient, uint64 expirationTime, bool revocable, bytes32 refUID, bytes data, uint256 value) data, (uint8 v, bytes32 r, bytes32 s) signature, address attester, uint64 deadline) delegatedRequest) payable returns (bytes32)",
+]);
 
 export function viemEasReader(rpcUrl = DEFAULT_RPC_URL, easAddress = DEFAULT_EAS_ADDRESS): EasReader {
   const client = createPublicClient({ chain: base, transport: http(rpcUrl, { timeout: 15_000, retryCount: 1 }) });
@@ -346,10 +356,13 @@ export function viemEasReader(rpcUrl = DEFAULT_RPC_URL, easAddress = DEFAULT_EAS
     },
     async transaction(hash) {
       let receipt;
+      let transaction;
       try {
-        receipt = await client.getTransactionReceipt({ hash: hash as Hex });
+        [receipt, transaction] = await Promise.all([
+          client.getTransactionReceipt({ hash: hash as Hex }), client.getTransaction({ hash: hash as Hex }),
+        ]);
       } catch (error) {
-        if (error instanceof TransactionReceiptNotFoundError) return null;
+        if (error instanceof TransactionReceiptNotFoundError || error instanceof TransactionNotFoundError) return null;
         throw error;
       }
       const head = await client.getBlockNumber();
@@ -358,7 +371,7 @@ export function viemEasReader(rpcUrl = DEFAULT_RPC_URL, easAddress = DEFAULT_EAS
       }));
       return {
         hash: receipt.transactionHash, success: receipt.status === "success", blockNumber: receipt.blockNumber,
-        confirmations: Number(head - receipt.blockNumber) + 1, events,
+        confirmations: Number(head - receipt.blockNumber) + 1, events, to: transaction.to, input: transaction.input,
       };
     },
     async confirmedNonce(account) {
@@ -395,19 +408,28 @@ type SubmittedPackage = {
   manifest: string; receipt: string; createdAt: string;
 };
 type MasterRequest = { digest: string; issuer: string; fields: MasterFields; nonce: string; deadline: number; typedData: AttestTypedData };
+type Signature = { v: number; r: string; s: string };
 type MasterRow = {
   projectId: string; digest: string; status: MasterStatus; request: string; uid: string | null; txHash: string | null;
   error: string | null; updatedAt: string; attemptId: string | null; attemptStartedAt: number | null; revokedAt: number | null;
+  /** JSON of the submitted {v, r, s}, exactly as sent to the API. */
+  signature: string | null;
+  /** Unix seconds of the last successful read of the issued record on Base. */
+  checkedAt: number | null;
 };
 
 const reviewColumns = `project_id AS projectId, digest, status, comment, request, accreditation_uid AS accreditationUid,
   accreditation_tx AS accreditationTx, error, decided_by AS decidedBy, updated_at AS updatedAt, attempt_id AS attemptId,
   attempt_started_at AS attemptStartedAt, revoked_at AS revokedAt`;
 const masterColumns = `project_id AS projectId, digest, status, request, uid, tx_hash AS txHash, error, updated_at AS updatedAt,
-  attempt_id AS attemptId, attempt_started_at AS attemptStartedAt, revoked_at AS revokedAt`;
+  attempt_id AS attemptId, attempt_started_at AS attemptStartedAt, revoked_at AS revokedAt, signature, checked_at AS checkedAt`;
 const packageColumns = `p.project_id AS projectId, pr.name AS projectName, pr.issuer_address AS issuerAddress, p.digest,
   p.revision, p.manifest, p.receipt, p.created_at AS createdAt`;
 const LOCKED_MASTER: readonly (MasterStatus | null)[] = ["submitting", "needs_reconciliation", "issued"];
+const REQUIRED_COLUMNS: Record<string, string[]> = {
+  package_review: ["attempt_id", "attempt_started_at", "revoked_at"],
+  master_issue: ["attempt_id", "attempt_started_at", "revoked_at", "signature", "checked_at"],
+};
 
 const NEXT_ACTION: Record<ReviewStatus, string> = {
   submitted: "Wait for the Licensr review of this digest.",
@@ -488,6 +510,13 @@ export class Certification {
     this.licensrAddress = getAddress(normalizeAddress(options.licensrAddress ?? DEFAULT_LICENSR_ADDRESS, "LICENSR_ADDRESS"));
     this.now = options.now ?? Date.now;
     const db = workspace.db;
+    // No migration: the cabinet was never deployed with the earlier schema. Such a database fails loudly instead.
+    for (const [table, columns] of Object.entries(REQUIRED_COLUMNS)) {
+      const present = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map(column => column.name);
+      if (present.length && columns.some(column => !present.includes(column))) {
+        throw new Error(`Incompatible database: ${table} was created by an earlier build and its rows have no attempt_id. Start the workspace with an empty DATA_DIR.`);
+      }
+    }
     db.exec(`
       CREATE TABLE IF NOT EXISTS package_review (
         project_id TEXT NOT NULL,
@@ -505,7 +534,8 @@ export class Certification {
         revoked_at INTEGER,
         PRIMARY KEY (project_id, digest),
         FOREIGN KEY (project_id, digest) REFERENCES package(project_id, digest),
-        CHECK ((status = 'accredited') = (accreditation_uid IS NOT NULL))
+        CHECK ((status = 'accredited') = (accreditation_uid IS NOT NULL)),
+        CHECK (status IN ('returned', 'rejected') OR (attempt_id IS NOT NULL AND attempt_started_at IS NOT NULL))
       );
       CREATE TABLE IF NOT EXISTS package_review_event (
         project_id TEXT NOT NULL,
@@ -527,16 +557,14 @@ export class Certification {
         attempt_id TEXT,
         attempt_started_at INTEGER,
         revoked_at INTEGER,
+        signature TEXT,
+        checked_at INTEGER,
         PRIMARY KEY (project_id, digest),
         FOREIGN KEY (project_id, digest) REFERENCES package_review(project_id, digest),
-        CHECK ((status = 'issued') = (uid IS NOT NULL))
+        CHECK ((status = 'issued') = (uid IS NOT NULL)),
+        CHECK (status = 'signing' OR (attempt_id IS NOT NULL AND attempt_started_at IS NOT NULL AND signature IS NOT NULL))
       );
     `);
-    for (const table of ["package_review", "master_issue"]) {
-      addColumn(db, table, "attempt_id", "TEXT");
-      addColumn(db, table, "attempt_started_at", "INTEGER");
-      addColumn(db, table, "revoked_at", "INTEGER");
-    }
   }
 
   private get reader(): EasReader {
@@ -578,6 +606,11 @@ export class Certification {
     } catch {
       throw new WorkspaceError(502, "chain_unavailable", "Reading EAS on Base failed, try again");
     }
+  }
+
+  /** Every status change based on RPC data first checks that the RPC endpoint serves Base mainnet. */
+  private async requireBase() {
+    if ((await this.chain(() => this.reader.chainId())) !== BASE_CHAIN_ID) conflict("wrong_chain", "The RPC endpoint is not Base mainnet; nothing was changed");
   }
 
   private futureTime(value: unknown, field: string) {
@@ -652,7 +685,7 @@ export class Certification {
     if (!row || !status) return null;
     return {
       status, uid: row.uid, txHash: row.txHash, error: row.error, attemptStartedAt: row.attemptStartedAt,
-      recordState: this.masterRecordState(row),
+      recordState: this.masterRecordState(row), recordCheckedAt: row.checkedAt === null ? null : iso(row.checkedAt * 1000),
     };
   }
 
@@ -679,7 +712,9 @@ export class Certification {
   packages(status: ReviewStatus | "all" = "submitted") {
     const rows = this.all<SubmittedPackage>(`SELECT ${packageColumns} FROM package p JOIN project pr ON pr.id = p.project_id
       WHERE p.receipt IS NOT NULL ORDER BY p.rowid DESC`);
-    return rows.map(row => this.adminView(row)).filter(view => status === "all" || view.status === status);
+    return rows.map(row => this.adminView(row)).filter(view => status === "all" || view.status === status
+      // A Master Certificate submission with an unknown outcome also belongs in the reconciliation queue.
+      || (status === "needs_reconciliation" && view.master?.status === "needs_reconciliation"));
   }
 
   packageDetail(digest: unknown) {
@@ -813,8 +848,10 @@ export class Certification {
   }
 
   /**
-   * Binds the record of an unknown outcome. Requires its transaction hash; the record must match the stored request,
-   * be written after this approval, and no other unresolved approval may have the same fields.
+   * Binds the record of an unknown outcome on the admin's confirmation. Requires its transaction hash; the record must
+   * match the stored request, be written after this approval (with CLOCK_SKEW_SECONDS of tolerance), and no other
+   * unresolved approval may have the same fields. The API request carries no operation ID, so the link between this
+   * approval and the transaction is the admin's word; the history names the admin and the transaction.
    */
   async bindAccreditation(digest: unknown, uidInput: unknown, txInput: unknown, adminId: string) {
     const uid = bytes32(uidInput, "uid");
@@ -829,7 +866,7 @@ export class Certification {
       schema: this.schemaUids.accreditation, attester: this.licensrAddress, recipient: request.issuer,
     });
     this.checkAccreditation(record, request);
-    if (record.time < BigInt(row.attemptStartedAt)) conflict("record_before_attempt", "The record was written before this digest was approved");
+    if (record.time < BigInt(row.attemptStartedAt - CLOCK_SKEW_SECONDS)) conflict("record_before_attempt", "The record was written before this digest was approved");
     const attemptId = row.attemptId;
     return this.write(() => {
       const current = this.reviewRow(pkg.projectId, pkg.digest);
@@ -839,14 +876,16 @@ export class Certification {
       if (this.get("SELECT digest FROM package_review WHERE accreditation_uid = ?", uid)) conflict("uid_already_bound", "This UID is already bound to another package");
       const rivals = this.all<ReviewRow>(`SELECT ${reviewColumns} FROM package_review
         WHERE status IN ('accrediting', 'needs_reconciliation') AND NOT (project_id = ? AND digest = ?)`, pkg.projectId, pkg.digest)
-        .filter(other => other.request && other.attemptStartedAt !== null && BigInt(other.attemptStartedAt) <= record.time
+        .filter(other => other.request && other.attemptStartedAt !== null && BigInt(other.attemptStartedAt - CLOCK_SKEW_SECONDS) <= record.time
           && canonicalJson(parse(other.request)) === canonicalJson(request));
       if (rivals.length) {
         conflict("bind_ambiguous", "Another unresolved approval has the same issuer, methodology, scope and expiry, so this record cannot be tied to one digest");
       }
+      const hash = proof.hash.toLowerCase();
       this.setReview(pkg, "accredited", adminId, {
-        uid, txHash: proof.hash.toLowerCase(), revokedAt: record.revocationTime ? Number(record.revocationTime) : null,
-        event: `UID ${uid} bound by transaction ${proof.hash.toLowerCase()}`,
+        uid, txHash: hash, revokedAt: record.revocationTime ? Number(record.revocationTime) : null,
+        event: `Admin ${adminId} bound UID ${uid} by transaction ${hash} and confirmed it is the record of this approval. `
+          + "The API request carries no digest or operation ID, so the cabinet proved the transaction and the fields, not this link.",
       });
       return this.adminView(pkg);
     });
@@ -954,19 +993,21 @@ export class Certification {
     return expiresAt !== 0 && expiresAt <= this.nowSeconds() ? "expired" : "valid";
   }
 
-  private issueView(row: MasterRow | null) {
+  /** `stale`: the issued record could not be read on Base just now; its state is as of `recordCheckedAt`. */
+  private issueView(row: MasterRow | null, stale = false) {
     const status = this.masterStatus(row);
     if (!row || !status) return null;
     const request = parse<MasterRequest>(row.request);
     return {
       status, uid: row.uid, txHash: row.txHash, error: row.error, updatedAt: row.updatedAt, recordState: this.masterRecordState(row),
+      recordCheckedAt: row.checkedAt === null ? null : iso(row.checkedAt * 1000), recordStale: status === "issued" && stale,
       expiresAt: request.fields.expiresAt, deadline: request.deadline, nonce: request.nonce,
       typedData: status === "signing" ? request.typedData : null,
     };
   }
 
   /** Issuance screen: everything the issuer checks before signing. Pass `digest` to pick one of several accredited versions. */
-  masterView(projectId: string, issuer: string, digestInput?: unknown) {
+  masterView(projectId: string, issuer: string, digestInput?: unknown, stale: ReadonlySet<string> = new Set()) {
     const reviews = this.projectReviews(projectId);
     const target = digestInput === undefined || digestInput === null
       ? reviews.find(review => review.issuanceOpen) ?? reviews.find(review => review.status === "accredited") ?? reviews[0]
@@ -984,7 +1025,7 @@ export class Certification {
     const row = this.reviewRow(projectId, pkg.digest)!;
     const request = parse<AccreditationRequest>(row.request!);
     const fields = this.masterBase(pkg, row.accreditationUid!, request.scope);
-    const issue = this.issueView(this.masterRow(projectId, pkg.digest));
+    const issue = this.issueView(this.masterRow(projectId, pkg.digest), stale.has(pkg.digest));
     return {
       ...common, ready: target.issuanceOpen, digest: pkg.digest, reason: target.issuanceOpen ? null : target.nextAction,
       accreditation: {
@@ -994,6 +1035,39 @@ export class Certification {
       ...fields, assessmentHashAlgorithm: "keccak256", issue,
       explorer: issue?.uid ? `https://base.easscan.org/attestation/view/${issue.uid}` : null,
     };
+  }
+
+  /**
+   * Issuance screen with a fresh revocation state of each issued Master Certificate of the project, read from EAS.
+   * When Base cannot be read (or the RPC is not Base), nothing changes and the record shows its last checked state.
+   */
+  async masterScreen(projectId: string, issuer: string, digestInput?: unknown) {
+    const issued = this.all<MasterRow>(`SELECT ${masterColumns} FROM master_issue WHERE project_id = ? AND status = 'issued'`, projectId);
+    const stale = new Set<string>();
+    if (issued.length) {
+      let chainId = 0;
+      try {
+        chainId = await this.reader.chainId();
+      } catch {
+        chainId = 0;
+      }
+      for (const row of issued) {
+        let record: OnchainAttestation | null = null;
+        try {
+          if (chainId === BASE_CHAIN_ID) record = await this.reader.getAttestation(row.uid!);
+        } catch {
+          record = null;
+        }
+        if (!record || !same(record.uid, row.uid!)) {
+          stale.add(row.digest);
+          continue;
+        }
+        this.execute(`UPDATE master_issue SET checked_at = ?, revoked_at = COALESCE(revoked_at, ?)
+          WHERE project_id = ? AND digest = ? AND status = 'issued' AND uid = ?`,
+        this.nowSeconds(), record.revocationTime ? Number(record.revocationTime) : null, projectId, row.digest, row.uid);
+      }
+    }
+    return this.masterView(projectId, issuer, digestInput, stale);
   }
 
   /** Reads the nonce and the EAS domain, rechecks the accreditation and stores the typed data to sign. */
@@ -1036,7 +1110,8 @@ export class Certification {
       this.execute(`INSERT INTO master_issue (project_id, digest, status, request, uid, tx_hash, error, updated_at)
         VALUES (?, ?, 'signing', ?, NULL, NULL, NULL, ?)
         ON CONFLICT (project_id, digest) DO UPDATE SET status = 'signing', request = excluded.request, uid = NULL, tx_hash = NULL,
-          error = NULL, updated_at = excluded.updated_at, attempt_id = NULL, attempt_started_at = NULL, revoked_at = NULL`,
+          error = NULL, updated_at = excluded.updated_at, attempt_id = NULL, attempt_started_at = NULL, revoked_at = NULL,
+          signature = NULL, checked_at = NULL`,
       projectId, pkg.digest, canonicalJson(stored), iso(this.now()));
     });
     return { digest: pkg.digest, issuer: stored.issuer, chainId: BASE_CHAIN_ID, fields, deadline, typedData };
@@ -1064,9 +1139,9 @@ export class Certification {
     const attempt = this.newAttempt();
     this.write(() => {
       if (this.accreditationState(this.reviewRow(projectId, digest)) !== "valid") conflict("accreditation_required", "The accreditation changed");
-      const claimed = this.execute(`UPDATE master_issue SET status = 'submitting', attempt_id = ?, attempt_started_at = ?, error = NULL,
-        updated_at = ? WHERE project_id = ? AND digest = ? AND status = 'signing' AND request = ?`,
-      attempt.id, attempt.startedAt, iso(this.now()), projectId, digest, row.request);
+      const claimed = this.execute(`UPDATE master_issue SET status = 'submitting', attempt_id = ?, attempt_started_at = ?, signature = ?,
+        error = NULL, updated_at = ? WHERE project_id = ? AND digest = ? AND status = 'signing' AND request = ?`,
+      attempt.id, attempt.startedAt, JSON.stringify(signature), iso(this.now()), projectId, digest, row.request);
       if (claimed.changes !== 1) conflict("master_not_prepared", "The prepared fields changed. Sign again");
       this.inFlight.add(attempt.id);
     });
@@ -1086,7 +1161,7 @@ export class Certification {
         if (outcome.kind === "ok") {
           done = this.get("SELECT digest FROM master_issue WHERE uid = ?", outcome.value.uid)
             ? finish("status = 'needs_reconciliation', error = ?", "The returned UID is already bound to another package")
-            : finish("status = 'issued', uid = ?, tx_hash = ?, error = NULL", outcome.value.uid, outcome.value.txHash);
+            : finish("status = 'issued', uid = ?, tx_hash = ?, error = NULL, checked_at = ?", outcome.value.uid, outcome.value.txHash, this.nowSeconds());
         } else if (outcome.kind === "rejected") {
           done = finish("status = 'failed', error = ?", `${outcome.code}: ${outcome.message}`);
         } else {
@@ -1100,55 +1175,130 @@ export class Certification {
     return this.masterView(projectId, issuer, digest);
   }
 
+  /** Master row with an unknown outcome and its stored request, for the issuer's check and for closing it. */
+  private unresolvedMaster(projectId: string, digest: string) {
+    const row = this.masterRow(projectId, digest);
+    if (!row || this.masterStatus(row) !== "needs_reconciliation" || !row.attemptId || row.attemptStartedAt === null || !row.signature) {
+      conflict("reconcile_not_allowed", "Only an issuance with an unknown outcome can be reconciled");
+    }
+    return { row, request: parse<MasterRequest>(row.request) };
+  }
+
+  /** The issuer's EAS nonce and the block time from one Base block CONFIRMATIONS deep, after checking the chain. */
+  private async signatureState(request: MasterRequest) {
+    const [chainId, state] = await this.chain(() => Promise.all([this.reader.chainId(), this.reader.confirmedNonce(request.issuer)]));
+    if (chainId !== BASE_CHAIN_ID) conflict("wrong_chain", "The RPC endpoint is not Base mainnet; nothing was changed");
+    const signed = BigInt(request.nonce);
+    const at = `block ${state.blockNumber} (${iso(state.blockTime * 1000)})`;
+    /** expired: never used and can no longer be used. moved: can no longer be used, may have written the record. */
+    const verdict = state.nonce === signed ? (state.blockTime > request.deadline ? "expired" : "usable")
+      : state.nonce < signed ? "behind" : "moved";
+    return { ...state, signed, at, verdict } as const;
+  }
+
+  private failAttempt(projectId: string, digest: string, attemptId: string, error: string, basis: string, actor: string) {
+    this.write(() => {
+      const changed = this.execute(`UPDATE master_issue SET status = 'failed', error = ?, updated_at = ?
+        WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status IN ('submitting', 'needs_reconciliation')`,
+      error, iso(this.now()), projectId, digest, attemptId);
+      if (changed.changes !== 1) conflict("reconcile_not_allowed", "The issuance state changed");
+      this.event({ projectId, digest }, "master_failed", basis, actor);
+    });
+  }
+
   /**
    * After an unknown outcome, reads the issuer's EAS nonce and the block time from one confirmed Base block.
-   * Deadline passed with the nonce unchanged: the signature can never be used, the attempt fails and signing reopens.
-   * A moved nonce keeps signing blocked until a Licensr admin binds the record by its transaction.
+   * Deadline passed with the nonce unchanged: the signature was never used, the attempt fails and signing reopens.
+   * A moved nonce means the signature can no longer be used but may have written the record: Licensr binds it by its
+   * transaction, or the issuer or an admin closes the attempt explicitly.
    */
   async reconcileMaster(projectId: string, issuer: string, input: { digest?: unknown }) {
     const digest = string(input.digest, "digest", 64);
-    const row = this.masterRow(projectId, digest);
-    if (!row || this.masterStatus(row) !== "needs_reconciliation" || !row.attemptId) {
-      conflict("reconcile_not_allowed", "Only an issuance with an unknown outcome can be reconciled");
-    }
-    const request = parse<MasterRequest>(row.request);
+    const { row, request } = this.unresolvedMaster(projectId, digest);
     if (!same(request.issuer, issuer)) throw new WorkspaceError(403, "issuer_mismatch", "The signed-in wallet is not the issuer EOA");
-    const state = await this.chain(() => this.reader.confirmedNonce(request.issuer));
-    const signed = BigInt(request.nonce);
-    const at = `block ${state.blockNumber} (${iso(state.blockTime * 1000)})`;
+    const state = await this.signatureState(request);
     let message: string;
-    if (state.nonce === signed && state.blockTime > request.deadline) {
-      const attemptId = row.attemptId;
-      this.write(() => {
-        const changed = this.execute(`UPDATE master_issue SET status = 'failed', error = ?, updated_at = ?
-          WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status IN ('submitting', 'needs_reconciliation')`,
-        "The signature expired unused. Prepare and sign again", iso(this.now()), projectId, digest, attemptId);
-        if (changed.changes !== 1) conflict("reconcile_not_allowed", "The issuance state changed");
-        this.event({ projectId, digest }, "master_failed", `Attempt ${attemptId}: deadline passed with nonce ${state.nonce} unchanged at ${at}`, `issuer:${issuer}`);
-      });
-      message = `No record was written: at ${at} the signature deadline had passed and the EAS nonce was unchanged. Sign again.`;
-    } else if (state.nonce === signed) {
-      message = `At ${at} the signature is still usable until ${iso(request.deadline * 1000)}. Check again after that time.`;
-    } else if (state.nonce < signed) {
-      message = `The confirmed Base state at ${at} is behind the signed nonce. Check again in a minute.`;
+    if (state.verdict === "expired") {
+      this.failAttempt(projectId, digest, row.attemptId!, "The signature expired unused. Prepare and sign again",
+        `Attempt ${row.attemptId}: deadline passed with nonce ${state.nonce} unchanged at ${state.at}`, `issuer:${issuer}`);
+      message = `No record was written: at ${state.at} the signature deadline had passed and the EAS nonce was unchanged. Sign again.`;
+    } else if (state.verdict === "usable") {
+      message = `At ${state.at} the signature is still usable until ${iso(request.deadline * 1000)}. Check again after that time.`;
+    } else if (state.verdict === "behind") {
+      message = `The confirmed Base state at ${state.at} is behind the signed nonce. Check again in a minute.`;
     } else {
-      message = "The issuer's EAS nonce moved since signing, so the signature may have been used. Signing again stays blocked until a Licensr admin binds the record by its transaction hash.";
+      message = `At ${state.at} the EAS nonce is ${state.nonce}, past the signed ${state.signed}: this signature can no longer be used, `
+        + "but it may already have written the certificate. If its transaction is known, Licensr binds it by hash. "
+        + "Otherwise close the attempt and sign again.";
     }
     return { message, view: this.masterView(projectId, issuer, digest) };
   }
 
-  /** Admin binding of a Master Certificate after an unknown outcome, proven by its transaction and the signed fields. */
+  /**
+   * Closes an unknown-outcome attempt whose signature can no longer be used: the confirmed nonce moved past the signed
+   * one, or the deadline passed with the nonce unchanged. The basis and the actor go to the history; signing reopens.
+   * With a moved nonce the record may exist; closing is the issuer's or the admin's decision after checking for it.
+   */
+  async closeMaster(projectId: string, digestInput: unknown, actor: string, issuer?: string) {
+    const digest = string(digestInput, "digest", 64);
+    const { row, request } = this.unresolvedMaster(projectId, digest);
+    if (issuer !== undefined && !same(request.issuer, issuer)) throw new WorkspaceError(403, "issuer_mismatch", "The signed-in wallet is not the issuer EOA");
+    const state = await this.signatureState(request);
+    if (state.verdict !== "moved" && state.verdict !== "expired") {
+      conflict("close_not_allowed", state.verdict === "usable"
+        ? `At ${state.at} the signature can still be used until ${iso(request.deadline * 1000)}; closing now could lead to two certificates`
+        : `The confirmed Base state at ${state.at} is behind the signed nonce. Check again in a minute`);
+    }
+    const basis = state.verdict === "moved"
+      ? `Closed by ${actor}: at ${state.at} the EAS nonce ${state.nonce} is past the signed ${state.signed}, so the signature can no longer be used; no record with it was bound`
+      : `Closed by ${actor}: deadline passed with nonce ${state.nonce} unchanged at ${state.at}`;
+    this.failAttempt(projectId, digest, row.attemptId!, "The attempt was closed. Prepare and sign again", `Attempt ${row.attemptId}. ${basis}`, actor);
+    return this.masterView(projectId, request.issuer, digest);
+  }
+
+  /** Admin close of an issuer's attempt, by package digest. */
+  async closeMasterByDigest(digestInput: unknown, adminId: string) {
+    const pkg = this.submittedByDigest(digestInput);
+    await this.closeMaster(pkg.projectId, pkg.digest, adminId);
+    return this.adminView(pkg);
+  }
+
+  /**
+   * Admin binding of a Master Certificate after an unknown outcome. The transaction must be the EAS
+   * `attestByDelegation` call carrying the stored signature, attester, deadline and signed fields, and its receipt must
+   * prove the UID; the record must match the signed fields.
+   */
   async bindMaster(digestInput: unknown, uidInput: unknown, txInput: unknown, adminId: string) {
     const uid = bytes32(uidInput, "uid");
     const txHash = bytes32(txInput, "txHash");
     const pkg = this.submittedByDigest(digestInput);
     const row = this.masterRow(pkg.projectId, pkg.digest);
-    if (!row || this.masterStatus(row) !== "needs_reconciliation" || !row.attemptId || row.attemptStartedAt === null) {
+    if (!row || this.masterStatus(row) !== "needs_reconciliation" || !row.attemptId || row.attemptStartedAt === null || !row.signature) {
       conflict("bind_not_allowed", "Only a Master Certificate submission with an unknown outcome can be bound");
     }
-    const { fields, issuer } = parse<MasterRequest>(row.request);
+    const { fields, issuer, deadline } = parse<MasterRequest>(row.request);
+    const signature = parse<Signature>(row.signature);
     const { proof, record } = await this.proveRecord(uid, txHash, { schema: this.schemaUids.master, attester: issuer, recipient: ZERO_ADDRESS });
     const fail = (reason: string): never => conflict("master_mismatch", reason);
+    if (!proof.to || !same(proof.to, this.easAddress)) fail("The transaction does not call the EAS contract");
+    let call;
+    try {
+      call = decodeFunctionData({ abi: ATTEST_BY_DELEGATION_ABI, data: proof.input });
+    } catch {
+      return fail("The transaction is not an EAS attestByDelegation call");
+    }
+    const sent = call.args[0];
+    if (!same(sent.signature.r, signature.r) || !same(sent.signature.s, signature.s) || sent.signature.v !== signature.v) {
+      fail("The transaction carries another signature than the one submitted for this attempt");
+    }
+    if (!same(sent.attester, issuer) || sent.deadline !== BigInt(deadline) || !same(sent.schema, this.schemaUids.master)) {
+      fail("The transaction has another attester, deadline or schema than the signed request");
+    }
+    const data = sent.data;
+    if (!same(data.recipient, ZERO_ADDRESS) || data.expirationTime !== BigInt(fields.expiresAt) || data.revocable !== true
+      || !same(data.refUID, fields.accreditationUid) || !same(data.data, encodeMasterData(fields)) || data.value !== 0n) {
+      fail("The transaction request differs from the signed fields");
+    }
     if (!same(record.schema, this.schemaUids.master)) fail("The record does not use the Master Certificate schema");
     if (!same(record.attester, issuer)) fail("The record is not signed by the issuer EOA");
     if (!same(record.refUID, fields.accreditationUid)) fail("The record does not reference the accreditation");
@@ -1156,15 +1306,17 @@ export class Certification {
     if (!record.revocable) fail("The record is not revocable");
     if (record.expirationTime !== BigInt(fields.expiresAt)) fail("The record expiry differs from the signed fields");
     if (!same(record.data, encodeMasterData(fields))) fail("The record data differs from the signed fields");
-    if (record.time < BigInt(row.attemptStartedAt)) conflict("record_before_attempt", "The record was written before this submission");
+    if (record.time < BigInt(row.attemptStartedAt - CLOCK_SKEW_SECONDS)) conflict("record_before_attempt", "The record was written before this submission");
     const attemptId = row.attemptId;
     return this.write(() => {
       if (this.get("SELECT digest FROM master_issue WHERE uid = ?", uid)) conflict("uid_already_bound", "This UID is already bound");
-      const changed = this.execute(`UPDATE master_issue SET status = 'issued', uid = ?, tx_hash = ?, revoked_at = ?, error = NULL, updated_at = ?
-        WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status IN ('submitting', 'needs_reconciliation')`,
-      uid, proof.hash.toLowerCase(), record.revocationTime ? Number(record.revocationTime) : null, iso(this.now()), pkg.projectId, pkg.digest, attemptId);
+      const hash = proof.hash.toLowerCase();
+      const changed = this.execute(`UPDATE master_issue SET status = 'issued', uid = ?, tx_hash = ?, revoked_at = ?, checked_at = ?, error = NULL,
+        updated_at = ? WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status IN ('submitting', 'needs_reconciliation')`,
+      uid, hash, record.revocationTime ? Number(record.revocationTime) : null, this.nowSeconds(), iso(this.now()),
+      pkg.projectId, pkg.digest, attemptId);
       if (changed.changes !== 1) conflict("bind_not_allowed", "The issuance state changed");
-      this.event(pkg, "master_issued", `UID ${uid} bound by transaction ${proof.hash.toLowerCase()}`, adminId);
+      this.event(pkg, "master_issued", `Admin ${adminId} bound UID ${uid} by transaction ${hash}, which carries the submitted signature`, adminId);
       return this.adminView(pkg);
     });
   }

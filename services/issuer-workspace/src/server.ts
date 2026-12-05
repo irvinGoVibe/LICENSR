@@ -123,10 +123,17 @@ async function packageAdminRoute(certification: Certification, req: Request, url
   const [, , digest, action] = path;
   if (path.length === 2 && req.method === "GET") return json(certification.packages(reviewFilter(url.searchParams.get("status") ?? undefined)));
   if (path.length === 3 && req.method === "GET") return json(certification.packageDetail(digest));
-  if (path.length === 5 && action === "master" && path[4] === "bind" && req.method === "POST") {
+  if (path.length === 5 && action === "master" && req.method === "POST") {
     const data = await body(req);
-    fields(data, "uid", "txHash");
-    return json(await certification.bindMaster(digest, data.uid, data.txHash, adminId));
+    if (path[4] === "bind") {
+      fields(data, "uid", "txHash");
+      return json(await certification.bindMaster(digest, data.uid, data.txHash, adminId));
+    }
+    if (path[4] === "close") {
+      fields(data);
+      return json(await certification.closeMasterByDigest(digest, adminId));
+    }
+    return notFound();
   }
   if (path.length !== 4 || req.method !== "POST") return notFound();
   const data = await body(req);
@@ -247,7 +254,7 @@ async function proposalRoute(workspace: Workspace, req: Request, projectId: stri
 
 async function masterRoute(certification: Certification, req: Request, url: URL, projectId: string, path: string[], issuer: string) {
   const [, action] = path;
-  if (path.length === 1 && req.method === "GET") return json(certification.masterView(projectId, issuer, url.searchParams.get("digest") ?? undefined));
+  if (path.length === 1 && req.method === "GET") return json(await certification.masterScreen(projectId, issuer, url.searchParams.get("digest") ?? undefined));
   if (path.length !== 2 || req.method !== "POST") return notFound();
   const data = await body(req);
   if (action === "prepare") {
@@ -261,6 +268,10 @@ async function masterRoute(certification: Certification, req: Request, url: URL,
   if (action === "reconcile") {
     fields(data, "digest");
     return json(await certification.reconcileMaster(projectId, issuer, data));
+  }
+  if (action === "close") {
+    fields(data, "digest");
+    return json(await certification.closeMaster(projectId, data.digest, `issuer:${issuer}`, issuer));
   }
   return notFound();
 }

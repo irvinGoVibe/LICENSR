@@ -317,18 +317,22 @@ function card(item) {
     const uid = input("Accreditation UID (0x...)");
     const tx = input("Transaction hash (0x...)");
     node.append(el("h3", "Reconcile"), el("p", "The outcome is unknown and a retry could write a second accreditation, so retry is closed. Find the EAS Attested event of the Licensr address for this request on Base and bind its UID with its transaction hash. The cabinet checks the receipt, 3 confirmations, the fields and that the record is not older than this approval.", { className: "muted" }),
-      uid, tx, button("Bind UID by transaction", () => post(item.digest, "bind", { uid: uid.value.trim(), txHash: tx.value.trim() }).then(load)));
+      el("p", "You confirm the link. The API request carries no digest or operation ID, so the cabinet cannot prove that this transaction came from this approval: another Licensr accreditation with the same fields would pass the same checks. Your admin ID and the transaction hash are written to the history.", { className: "error" }),
+      uid, tx, button("I confirm: bind UID by transaction", () => post(item.digest, "bind", { uid: uid.value.trim(), txHash: tx.value.trim() }).then(load)));
   }
   if (item.master) {
     const master = item.master;
     node.append(el("h3", "Master Certificate"), field("Status", master.status));
-    if (master.uid) node.append(field("UID", master.uid), field("Transaction", master.txHash), field("Record state", master.recordState));
+    if (master.uid) node.append(field("UID", master.uid), field("Transaction", master.txHash),
+      field("Record state", master.recordState + (master.recordCheckedAt ? " (checked " + master.recordCheckedAt + ")" : "")));
     if (master.error) node.append(field("Last error", master.error));
     if (master.status === "needs_reconciliation") {
       const uid = input("Master Certificate UID (0x...)");
       const tx = input("Transaction hash (0x...)");
-      node.append(el("p", "The issuer's submission has an unknown outcome and the issuer's EAS nonce may have moved. Find the Attested event of the issuer EOA with this accreditation as refUID and bind it by its transaction hash. The cabinet checks the receipt, 3 confirmations and every signed field.", { className: "muted" }),
-        uid, tx, button("Bind Master Certificate", () => post(item.digest, "master/bind", { uid: uid.value.trim(), txHash: tx.value.trim() }).then(load)));
+      node.append(el("p", "The issuer's submission has an unknown outcome. Find the Attested event of the issuer EOA with this accreditation as refUID and bind it by its transaction hash. The cabinet accepts only the EAS attestByDelegation call that carries the submitted signature, deadline and signed fields.", { className: "muted" }),
+        uid, tx, button("Bind Master Certificate", () => post(item.digest, "master/bind", { uid: uid.value.trim(), txHash: tx.value.trim() }).then(load)),
+        el("p", "If no record with this signature exists, close the attempt. The cabinet allows it only when Base shows that the signature can no longer be used. If the record does exist, closing leads to a second certificate.", { className: "muted" }),
+        button("Close the attempt", () => confirm("Close this attempt and let the issuer sign again?") ? post(item.digest, "master/close", {}).then(load) : null));
     }
   }
   return node;
@@ -401,13 +405,19 @@ function render() {
     const issue = view.issue;
     if (issue) {
       screen.append(el("h3", "Issuance"), field("Status", issue.status));
-      if (issue.recordState) screen.append(field("Record state", issue.recordState));
+      if (issue.recordState) {
+        screen.append(issue.recordStale
+          ? field("Record state", issue.recordState + " as of " + (issue.recordCheckedAt || "issuance") + " (Base could not be read now)")
+          : field("Record state", issue.recordState + (issue.recordCheckedAt ? " (checked " + issue.recordCheckedAt + ")" : "")));
+      }
       if (issue.error) screen.append(field("Error", issue.error));
       if (issue.uid) screen.append(field("Master Certificate UID", issue.uid), el("a", "Open on EAS", { href: view.explorer, target: "_blank", rel: "noopener" }));
       if (issue.txHash) screen.append(field("Transaction", issue.txHash), el("a", " Open on Basescan", { href: "https://basescan.org/tx/" + issue.txHash, target: "_blank", rel: "noopener" }));
       if (issue.status === "needs_reconciliation") {
-        screen.append(el("p", "The last submission has an unknown outcome, so signing again stays closed. Check again reads your EAS nonce and the block time from one confirmed Base block: an expired unused signature reopens signing; a moved nonce waits for Licensr to bind the record by its transaction.", { className: "muted" }),
-          button("Check again", async () => { const result = await api(projectBase() + "/master/reconcile", "POST", { digest: view.digest }); await load(); $("error").textContent = result.message; }));
+        screen.append(el("p", "The last submission has an unknown outcome, so signing again stays closed. Check again reads your EAS nonce and the block time from one confirmed Base block: an expired unused signature reopens signing. If the nonce moved past the signed one, the signature can no longer be used, but it may have written the certificate.", { className: "muted" }),
+          button("Check again", async () => { const result = await api(projectBase() + "/master/reconcile", "POST", { digest: view.digest }); await load(); $("error").textContent = result.message; }),
+          el("p", "Before closing, look for a Master Certificate of your EOA with this accreditation as refUID on base.easscan.org. If it exists, ask Licensr to bind it; closing would lead to a second certificate.", { className: "muted" }),
+          button("Close the attempt and sign again", () => confirm("Close this attempt? Do it only if no certificate with this signature exists.") ? api(projectBase() + "/master/close", "POST", { digest: view.digest }).then(load) : null));
       }
     }
     if (view.ready) {

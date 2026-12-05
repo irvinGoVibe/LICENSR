@@ -103,19 +103,21 @@ Browser requests for raw uploads must be same-origin. JSON uploads have a separa
 
 | Method and path | Input and response |
 |---|---|
-| `GET /admin/packages?status=submitted` | Submitted packages by digest with review status, manifest `files` (path and SHA-256), accreditation state and Master Certificate state. Filters: `submitted`, `returned`, `rejected`, `accrediting`, `needs_reconciliation`, `accreditation_failed`, `accredited`, `all`. |
+| `GET /admin/packages?status=submitted` | Submitted packages by digest with review status, manifest `files` (path and SHA-256), accreditation state and Master Certificate state. Filters: `submitted`, `returned`, `rejected`, `accrediting`, `needs_reconciliation` (also packages whose Master Certificate submission waits for reconciliation), `accreditation_failed`, `accredited`, `all`. |
 | `GET /admin/packages/:digest` | One package with manifest, request, accreditation UID and transaction, `accreditationState`, error and decision history. |
 | `POST /admin/packages/:digest/return` | `{ comment }`. Returns the package for rework. The receipt stays; the issuer submits a new digest. |
 | `POST /admin/packages/:digest/reject` | `{ comment }`. Closes the accreditation request with this reason. |
 | `POST /admin/packages/:digest/approve` | `{ scope, expiresAt, methodologyId? }`. Calls `POST /accreditations` with the project issuer's EOA. `methodologyId` defaults to the assessment ID. |
-| `POST /admin/packages/:digest/bind` | `{ uid, txHash }`, both required. After an unknown outcome: binds the UID only when its transaction proves it (see "Binding by transaction") and the record matches the stored request. Stores the hash from the verified receipt. |
+| `POST /admin/packages/:digest/bind` | `{ uid, txHash }`, both required. After an unknown outcome: binds the UID when its transaction proves it (see "Binding by transaction") and the record matches the stored request. The link to this approval is the admin's confirmation: the history names the admin and the transaction. Stores the hash from the verified receipt. |
 | `POST /admin/packages/:digest/retry` | `{}`. Repeats the stored request only from `accreditation_failed`, that is after a documented refusal the API returns before any transaction. The basis is written to the history. An unknown outcome cannot be retried. |
-| `POST /admin/packages/:digest/master/bind` | `{ uid, txHash }`, both required. After an unknown Master Certificate outcome: binds the record proven by its transaction whose fields equal the signed ones. |
+| `POST /admin/packages/:digest/master/bind` | `{ uid, txHash }`, both required. After an unknown Master Certificate outcome: binds the record only if the transaction is the EAS `attestByDelegation` call carrying the submitted signature (v, r, s), attester, deadline and signed fields, and the record matches them. |
+| `POST /admin/packages/:digest/master/close` | `{}`. Closes an unknown-outcome submission whose signature can no longer be used (see reconcile); the basis and the admin go to the history and the issuer can sign again. |
 | `GET /studio/projects/:id/accreditation` | Review status of each submitted digest: return remark or rejection reason, accreditation UID and `accreditationState`, `masterStatus` and `masterUid`, `issuanceOpen` and `nextAction` (names the UID once issued). |
-| `GET /studio/projects/:id/master?digest=` | Issuance screen: EOA, Base mainnet 8453, accreditation UID and state, scope, assessment ID and version, criteria, digest, recomputed `assessmentHash`, issuance state. `choices` lists the accredited digests; without `digest` the screen opens the version still open for issuance. |
+| `GET /studio/projects/:id/master?digest=` | Issuance screen: EOA, Base mainnet 8453, accreditation UID and state, scope, assessment ID and version, criteria, digest, recomputed `assessmentHash`, issuance state. `choices` lists the accredited digests; without `digest` the screen opens the version still open for issuance. Each issued Master Certificate is reread from EAS for revocation; if Base cannot be read, `issue.recordStale` is true and the state is as of `issue.recordCheckedAt`. |
 | `POST /studio/projects/:id/master/prepare` | `{ digest, expiresAt }`. Rechecks the accreditation on chain, reads the EAS nonce and EIP-712 domain and returns `typedData` for `eth_signTypedData_v4` with a 15-minute `deadline`. |
 | `POST /studio/projects/:id/master/submit` | `{ digest, issuer, chainId, signature }`. Requires chain ID 8453 and the signed-in issuer EOA, verifies the signature locally with viem, then sends the same fields to `POST /master-certificates` and stores `uid` and `txHash`. |
-| `POST /studio/projects/:id/master/reconcile` | `{ digest }`. After an unknown outcome: reads the issuer's EAS nonce and the block time from one Base block 3 confirmations deep. Nonce unchanged and block time past the deadline: the attempt is `failed` and signing reopens. Nonce moved: stays blocked until a Licensr admin binds the record. |
+| `POST /studio/projects/:id/master/reconcile` | `{ digest }`. After an unknown outcome: checks chain ID 8453, then reads the issuer's EAS nonce and the block time from one Base block 3 confirmations deep. Nonce unchanged and block time past the deadline: the attempt is `failed` and signing reopens. Nonce past the signed one: the signature can no longer be used but may have written the record; Licensr binds it by transaction, or the attempt is closed. |
+| `POST /studio/projects/:id/master/close` | `{ digest }`. Closes the attempt only when Base (chain ID checked) shows that the signature can no longer be used: nonce past the signed one, or deadline passed with the nonce unchanged. The basis and the issuer go to the history; signing reopens. If the record exists, closing leads to a second certificate, so the screen asks to check base.easscan.org first. |
 
 Review statuses: `submitted` → `returned` / `rejected` / `accrediting` → `accredited`, or `accreditation_failed` or
 `needs_reconciliation`. Only the documented refusals the API returns before it sends a transaction lead to
@@ -136,11 +138,20 @@ row whose attempt is not running in this process shows as `needs_reconciliation`
 Binding by transaction: the cabinet fetches the receipt by `txHash` on Base 8453 and requires a successful status, at
 least 3 confirmations and an `Attested` event of the EAS contract with this UID, the expected schema, attester (Licensr
 for an accreditation, the issuer EOA for a Master Certificate) and recipient. The record must be written no earlier than
-the attempt started, be `revocable`, and match the request: zero `refUID`, methodology, scope and expiry for an
-accreditation; the accreditation as `refUID`, expiry and the signed data for a Master Certificate. If another unresolved
-approval has the same issuer, methodology, scope and expiry, the record cannot be tied to one digest and the bind is
-refused with `bind_ambiguous`; both stay closed until Licensr resolves them outside the cabinet. A record revoked on
-chain is bound with its `revoked` state and keeps issuance closed.
+the attempt started (with 5 minutes of tolerance for the cabinet clock against Base block time), be `revocable`, and
+match the request: zero `refUID`, methodology, scope and expiry for an accreditation; the accreditation as `refUID`,
+expiry and the signed data for a Master Certificate. If another unresolved approval has the same issuer, methodology,
+scope and expiry, the bind is refused with `bind_ambiguous`; both stay closed until Licensr resolves them outside the
+cabinet. A record revoked on chain is bound with its `revoked` state and keeps issuance closed.
+
+Known limit of the accreditation bind: the API request carries no digest or operation ID, so the cabinet proves which
+transaction wrote the UID and that its fields match, not that it came from this approval. Another Licensr accreditation
+with the same fields, written through the same API outside this database, would pass the same checks. The bind is
+therefore the admin's confirmation; the page warns about it and the history records the admin and the transaction.
+A Master Certificate bind has no such gap: the transaction must carry the issuer's submitted signature.
+
+Every status change based on RPC data (reconcile, close, binds, revocation reads) first checks chain ID 8453 on the RPC
+endpoint and changes nothing otherwise.
 
 `assessmentHash` is `hashAssessment(assessmentText)`, the stand's `masterFields` Keccak-256 of the assessment file of the
 approved revision. The file must still match the `assessment.json` SHA-256 in the stored manifest. Criteria come from the
@@ -152,6 +163,10 @@ Issuance states: `signing` → `submitting` → `issued`, `failed` (documented A
 sign again) or `needs_reconciliation` (prepare and submit are blocked until the issuer's check proves the signature
 unused or an admin binds the record). Once a version is `issued`, the cabinet no longer offers to sign it and shows its
 UID; the record state is `valid`, `revoked` or `expired`.
+
+The certification tables need the attempt columns (`attempt_id`, `attempt_started_at`, `revoked_at`, and for issuance
+`signature` and `checked_at`). A database created by an earlier build fails at start with "Incompatible database …
+Start the workspace with an empty DATA_DIR"; there is no migration because no such database was deployed.
 
 Pages: `GET /admin/accreditation` (admin queue with each package's manifest table, decisions and binds by transaction)
 and `GET /master?project=<id>&digest=` (issuer signing screen with links to each accredited version).
@@ -174,8 +189,9 @@ The tests use an in-process API and never touch the network. For the live path:
 6. Open the UID on base.easscan.org: schema `0xe0eebbfa…`, attester the issuer EOA, `refUID` the accreditation UID,
    zero recipient, `assessmentHash` equal to the screen. Save the UID and txHash for acceptance.
 7. On a timeout, do not sign again. Wait for the deadline and press "Check again": an unused signature reopens signing.
-   If the nonce moved, the admin finds the issuer's `Attested` event and binds it on `/admin/accreditation` with its
-   transaction hash.
+   If the nonce moved, look for the issuer's Master Certificate on base.easscan.org. Found: the admin binds it on
+   `/admin/accreditation` with its transaction hash. Not found: the issuer or the admin closes the attempt and the
+   issuer signs again.
 
 ## Sign-in
 
