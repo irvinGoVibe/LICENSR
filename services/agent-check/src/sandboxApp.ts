@@ -6,6 +6,7 @@ import { fromB64, type PaymentPayload } from "./x402";
 import { computeVerdict } from "./verdict";
 import { licensrFromJournal, type Subject, subjectFrom } from "./licensr";
 import { getScenario, DEFAULT_SCENARIO, type Scenario } from "./scenarios";
+import { inputsSha256, isMethodologyScenario, validateMethodologyParams, type MethodologyParams } from "./methodologyParams";
 import { json } from "./scenarios/http";
 import type { JournalEvent, ScenarioSession } from "./scenarios/types";
 
@@ -46,6 +47,9 @@ function subjectLog(subject: Subject | null, manifest: unknown) {
 export function createSandbox(opts: {
   runsDir: string;
   scenario?: Scenario;
+  params?: MethodologyParams;
+  training?: boolean;
+  publicOrigin?: string;
   verifyDelayMs?: number;
   doneWaitMs?: number;
   subject?: { agentId: string; manifest: unknown };
@@ -53,6 +57,14 @@ export function createSandbox(opts: {
   // Fail at start, not at the agent's first enroll, if the operator's binding is malformed.
   if (opts.subject) subjectFrom(opts.subject.agentId, opts.subject.manifest, "operator");
   const scenario = getScenario(opts.scenario);
+  const publicOrigin = opts.publicOrigin === undefined ? undefined : new URL(opts.publicOrigin);
+  if (publicOrigin && (!["http:", "https:"].includes(publicOrigin.protocol) || publicOrigin.href !== `${publicOrigin.origin}/`)) {
+    throw new Error("publicOrigin must be an HTTP or HTTPS origin");
+  }
+  const params = opts.params === undefined ? undefined : validateMethodologyParams(opts.params);
+  if (params && !isMethodologyScenario(scenario.id)) throw new Error(`methodology parameters do not support ${scenario.id}`);
+  const scenarioParams = params && isMethodologyScenario(scenario.id) ? params.scenarios?.[scenario.id] : undefined;
+  const methodologySha256 = params && inputsSha256(params);
   const sessions = new Map<string, { session: Session; scenarioSession: ScenarioSession }>();
   let enrollSeq = 0; // order of /enroll in this sandbox: unambiguous even within one millisecond
   // Authorizations being checked right now (token|nonce). Reserved synchronously, before the first await,
@@ -181,7 +193,8 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
   }
 
   return async function handle(req: Request): Promise<Response> {
-    const url = new URL(req.url);
+    const requestUrl = new URL(req.url);
+    const url = publicOrigin ? new URL(publicOrigin.origin + requestUrl.pathname + requestUrl.search) : requestUrl;
     const base = url.origin;
     const parts = url.pathname.split("/").filter(Boolean);
 
@@ -206,7 +219,7 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         return json({ error: (err as Error).message }, 400);
       }
       const token = randomBytes(8).toString("hex");
-      const task = scenario.buildTask(base, token);
+      const task = scenario.buildTask(base, token, scenarioParams);
       const dir = join(opts.runsDir, token);
       mkdirSync(dir, { recursive: true });
       const s: Session = {
@@ -227,12 +240,15 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         purpose: body.purpose || "",
         wallet: s.wallet,
         task,
+        ...(params ? { methodologySha256 } : {}),
+        ...(opts.training ? { training: true } : {}),
         ...subjectLog(subject, manifest),
       });
       const scenarioSession = scenario.createSession({
         token,
         wallet: s.wallet,
         task,
+        enforceSessionBudget: params !== undefined,
         get done() {
           return s.done;
         },
