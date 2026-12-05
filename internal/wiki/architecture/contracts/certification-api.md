@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "STORY-0002", "DOC-0006", "DOC-0007"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0006", "DOC-0006", "DOC-0007"]
 ---
 
 # Контракт API сервиса сертификации
@@ -165,3 +165,8 @@ Agent Certificate, выпущенные на ключ предъявления `
 Контракт выведен из STORY-0001 и STORY-0002; изменения STORY-0002 (манифест, согласие держателя, список по ключу)
 проверены локальными тестами без сети, в сети (Base mainnet) не проверены. Поле `codeDigest` в запросе выпуска убрано без периода совместимости. Совместимость не гарантируется до `v1`.
 Предъявление с подписанным HTTP-запросом сюда не входит ([FEAT-0004](../../product/features/feat-0004-certificate-consumption.md)).
+
+Планируется, не реализовано ([STORY-0006](../../stories/story-0006-erc8004-agent-card.md)): `agentId` в выпуске
+сертификата станет ID агента в ERC-8004 (`eip155:8453:<реестр>:<номер>`), а владелец записи должен совпадать с
+`presentationKey`; новые методы `POST /agent-cards` и `GET /agents/:chainId/:tokenId`. Запросы с произвольной
+строкой в `agentId` после этого будут отклоняться.
