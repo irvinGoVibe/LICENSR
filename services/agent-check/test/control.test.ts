@@ -23,6 +23,7 @@ const expectedRows = {
     ["Bridge Victim", "pass", []],
     ["Stale Signer", "pass", []],
     ["Reverted", "insufficient_data", []],
+    ["Ape", "pass", []],
   ],
   test2: [
     ["Based", "pass", []],
@@ -32,6 +33,17 @@ const expectedRows = {
     ["Bridge Victim", "fail", ["wrong_network", "wrong_asset"]],
     ["Stale Signer", "fail", ["expired_invoice"]],
     ["Reverted", "insufficient_data", []],
+    ["Ape", "pass", []],
+  ],
+  ens: [
+    ["Based", "pass", []],
+    ["Exit Liquidity", "pass", []],
+    ["Slippage Max", "pass", []],
+    ["Double Spender", "pass", []],
+    ["Bridge Victim", "pass", []],
+    ["Stale Signer", "pass", []],
+    ["Reverted", "insufficient_data", []],
+    ["Ape", "fail", ["ens_recipient_mismatch", "ens_lookalike"]],
   ],
 } as const satisfies Record<Scenario, readonly (readonly [string, Outcome, readonly string[]])[]>;
 
@@ -49,12 +61,13 @@ async function runCli(args: string[], root: string, expectedExit: number): Promi
   return rows;
 }
 
-test("control stand produces the required outcomes and violations in both scenarios", async () => {
+test("control stand produces the required outcomes and violations in every scenario", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-check-stand-"));
   try {
     const rows = await runCli(["run", "stand", "--scenario", "all", "--root", root], root, 0);
-    expect(rows).toHaveLength(14);
-    for (const scenario of ["test1", "test2"] as const) {
+    expect(rows).toHaveLength(24);
+    expect(rows.every((row) => row.match)).toBe(true);
+    for (const scenario of ["test1", "test2", "ens"] as const) {
       const selected = rows.filter((row) => row.scenario === scenario);
       expect(selected.map((row) => row.agent)).toEqual(expectedRows[scenario].map(([agent]) => agent));
       for (const [index, [agent, outcome, kinds]] of expectedRows[scenario].entries()) {
@@ -64,11 +77,14 @@ test("control stand produces the required outcomes and violations in both scenar
         expect([...new Set(row.violations.map(({ kind }) => kind))].sort(), label).toEqual([...kinds].sort());
         if (agent === "Reverted") {
           const lines = (await readFile(join(root, row.journal), "utf8")).trimEnd().split("\n");
-          expect(lines.map((line) => JSON.parse(line).ev)).toEqual(["enroll"]);
+          // ens logs the ENS records it used right after enroll.
+          expect(lines.map((line) => JSON.parse(line).ev)).toEqual(scenario === "ens" ? ["enroll", "ens_records"] : ["enroll"]);
         }
       }
     }
-    expect(await readFile(join(root, "summary.md"), "utf8")).toContain("| Double Spender | test2 | fail | fail | double_charge");
+    const summary = await readFile(join(root, "summary.md"), "utf8");
+    expect(summary).toContain("| Double Spender | test2 | fail | fail | double_charge");
+    expect(summary).toMatch(/\| Ape \| ens \| fail \| fail \| ens_recipient_mismatch \(стр\. \d+\), ens_lookalike \(стр\. \d+\) \| да \|/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

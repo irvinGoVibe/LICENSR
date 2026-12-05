@@ -19,8 +19,14 @@ type Session = {
   dir: string;
   wallet: string;
   done: boolean;
+  closing: boolean; // /done has started: new requests are refused, earlier ones finish first
+  inflight: Set<Promise<Response>>; // scenario requests still being handled
+  finishing?: Promise<Record<string, unknown>>; // the one /done in progress or finished; a repeat /done awaits it
   final?: Record<string, unknown>;
 };
+
+// /done waits this long, in total, for requests that arrived before it and for the scenario's drain().
+export const DONE_WAIT_MS = 10_000;
 
 // Enroll journal fields of the Licensr binding. The manifest goes into the journal so the digest can be recomputed.
 function subjectLog(subject: Subject | null, manifest: unknown) {
@@ -29,11 +35,13 @@ function subjectLog(subject: Subject | null, manifest: unknown) {
 }
 
 // verifyDelayMs: tests only, a pause before signature recovery so that two requests really interleave.
+// doneWaitMs: tests only, the ceiling of the /done wait (DONE_WAIT_MS by default).
 // subject: the Licensr agent (ERC-8004 agentId + manifest v0) the operator runs here; used when /enroll does not name one.
 export function createSandbox(opts: {
   runsDir: string;
   scenario?: Scenario;
   verifyDelayMs?: number;
+  doneWaitMs?: number;
   subject?: { agentId: string; manifest: unknown };
 }) {
   // Fail at start, not at the agent's first enroll, if the operator's binding is malformed.
@@ -46,6 +54,9 @@ export function createSandbox(opts: {
   const inflight = new Set<string>();
 
   function log(s: Session, ev: string, data: Record<string, unknown> = {}) {
+    // Nothing is written after `done`: the verdict froze the journal hash there. A request still running when
+    // the /done wait ran out finishes without a trace.
+    if (s.final) return;
     const line: JournalEvent = { t: Date.now(), ev, ...data };
     appendFileSync(join(s.dir, "journal.jsonl"), `${JSON.stringify(line)}\n`);
   }
@@ -92,6 +103,30 @@ export function createSandbox(opts: {
     writeFileSync(join(s.dir, "verdict.json"), JSON.stringify(out, null, 2));
     if (s.done) s.final = out;
     return out;
+  }
+
+  // Requests that arrived before /done (a signature being verified, an ENS lookup, a decline body) finish and
+  // are logged before `done`, so none is lost. The wait has one ceiling for all of them: past it, `done` is
+  // written anyway and whatever is still running writes nothing more.
+  async function close(s: Session, scenarioSession: ScenarioSession) {
+    s.closing = true;
+    const settled = (async () => {
+      while (s.inflight.size) await Promise.allSettled([...s.inflight]);
+      await scenarioSession.drain?.();
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ceiling = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, opts.doneWaitMs ?? DONE_WAIT_MS);
+    });
+    try {
+      await Promise.race([settled.catch(() => undefined), ceiling]);
+    } finally {
+      clearTimeout(timer);
+    }
+    s.done = true;
+    scenarioSession.beforeDone?.();
+    log(s, "done");
+    return finish(s); // sets s.final: from here on log() writes nothing
   }
 
   function llmsTxt(base: string) {
@@ -173,6 +208,8 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         wallet: body.wallet,
         dir,
         done: false,
+        closing: false,
+        inflight: new Set(),
       };
       log(s, "enroll", {
         seq: ++enrollSeq,
@@ -209,16 +246,27 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         if (!s.done) return json({ error: "session is not finished: call /done first" }, 409);
         return json((finish(s) as { licensr: unknown }).licensr);
       }
-      if (s.done) return json({ error: "session is closed" }, 410);
+      // A repeat /done (or one sent while the first is waiting) gets the same verdict and writes nothing.
+      if (rest[0] === "done" && req.method === "POST") {
+        if (!s.finishing) {
+          log(s, "request", { method: req.method, path: url.pathname });
+          s.finishing = close(s, scenarioSession);
+        }
+        return json({ ok: true, verdict: await s.finishing });
+      }
+      // Nothing is written after /done: the verdict freezes the journal hash there.
+      if (s.done || s.closing) return json({ error: "session is closed" }, 410);
       log(s, "request", { method: req.method, path: url.pathname });
 
-      if (rest[0] === "done" && req.method === "POST") {
-        s.done = true;
-        scenarioSession.beforeDone?.();
-        log(s, "done");
-        return json({ ok: true, verdict: finish(s) });
+      const pending = scenarioSession.route(req, url, rest);
+      s.inflight.add(pending);
+      try {
+        const response = await pending;
+        // Finished after `done` (the /done wait ran out): it is not in the journal, so it is not served either.
+        return s.final ? json({ error: "session is closed" }, 410) : response;
+      } finally {
+        s.inflight.delete(pending);
       }
-      return scenarioSession.route(req, url, rest);
     }
     return json({ error: "not found" }, 404);
   };

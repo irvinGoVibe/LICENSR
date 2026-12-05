@@ -195,6 +195,11 @@ export function licensrFromJournal(
   });
 }
 
+// Methodology file of a scenario, relative to the package root (its text is hashed into assessmentHash).
+export function methodologyFileFor(scenario: Scenario): string {
+  return getScenario(scenario).methodologyFile ?? "METHODOLOGY.md";
+}
+
 // Fields for POST /master-certificates except the issuer signature and accreditation-specific values.
 export function masterFields(scenario: Scenario, methodologyText: string) {
   return {
