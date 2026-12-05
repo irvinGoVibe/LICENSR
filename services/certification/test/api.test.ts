@@ -1,15 +1,19 @@
-import { Signature, Wallet, type BaseWallet } from 'ethers';
+import { Signature, Wallet, keccak256, toUtf8Bytes, type BaseWallet } from 'ethers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/api.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
 import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
-import { reportHash } from '../src/schemas.js';
+import { canonicalJson, reportHash } from '../src/schemas.js';
 import { HOLDER_CONSENT_DOMAIN, HOLDER_CONSENT_TYPES, signHolderConsent } from '../src/consent.js';
 import { digestManifestText, manifestDigest, manifestText, type Manifest } from '../src/manifest.js';
 import { signManifestProfile } from '../src/manifest-profile.js';
 import { publishedManifestPath } from '../src/manifest-store.js';
 import { FakeChain } from './fake-chain.js';
 import { fakeStores } from './fake-store.js';
+import { FakeAgentRegistry } from './fake-agent-registry.js';
+import { formatAgentId, IDENTITY_REGISTRY, signAgentCard } from '../src/erc8004.js';
+import { ChainError } from '../src/eas.js';
+import { readCardMetadata } from '../src/card-metadata.js';
 
 const licensr = Wallet.createRandom();
 const issuer = Wallet.createRandom();
@@ -18,19 +22,22 @@ const holder = Wallet.createRandom();
 const ADMIN = 'test-admin-token';
 const schemaUids = { accreditation: '0x' + 'a1'.repeat(32), master: '0x' + 'b2'.repeat(32), agent: '0x' + 'c3'.repeat(32) };
 const h = (c: string) => '0x' + c.repeat(64);
+const AGENT_ID = formatAgentId(1n);
 const CRITERIA = [
   { key: 'security', title: 'Безопасность', min: 7, max: 10 },
   { key: 'accuracy', title: 'Точность', min: 80, max: 100 },
 ];
 
 let chain: FakeChain;
+let registry: FakeAgentRegistry;
 let app: ReturnType<typeof createApp>;
 let stores: ReturnType<typeof fakeStores>;
 
 function makeApp() {
   return createApp({
-    config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids },
+    config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids, publicUrl: 'https://cert.example/' },
     chain,
+    agentRegistry: registry,
     now: () => chain.now,
     holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k),
     manifestStores: stores,
@@ -40,6 +47,9 @@ function makeApp() {
 beforeEach(() => {
   chain = new FakeChain(licensr.address);
   stores = fakeStores();
+  registry = new FakeAgentRegistry(licensr.address);
+  registry.cards.set(1n, { owner: holder.address, uri: '' });
+  registry.nextId = 2n;
   app = makeApp();
 });
 
@@ -80,9 +90,9 @@ const MANIFEST = {
   permissions: ['read:web'],
 } satisfies Manifest;
 const DIGEST = manifestDigest(MANIFEST);
-const report = (outcome = 'passed', codeDigest = DIGEST) => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: 'agent-7', codeDigest, outcome });
+const report = (outcome = 'passed', codeDigest = DIGEST) => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: AGENT_ID, codeDigest, outcome });
 const agentFields = (masterCertificateUid: string, over: Partial<AgentFields> = {}): AgentFields => ({
-  masterCertificateUid, report: report(), agentId: 'agent-7', manifest: MANIFEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 }, expiresAt: 0, ...over,
+  masterCertificateUid, report: report(), agentId: AGENT_ID, manifest: MANIFEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 }, expiresAt: 0, ...over,
 });
 
 /** Holder consent for the given fields; `consentOver` changes what the holder actually signed. */
@@ -136,9 +146,11 @@ describe('STORY-0005 manifest publication', () => {
   it('retains a private copy after an unknown submission and resumes the exact transaction after restart', async () => {
     const { body, path } = await readyAgent();
     const chainAdvance = vi.spyOn(chain, 'advanceAttestation').mockResolvedValueOnce({ status: 'pending' });
+    const feedback = vi.spyOn(registry, 'certify');
     const before = chain.txCount;
     const pending = await post('/agent-certificates', body);
     expect(pending.status).toBe(202);
+    expect(feedback).not.toHaveBeenCalled();
     const { txHash } = await pending.json();
     expect((await app.request(path)).status).toBe(404);
     app = makeApp();
@@ -150,6 +162,63 @@ describe('STORY-0005 manifest publication', () => {
     expect(chainAdvance.mock.calls[0][0].txHash).toBe(txHash);
     expect((await app.request(path)).status).toBe(200);
     expect(chain.txCount).toBe(before + 1);
+    const replay = await post('/agent-certificates', body);
+    expect(replay.status).toBe(201);
+    const result = await replay.json();
+    expect(result.reputationTxHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(feedback).toHaveBeenCalledExactlyOnceWith(1n, result.uid, `https://cert.example/certificates/${result.uid}/verify`);
+  });
+
+  it('resumes an issuance staged before ERC-8004 support without adding feedback', async () => {
+    const { fields } = await readyAgent();
+    const agentId = 'previously-staged-agent';
+    const legacy = { ...fields, agentId, report: { ...fields.report, agentId } };
+    const body = { ...(await signAgent(await ctx(issuer), legacy)), ...(await consent(legacy)) };
+    const p = agentAttestParams(legacy, schemaUids);
+    const { signature, deadline } = body;
+    const operationId = digestManifestText(canonicalJson({
+      ...p, expirationTime: p.expirationTime.toString(), recipient: p.recipient.toLowerCase(),
+      issuer: issuer.address.toLowerCase(), signature, deadline,
+    }));
+    const transaction = await chain.prepareAttestation(p, issuer.address, signature, BigInt(deadline));
+    await stores.private.create(`issuance/operations/${operationId}.json`, JSON.stringify({
+      transaction, manifest: manifestText(legacy.manifest), codeDigest: DIGEST, reportHash: reportHash(legacy.report), deadline,
+    }));
+
+    const result = await post('/agent-certificates', body);
+    expect(result.status).toBe(201);
+    expect(await result.json()).toMatchObject({ manifestPublication: 'published', reputationTxHash: null });
+    expect(registry.feedback.size).toBe(0);
+  });
+
+  it('allows only one feedback attempt when separate app instances resume the same confirmed issuance', async () => {
+    const { body } = await readyAgent();
+    const certify = registry.certify.bind(registry);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const feedback = vi.spyOn(registry, 'certify').mockImplementationOnce(async (...args) => {
+      await gate;
+      return certify(...args);
+    });
+    const first = post('/agent-certificates', body);
+    const secondApp = makeApp();
+    let secondResult;
+    try {
+      await vi.waitFor(() => expect(feedback).toHaveBeenCalledTimes(1));
+      const second = await secondApp.request('/agent-certificates', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      expect(second.status).toBe(201);
+      secondResult = await second.json();
+      expect(secondResult.reputationTxHash).toBeNull();
+    } finally {
+      release();
+    }
+    const firstResult = await (await first).json();
+    expect(firstResult.uid).toBe(secondResult.uid);
+    expect(firstResult.reputationTxHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(feedback).toHaveBeenCalledTimes(1);
+    expect(registry.txCount).toBe(1);
   });
 
   it('retries publication for an issued UID without sending another transaction', async () => {
@@ -277,7 +346,7 @@ describe('certification API v0', () => {
     const v = await verify(agentUid);
     expect(v).toMatchObject({
       status: 'valid', failedLink: null, reason: null, issuer: issuer.address, scope: 'A',
-      agent: { agentId: 'agent-7', codeDigest: DIGEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 } },
+      agent: { agentId: AGENT_ID, codeDigest: DIGEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 } },
       assessment: { id: 'assess-1', version: '1.0', hash: h('9'), criteria: CRITERIA },
       chain: { accreditation: { uid: accUid, revokedAt: 0 }, master: { uid: masterUid }, agent: { uid: agentUid, reportHash: reportHash(report()) } },
     });
@@ -327,7 +396,7 @@ describe('certification API v0', () => {
   it('report data must match the certificate', async () => {
     const accUid = await accredit();
     const masterUid = (await (await issueMaster(accUid)).json()).uid;
-    const res = await issueAgent(masterUid, { agentId: 'other-agent' });
+    const res = await issueAgent(masterUid, { agentId: formatAgentId(2n) });
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe('report_mismatch');
   });
@@ -441,13 +510,15 @@ describe('certification API v0', () => {
   });
 });
 
-describe('agent binding (STORY-0002)', () => {
-  async function master() {
-    const accUid = await accredit();
-    return (await (await issueMaster(accUid)).json()).uid as string;
-  }
-  const code = async (res: Response) => (await res.json()).error?.code;
+async function master() {
+  const accUid = await accredit();
+  const result = await issueMaster(accUid);
+  expect(result.status).toBe(201);
+  return (await result.json()).uid as string;
+}
+const code = async (res: Response) => (await res.json()).error?.code;
 
+describe('agent binding (STORY-0002)', () => {
   it('[spec:STORY-0002/ac-digest-from-manifest] codeDigest = keccak256(canonical manifest), key order does not matter', async () => {
     const masterUid = await master();
     const res = await issueAgent(masterUid);
@@ -581,5 +652,227 @@ describe('agent binding (STORY-0002)', () => {
     });
     expect(await list(holder.address.toLowerCase())).toEqual([{ uid: h('5'), issuedAt: 42 }]);
     expect(sent!.variables.w).toEqual({ schemaId: { equals: schemaUids.agent }, recipient: { equals: holder.address } });
+  });
+});
+
+describe('STORY-0006 ERC-8004 API', () => {
+  const CARD = { name: 'Relay', description: 'Routes messages', services: [{ name: 'MCP', endpoint: 'https://agent.example/mcp' }] };
+  const signCard = (wallet: BaseWallet = stranger, deadline = Number(chain.now) + 300) => signAgentCard(wallet, CARD, deadline);
+  const profile = async (tokenId = 1n) => (await app.request(`/agents/8453/${tokenId}`)).json();
+
+  it('[spec:STORY-0006/ac-card-issued] issues, populates and transfers the signed card', async () => {
+    const signed = await signCard();
+    const eip712Signature = await stranger.signTypedData({ name: 'Licensr', version: '0', chainId: 8453 }, {
+      AgentCardRequest: [
+        { name: 'agent', type: 'address' }, { name: 'cardHash', type: 'bytes32' }, { name: 'deadline', type: 'uint64' },
+      ],
+    }, { agent: stranger.address, cardHash: keccak256(toUtf8Bytes(canonicalJson(CARD))), deadline: signed.deadline });
+    expect(Signature.from(signed.signature).serialized).toBe(eip712Signature);
+    // Changing JSON key order preserves the signature.
+    const card = { services: CARD.services, description: CARD.description, name: CARD.name };
+    const r = await post('/agent-cards', { ...signed, card });
+    expect(r.status).toBe(201);
+    const result = await r.json();
+    expect(result).toMatchObject({ agentId: formatAgentId(2n), tokenId: '2' });
+    expect(result.txHashes).toHaveLength(3);
+    expect(await registry.ownerOf(2n)).toBe(stranger.address);
+    const uri = await registry.tokenURI(2n);
+    expect(uri).toMatch(/^data:application\/json;base64,/);
+    expect(await readCardMetadata(uri)).toMatchObject({
+      name: CARD.name, description: CARD.description,
+      type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1',
+      active: true, x402Support: false, supportedTrust: ['reputation'],
+      registrations: [{ agentId: 2, agentRegistry: `eip155:8453:${IDENTITY_REGISTRY}` }],
+    });
+    expect((await profile(2n)).card.services).toEqual([
+      ...CARD.services, { name: 'Licensr', endpoint: 'https://cert.example/agents/8453/2', version: 'v0' },
+    ]);
+  });
+
+  it('[spec:STORY-0006/ac-card-invalid] rejects incomplete or unsupported cards before writing', async () => {
+    const signed = await signCard();
+    for (const card of [
+      { ...CARD, name: '  ' }, { ...CARD, description: '' },
+      { ...CARD, services: [] }, { ...CARD, services: Array(21).fill(CARD.services[0]) },
+      { ...CARD, services: [{ name: 'other', endpoint: 'https://agent.example/' }] },
+      { ...CARD, services: [{ name: 'MCP', endpoint: '' }] }, { ...CARD, x402Support: 'yes' },
+    ]) {
+      const r = await post('/agent-cards', { ...signed, card });
+      expect(r.status).toBe(400);
+      expect(await code(r)).toBe('card_invalid');
+    }
+    expect(registry.txCount).toBe(0);
+  });
+
+  it('[spec:STORY-0006/ac-card-foreign-signature] rejects wrong signer, modified card and expired signature', async () => {
+    const signed = await signCard();
+    for (const body of [
+      { ...signed, agent: holder.address },
+      { ...signed, card: { ...CARD, description: 'changed after signing' } },
+      await signCard(stranger, Number(chain.now) - 1),
+    ]) {
+      const r = await post('/agent-cards', body);
+      expect(r.status).toBe(403);
+      expect(await code(r)).toBe('invalid_signature');
+    }
+    expect(registry.txCount).toBe(0);
+  });
+
+  it('[spec:STORY-0006/ac-card-exists] guards existing owners and concurrent requests in one process', async () => {
+    const existing = await post('/agent-cards', await signCard(holder));
+    expect(existing.status).toBe(409);
+    expect(await code(existing)).toBe('card_exists');
+    expect(registry.txCount).toBe(0);
+
+    const signed = await signCard();
+    const two = await Promise.all([post('/agent-cards', signed), post('/agent-cards', signed)]);
+    expect(two.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(registry.txCount).toBe(3);
+  });
+
+  it('reports a partial registration as a chain failure and permits a retry', async () => {
+    vi.spyOn(registry, 'setAgentURI').mockRejectedValueOnce(new ChainError('setAgentURI failed'));
+    const signed = await signCard();
+    const failed = await post('/agent-cards', signed);
+    expect(failed.status).toBe(502);
+    expect(await code(failed)).toBe('chain_unavailable');
+    expect(await registry.ownerOf(2n)).toBe(licensr.address);
+    expect(await registry.balanceOf(stranger.address)).toBe(0n);
+
+    const retry = await post('/agent-cards', signed);
+    expect(retry.status).toBe(201);
+    expect((await retry.json()).tokenId).toBe('3');
+  });
+
+  it('[spec:STORY-0006/ac-cert-agent-format] rejects arbitrary IDs, other networks, registries and out-of-range IDs', async () => {
+    const masterUid = await master();
+    const before = chain.txCount;
+    for (const agentId of [
+      'legacy-agent', AGENT_ID.replace('8453', '1'), `eip155:8453:${stranger.address}:1`,
+      formatAgentId(2n ** 256n), AGENT_ID + ' ',
+    ]) {
+      const r = await issueAgent(masterUid, { agentId, report: { ...report(), agentId } });
+      expect(r.status).toBe(400);
+      expect(await code(r)).toBe('invalid_request');
+    }
+    expect(chain.txCount).toBe(before);
+    expect(registry.txCount).toBe(0);
+  });
+
+  it('[spec:STORY-0006/ac-cert-agent-owner] refuses missing registrations or different owners without writing', async () => {
+    const masterUid = await master();
+    const before = chain.txCount;
+    const agentId = formatAgentId(2n);
+    for (const owner of [undefined, stranger.address]) {
+      if (owner) registry.cards.set(2n, { owner, uri: '' });
+      const r = await issueAgent(masterUid, { agentId, report: { ...report(), agentId } });
+      expect(r.status).toBe(403);
+      expect(await code(r)).toBe('agent_owner_mismatch');
+    }
+    expect(chain.txCount).toBe(before);
+    expect(registry.txCount).toBe(0);
+  });
+
+  it('[spec:STORY-0006/ac-reputation-on-issue] [spec:STORY-0006/ac-reputation-on-revoke] records and revokes certification feedback', async () => {
+    const certify = vi.spyOn(registry, 'certify');
+    const { agentUid, agentBody } = await fullChain();
+    const verifyUrl = `https://cert.example/certificates/${agentUid}/verify`;
+    expect(agentBody.reputationTxHash).toMatch(/^0x/);
+    expect(certify).toHaveBeenCalledWith(1n, agentUid, verifyUrl);
+    expect(registry.feedback.get(agentUid)).toEqual({ tokenId: 1n, verifyUrl, revoked: false });
+
+    const revoked = await post('/revocations', await signRevocation(await ctx(issuer), schemaUids.agent, agentUid));
+    expect(revoked.status).toBe(200);
+    expect((await revoked.json()).reputationTxHash).toMatch(/^0x/);
+    expect(registry.feedback.get(agentUid)?.revoked).toBe(true);
+  });
+
+  it('[spec:STORY-0006/ac-reputation-failure] keeps EAS writes when reputation fails at issuance or revocation', async () => {
+    vi.spyOn(registry, 'certify').mockRejectedValueOnce(new ChainError('feedback unavailable'));
+    const { agentUid, agentBody } = await fullChain();
+    expect(agentBody.reputationTxHash).toBeNull();
+    expect((await verify(agentUid)).status).toBe('valid');
+
+    const second = await fullChain();
+    vi.spyOn(registry, 'revokeCertification').mockRejectedValueOnce(new ChainError('feedback unavailable'));
+    const revoked = await post('/revocations', await signRevocation(await ctx(issuer), schemaUids.agent, second.agentUid));
+    expect(revoked.status).toBe(200);
+    expect((await revoked.json()).reputationTxHash).toBeNull();
+    expect((await verify(second.agentUid)).status).toBe('revoked');
+  });
+
+  it('[spec:STORY-0006/ac-agent-page-levels] shows only this ID and derives trust from verified EAS status', async () => {
+    const masterUid = await master();
+    const legacy = chain.put(agentAttestParams(agentFields(masterUid, { agentId: 'legacy-agent' }), schemaUids), issuer.address);
+    expect((await verify(legacy.uid)).status).toBe('valid');
+    expect(await profile()).toMatchObject({ agentId: AGENT_ID, level: 'self_declared', certificates: [] });
+
+    const otherId = formatAgentId(2n);
+    registry.cards.set(2n, { owner: holder.address, uri: '' });
+    const other = await issueAgent(masterUid, { agentId: otherId, report: { ...report(), agentId: otherId } });
+    expect(other.status).toBe(201);
+    const issued = await issueAgent(masterUid);
+    expect(issued.status).toBe(201);
+    const { uid } = await issued.json();
+    expect(await profile()).toMatchObject({
+      level: 'certified',
+      certificates: [{ uid, status: 'valid', issuer: issuer.address, scope: 'A', results: { security: 8, accuracy: 91 } }],
+    });
+
+    const revoked = await post('/revocations', await signRevocation(await ctx(issuer), schemaUids.agent, uid));
+    expect(revoked.status).toBe(200);
+    expect(await profile()).toMatchObject({ level: 'self_declared', certificates: [{ uid, status: 'revoked' }] });
+    expect((await profile()).certificates).toHaveLength(1);
+  });
+
+  it('[spec:STORY-0006/ac-self-registered] reads a card that arrived directly in the registry', async () => {
+    registry.cards.set(1n, {
+      owner: holder.address,
+      uri: `data:application/json,${encodeURIComponent(JSON.stringify(CARD))}`,
+    });
+    const { agentUid } = await fullChain();
+    expect(await profile()).toMatchObject({ card: CARD, owner: holder.address, level: 'certified', certificates: [{ uid: agentUid }] });
+  });
+
+  it('[spec:STORY-0006/ac-agent-not-found] returns 404 for a missing token or unsupported network', async () => {
+    for (const path of ['/agents/8453/999', '/agents/1/1', '/agents/8453/-1']) {
+      const r = await app.request(path);
+      expect(r.status).toBe(404);
+      expect(await code(r)).toBe('agent_not_found');
+    }
+  });
+
+  it('returns null for unsupported, malformed or private card metadata', async () => {
+    for (const uri of ['ipfs://card', 'data:application/json,not-json', 'https://127.0.0.1/card', 'https://[::1]/card']) {
+      registry.cards.set(1n, { owner: holder.address, uri });
+      expect(await profile()).toMatchObject({ card: null, level: 'self_declared' });
+    }
+  });
+
+  it('keeps token IDs above Number.MAX_SAFE_INTEGER exact from registry through API and registration data', async () => {
+    const tokenId = 9_007_199_254_740_993n;
+    registry.nextId = tokenId;
+    const r = await post('/agent-cards', await signCard());
+    expect(r.status).toBe(201);
+    expect(await r.json()).toMatchObject({ agentId: formatAgentId(tokenId), tokenId: tokenId.toString() });
+    const uri = await registry.tokenURI(tokenId);
+    const json = Buffer.from(uri.split(',')[1], 'base64').toString('utf8');
+    expect(json).toContain(`"agentId":${tokenId},`);
+    expect((await profile(tokenId)).agentId).toBe(formatAgentId(tokenId));
+  });
+
+  it('paginates past the latest 50 certificates for the agent profile', async () => {
+    const { easGraphqlIndexer } = await import('../src/holders.js');
+    const offsets: number[] = [];
+    const list = easGraphqlIndexer(schemaUids.agent, 'https://indexer.example', async (_url, init) => {
+      const { variables } = JSON.parse(String(init!.body)) as { variables: { skip: number } };
+      offsets.push(variables.skip);
+      const attestations = Array.from({ length: variables.skip === 0 ? 50 : 1 }, (_, i) => ({
+        id: '0x' + (variables.skip + i).toString(16).padStart(64, '0'), time: 100,
+      }));
+      return Response.json({ data: { attestations } });
+    });
+    expect(await list(holder.address, { all: true })).toHaveLength(51);
+    expect(offsets).toEqual([0, 50]);
   });
 });

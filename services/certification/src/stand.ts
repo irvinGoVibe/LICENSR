@@ -15,6 +15,7 @@ import {
   type MasterFields,
 } from './requests.js';
 import { STAND_PAGE } from './stand-page.js';
+import { isAgentCard, signAgentCard } from './erc8004.js';
 
 /**
  * Demo stand: one page with three roles (Licensr, issuer, certificant) that walks the whole
@@ -65,11 +66,17 @@ export function mountStand(app: Hono, { config, chain, issuerKey, holderKey }: S
   app.post('/stand/sign', async (c) => {
     if (!authorized(c.req.header('authorization'))) return c.json(denied, 401);
     const { kind, fields } = (await c.req.json()) as { kind: string; fields: Record<string, unknown> };
+    const deadline = Math.floor(Date.now() / 1000) + 3600;
+    if (kind === 'agent-card') {
+      if (!isAgentCard(fields))
+        return c.json({ error: { code: 'card_invalid', message: 'Enter a card name, description and supported service' } }, 400);
+      return c.json(await signAgentCard(holder, fields, deadline));
+    }
     const ctx: SignCtx = {
       delegated: await chain.getDelegated(),
       wallet: issuer,
       nonce: await chain.getNonce(issuer.address),
-      deadline: Math.floor(Date.now() / 1000) + 3600,
+      deadline,
       schemaUids: config.schemaUids,
     };
     if (kind === 'master') return c.json(await signMaster(ctx, fields as unknown as MasterFields));

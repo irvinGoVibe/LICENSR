@@ -15,7 +15,7 @@ approval_ref: null
 feature_ids: ["FEAT-0005", "FEAT-0003"]
 primary_feature: "FEAT-0005"
 feature_exemption: null
-delivery_status: "backlog"
+delivery_status: "in_review"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
@@ -37,11 +37,11 @@ related_ids: ["STORY-0002", "STORY-0004", "DEC-0001", "DOC-0005", "DOC-0006", "D
 - карточка — стандарт ERC-8004 вместо собственной схемы Agent Profile ([FEAT-0005](../product/features/feat-0005-agent-discovery.md#замены-требований));
 - карточку выпускает Licensr и передаёт запись агенту, газ платит Licensr.
 
-## Сейчас → требуется
-- **Карточка.** Сейчас: нет; в FEAT-0005 была своя схема EAS. Требуется: `POST /agent-cards` регистрирует агента в ERC-8004 и передаёт запись ему.
-- **ID агента в сертификате.** Сейчас: `agentId` — произвольная строка ([STORY-0002](story-0002-agent-binding.md)). Требуется: ID в ERC-8004; сертификат выдаётся, только если владелец записи — ключ предъявления.
-- **Страница агента.** Сейчас: проверка только по UID сертификата. Требуется: `GET /agents/:chainId/:tokenId` — карточка, сертификаты, уровень доверия.
-- **Сканер.** Сейчас: сертификация в ERC-8004 не видна. Требуется: запись Licensr в Reputation Registry при выпуске, отзыв записи при отзыве сертификата.
+## Изменение
+- **Карточка.** `POST /agent-cards` регистрирует агента в ERC-8004 и передаёт запись ему.
+- **ID агента в сертификате.** Вместо произвольной строки из [STORY-0002](story-0002-agent-binding.md) выпуск требует ID в ERC-8004. Владельцем записи должен быть ключ предъявления.
+- **Страница агента.** `GET /agents/:chainId/:tokenId` возвращает карточку, сертификаты и уровень доверия.
+- **Репутация.** Licensr публикует запись в Reputation Registry при выпуске и отзывает её при отзыве сертификата.
 
 ## Scope
 
@@ -73,14 +73,14 @@ related_ids: ["STORY-0002", "STORY-0004", "DEC-0001", "DOC-0005", "DOC-0006", "D
 | Подпись агента | EIP-712, домен `{ name: "Licensr", version: "0", chainId: 8453 }`, тип `AgentCardRequest { address agent, bytes32 cardHash, uint64 deadline }`, `cardHash = keccak256(canonicalJson(card))`. Подписал не `agent` или срок прошёл — `403 invalid_signature` |
 | Проверка карточки | Непустые `name` и `description`; от 1 до 20 сервисов с непустыми `name` и `endpoint`; хотя бы один `MCP`, `A2A` или `web`. Иначе `400 card_invalid` |
 | Одна бесплатная | У `agent` уже есть запись в Identity Registry (`balanceOf > 0`) — `409 card_exists`. Своей базы нет |
-| Выпуск | Ключ Licensr: `register()` → `setAgentURI(tokenId, data:…)` → `transferFrom(licensr, agent, tokenId)`. Ответ `201 { agentId, tokenId, txHashes }` |
+| Выпуск | Ключ Licensr: `register()` → `setAgentURI(tokenId, data:…)` → `transferFrom(licensr, agent, tokenId)`. Ответ `201 { agentId, tokenId, txHashes }`, где `tokenId` — десятичная строка, `txHashes` — хеши по порядку |
 | Файл карточки | Поля запроса плюс `type: registration-v1`, `active: true`, `x402Support` (по умолчанию `false`), `registrations: [{ agentId: tokenId, agentRegistry: "eip155:8453:0x8004A169…" }]`, `supportedTrust: ["reputation"]` и сервис `{ name: "Licensr", endpoint: "<PUBLIC_URL>/agents/8453/<tokenId>", version: "v0" }`. Хранится как `data:application/json;base64,…` |
 | Сбой посреди выпуска | `502 chain_unavailable`. Если запись уже зарегистрирована, она остаётся у Licensr; повтор запроса создаёт новую |
 | Сертификат | `agentId` не в формате ID агента — `400 invalid_request`. `ownerOf(tokenId) ≠ presentationKey` или записи нет — `403 agent_owner_mismatch`. Обе проверки — до транзакции |
 | Запись репутации | После выпуска: `giveFeedback(tokenId, 100, 0, "certification", <UID сертификата>, "", "<PUBLIC_URL>/certificates/<UID>/verify", 0x0)` ключом Licensr. Ответ выпуска дополняется `reputationTxHash` |
 | Отзыв записи | После отзыва Agent Certificate: найти запись через `readAllFeedback(tokenId, [licensr], "certification", <UID>, false)` и вызвать `revokeFeedback`. Ответ дополняется `reputationTxHash` |
 | Сбой записи репутации | Выпуск и отзыв сертификата не откатываются: `reputationTxHash: null` |
-| Страница агента | `GET /agents/:chainId/:tokenId`: владелец (`ownerOf`), карточка из `tokenURI` (`data:` и `https:`; иначе `card: null`), сертификаты владельца из индексатора с этим `agentId`, статус каждого через проверку цепочки, `level`: `certified`, если хотя бы один `valid`, иначе `self_declared`. Нет записи или `chainId ≠ 8453` — `404 agent_not_found` |
+| Страница агента | `GET /agents/:chainId/:tokenId`: владелец (`ownerOf`), карточка из `tokenURI`, сертификаты владельца из индексатора с этим `agentId`, статус каждого через проверку цепочки. Правила чтения карточки и статусы ответа описаны в [контракте API](../architecture/contracts/certification-api.md#get-agentschainidtokenid--публичный-профиль-erc-8004) |
 | Новая переменная | `PUBLIC_URL` — внешний адрес сервиса для ссылок в карточке и записи репутации; по умолчанию `https://licensr-certification.vercel.app` |
 
 Ответ страницы агента:
@@ -142,7 +142,7 @@ related_ids: ["STORY-0002", "STORY-0004", "DEC-0001", "DOC-0005", "DOC-0006", "D
 - [Технический контекст](../architecture/technical-context.md): ID агента в Agent Certificate.
 - [Контракт API](../architecture/contracts/certification-api.md) и [схемы EAS](../architecture/contracts/eas-schemas.md): пометка о планируемом формате `agentId`.
 
-При реализации:
+Обновлено в локальной реализации:
 - [Контракт API](../architecture/contracts/certification-api.md): методы `POST /agent-cards`, `GET /agents/:chainId/:tokenId`, правило `agentId`, коды ошибок, `reputationTxHash`.
 - [Схемы EAS](../architecture/contracts/eas-schemas.md): смысл `agentId`; адреса реестров ERC-8004 в таблице сетей.
 - [Развёртывание](../architecture/deployment.md): `PUBLIC_URL`, газ на карточки и записи репутации, шаг стенда.
@@ -153,24 +153,44 @@ related_ids: ["STORY-0002", "STORY-0004", "DEC-0001", "DOC-0005", "DOC-0006", "D
 Linear не подключён. Задачи не создаются; tracking ведётся в Git.
 
 ## Проверка
-Unit-тесты (`vitest`, EAS, индексатор и реестры ERC-8004 заменены фейками в памяти, без сети) на каждый AC;
-сквозной `npm run e2e` и просмотр в 8004scan — в Base mainnet.
+Локальный прогон `npm test` от базового коммита `2c68724` с изменениями STORY-0006
+прошёл 62 теста в 4 файлах. EAS, индексатор и реестры ERC-8004 заменены фейками в памяти.
+`npm run typecheck` прошёл. Сквозной `npm run e2e` и просмотр выпущенной карточки в 8004scan
+ожидают приёмки на Base mainnet. Деплой не выполнялся.
+
+Локальный `GET /stand` вернул форму выпуска и JavaScript, который успешно разобрал Node.js.
+Интерактивная проверка в Safari прервалась при смене активной вкладки.
+
+После интеграции со [STORY-0005](story-0005-manifest-publication.md) запись репутации
+создаётся после подтверждения EAS, в том числе при возобновлении отложенного выпуска.
+Закрытое хранилище резервирует одну попытку для UID и сохраняет полученный хеш.
+Если процесс оборвался после резервирования, повтор запроса не отправляет вторую
+транзакцию, а `reputationTxHash` может остаться `null`. Выпуски, подготовленные до STORY-0006,
+могут завершиться по прежним подписанным запросам.
+
+Интеграционный прогон поверх `c65ba58` прошёл 72 теста в 4 файлах и `npm run typecheck`.
+Проверены возобновление выпуска после `202`, повтор того же запроса с сохранённым UID
+и единственная попытка записи репутации при обработке двумя экземплярами сервиса.
+
+Evidence локального прогона — тесты с метками `[spec:STORY-0006/…]` в
+[api.test.ts](../../../services/certification/test/api.test.ts) и цикл подписи демо-держателем
+в [stand.test.ts](../../../services/certification/test/stand.test.ts).
 
 | AC | Локально | Base mainnet | Evidence |
 |---|---|---|---|
-| STORY-0006/ac-card-issued | not_run | not_run | Проверка ещё не выполнена |
-| STORY-0006/ac-card-in-scanner | — | not_run | Проверка ещё не выполнена |
-| STORY-0006/ac-card-invalid | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-card-foreign-signature | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-card-exists | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-cert-agent-format | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-cert-agent-owner | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-reputation-on-issue | not_run | not_run | Проверка ещё не выполнена |
-| STORY-0006/ac-reputation-on-revoke | not_run | not_run | Проверка ещё не выполнена |
-| STORY-0006/ac-reputation-failure | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-agent-page-levels | not_run | not_run | Проверка ещё не выполнена |
-| STORY-0006/ac-self-registered | not_run | — | Проверка ещё не выполнена |
-| STORY-0006/ac-agent-not-found | not_run | — | Проверка ещё не выполнена |
+| STORY-0006/ac-card-issued | pass | not_run | `201`, владелец, метаданные и три хеша |
+| STORY-0006/ac-card-in-scanner | — | not_run | Требуется карточка в Base mainnet и просмотр в 8004scan |
+| STORY-0006/ac-card-invalid | pass | — | `400` без записи |
+| STORY-0006/ac-card-foreign-signature | pass | — | `403` для чужой подписи, изменения карточки и истёкшего запроса |
+| STORY-0006/ac-card-exists | pass | — | `409` при наличии записи и при повторном запросе в одном процессе |
+| STORY-0006/ac-cert-agent-format | pass | — | `400` для неверных форматов, сетей и реестров |
+| STORY-0006/ac-cert-agent-owner | pass | — | `403` для отсутствующей и принадлежащей другому ключу записи |
+| STORY-0006/ac-reputation-on-issue | pass | not_run | API записывает feedback и возвращает его хеш |
+| STORY-0006/ac-reputation-on-revoke | pass | not_run | API отзывает соответствующий feedback |
+| STORY-0006/ac-reputation-failure | pass | — | При сбое feedback сохраняется выпуск или отзыв в EAS |
+| STORY-0006/ac-agent-page-levels | pass | not_run | `self_declared → certified → self_declared` |
+| STORY-0006/ac-self-registered | pass | — | Выпуск на существующую карточку и профиль с сертификатом |
+| STORY-0006/ac-agent-not-found | pass | — | `404` для отсутствующей записи или другой сети |
 
 ## Выпуск и откат
 Деплой сервиса в Vercel по [deployment](../architecture/deployment.md), перед ним — `PUBLIC_URL`
@@ -189,7 +209,7 @@ Not decided: [scanner-display] Покажет ли 8004scan сервис `Licens
 
 ## Definition of Done
 - [ ] Критерии проверены, evidence сохранено.
-- [ ] Требуемая документация обновлена.
+- [x] Требуемая документация обновлена.
 - [ ] Результат принят, статус выпуска указан отдельно.
 
 ## Пакет изменения

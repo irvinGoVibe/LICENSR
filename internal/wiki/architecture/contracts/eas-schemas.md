@@ -40,9 +40,9 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006"]
 
 `recipient` Agent Certificate — ключ предъявления, подтверждённый подписью согласия держателя (STORY-0002).
 
-`agentId` сейчас — произвольная строка. Планируется ([STORY-0006](../../stories/story-0006-erc8004-agent-card.md)):
-ID агента в Identity Registry ERC-8004 на Base, `eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:<номер>`.
-Строка схемы при этом не меняется.
+Для новых выпусков в локальной реализации [STORY-0006](../../stories/story-0006-erc8004-agent-card.md)
+`agentId` — ID в Identity Registry ERC-8004 на Base, `eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:<номер>`.
+Состояние выпуска фиксируется в Story. Существующие записи читаются из той же схемы.
 
 `criteria` и `results` — канонический JSON (ключи по алфавиту, без пробелов): поля аттестации
 и оценки агента по ним ([контракт API](certification-api.md)).
@@ -57,6 +57,8 @@ ID агента в Identity Registry ERC-8004 на Base, `eip155:8453:0x8004A169
 | Chain ID | `8453` |
 | EAS | `0x4200000000000000000000000000000000000021` |
 | SchemaRegistry | `0x4200000000000000000000000000000000000020` |
+| ERC-8004 Identity Registry | `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` ([реестр](https://basescan.org/address/0x8004A169FB4a3325136EB29fA0ceB6D2e539a432)) |
+| ERC-8004 Reputation Registry | `0x8004BAa17C55a88189AE136b182e5fdA19dE9b63` ([реестр](https://basescan.org/address/0x8004BAa17C55a88189AE136b182e5fdA19dE9b63)) |
 | Публичный RPC | `https://mainnet.base.org` |
 | UID схемы Issuer Accreditation | `0x4f4a158eb0d0042df2a9b83abfc5a2601df9b7ec717f6e5d0e15ed73d1618388` ([tx](https://basescan.org/tx/0x987a7f76bed99804186ed8fdc9b58566cea4010dfc69f4d5435c60b392a57ddd)) |
 | UID схемы Master Certificate | `0xe0eebbfac7ed6842364baab3321401b4c22c0b207f23192a56690c08a8a969a5` ([tx](https://basescan.org/tx/0x9f8b1c3c8ce06d6617da5d25ebd6042cb4ad945b52a166fdbf5cc3fd33206faa)) |

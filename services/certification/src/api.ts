@@ -1,8 +1,9 @@
 import type { Signature } from '@ethereum-attestation-service/eas-sdk';
+import { randomUUID } from 'node:crypto';
 import { ZERO_BYTES32 } from './sdk.js';
 import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import type { AppConfig } from './config.js';
+import { BASE, DEFAULT_PUBLIC_URL, type AppConfig } from './config.js';
 import { ChainError, type Attestation, type Chain } from './eas.js';
 import {
   agentAttestParams,
@@ -40,6 +41,10 @@ import { manifestPublication } from './manifest-publication.js';
 import { ManifestStoreError, publishedManifestPath, type ManifestStores } from './manifest-store.js';
 import { ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, type EnsNames, type NameRecords } from './ens.js';
 import { verifyPage } from './verify-page.js';
+import {
+  agentCardSigner, agentCardURI, formatAgentId, isAgentCard, parseAgentId, parseTokenId, type AgentRegistry,
+} from './erc8004.js';
+import { readCardMetadata } from './card-metadata.js';
 
 // API v0 — internal/wiki/architecture/contracts/certification-api.md
 
@@ -116,6 +121,7 @@ export interface AppDeps {
   manifestStores: ManifestStores;
   cronSecret?: string;
   ens?: EnsNames;
+  agentRegistry?: AgentRegistry;
   certificateTransaction?: (uid: string) => Promise<string | null>;
 }
 
@@ -127,11 +133,68 @@ export function createApp({
   manifestStores,
   cronSecret,
   ens,
+  agentRegistry,
   certificateTransaction = easTransactionLookup(),
 }: AppDeps) {
   const app = new Hono();
   const uids = config.schemaUids;
-  const publication = manifestPublication(manifestStores, chain);
+  const origin = new URL(config.publicUrl ?? DEFAULT_PUBLIC_URL);
+  if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.search || origin.hash)
+    throw new Error('PUBLIC_URL must be an HTTP(S) base URL without credentials, query or fragment');
+  const publicUrl = origin.href.replace(/\/+$/, '');
+
+  // EAS and ERC-8004 use the same sending wallet. Keep multi-transaction operations
+  // and their preflight reads together within this process.
+  let pendingWrite = Promise.resolve();
+  function write<T>(run: () => Promise<T>): Promise<T> {
+    const result = pendingWrite.then(run);
+    pendingWrite = result.then(() => {}, () => {});
+    return result;
+  }
+
+  function registry() {
+    if (!agentRegistry) throw new ApiError(503, 'registry_unavailable', 'ERC-8004 registry is not configured');
+    return agentRegistry;
+  }
+
+  function safe<T>(fn: () => T): T | null {
+    try {
+      return fn();
+    } catch {
+      return null;
+    }
+  }
+
+  async function writeReputation(action: () => Promise<string | null>): Promise<string | null> {
+    try {
+      return await action();
+    } catch {
+      return null;
+    }
+  }
+
+  const publication = manifestPublication(manifestStores, chain, (id, uid) => writeReputation(async () => {
+    const tokenId = parseTokenId(id);
+    if (tokenId === null) return null;
+    const receiptPath = `issuance/reputation-receipts/${uid}.json`;
+    const receipt = await manifestStores.private.read(receiptPath);
+    if (receipt !== null) return JSON.parse(receipt) as string;
+    const erc8004 = registry();
+    const certificate = await chain.getAttestation(uid);
+    if (!certificate || certificate.revocationTime > 0n) return null;
+
+    // A client replay and the publication worker can both resume the same EAS operation.
+    // Reserve one feedback attempt before sending, even when the RPC outcome is uncertain.
+    const attempt = JSON.stringify(randomUUID());
+    if (await manifestStores.private.create(`issuance/reputation-attempts/${uid}.json`, attempt) !== attempt)
+      return null;
+    const txHash = await erc8004.certify(tokenId, uid, `${publicUrl}/certificates/${uid}/verify`);
+    const updated = await chain.getAttestation(uid);
+    if (updated && updated.revocationTime > 0n) await writeReputation(() => erc8004.revokeCertification(tokenId, uid));
+    await manifestStores.private.create(receiptPath, JSON.stringify(txHash)).catch(() => {});
+    return txHash;
+  }));
+
   app.get('/verify', (c) => c.html(verifyPage));
 
   app.onError((err, c) => {
@@ -145,7 +208,7 @@ export function createApp({
     if (err instanceof EnsUnavailable)
       return c.json({ error: { code: 'chain_unavailable', message: err.message } }, 502);
     if (err instanceof ChainError)
-      return c.json({ error: { code: 'chain_unavailable', message: `RPC or EAS failed: ${err.message}` } }, 502);
+      return c.json({ error: { code: 'chain_unavailable', message: `Chain request failed: ${err.message}` } }, 502);
     console.error(err);
     return c.json({ error: { code: 'internal_error', message: 'unexpected error' } }, 500);
   });
@@ -184,13 +247,14 @@ export function createApp({
     const b = await readJson(c);
     const issuer = addr(b, 'issuer');
     const data = encodeAccreditation({ methodologyId: str(b, 'methodologyId'), scope: str(b, 'scope') });
-    const r = await chain.attest({
+    const p = {
       schema: uids.accreditation,
       recipient: issuer,
       expirationTime: BigInt(time(b, 'expiresAt')),
       refUID: ZERO_BYTES32,
       data,
-    });
+    };
+    const r = await write(() => chain.attest(p));
     return c.json(r, 201);
   });
 
@@ -198,7 +262,7 @@ export function createApp({
   app.post('/accreditations/:uid/revoke', async (c) => {
     admin(c);
     const a = await load(c.req.param('uid'), [uids.accreditation], 'accreditation');
-    return c.json(await chain.revoke(uids.accreditation, a.uid), 200);
+    return c.json(await write(() => chain.revoke(uids.accreditation, a.uid)), 200);
   });
 
   // POST /master-certificates — issuer
@@ -221,8 +285,10 @@ export function createApp({
     const p = masterAttestParams(f, uids);
     const signature = sig(b);
     const deadline = BigInt(time(b, 'deadline'));
-    await checkIssuerSignature(issuer, p, signature, deadline);
-    return c.json(await chain.attestByDelegation(p, issuer, signature, deadline), 201);
+    return c.json(await write(async () => {
+      await checkIssuerSignature(issuer, p, signature, deadline);
+      return chain.attestByDelegation(p, issuer, signature, deadline);
+    }), 201);
   });
 
   async function getProfile(masterUid: string): Promise<ManifestProfile> {
@@ -264,6 +330,33 @@ export function createApp({
     const profile = await getProfile(master.uid);
     const body = await readJson(c);
     return c.json({ profileVersion: profile.version, codeDigest: digestManifestText(checkManifest(body.manifest, profile)) });
+  });
+
+  app.post('/agent-cards', async (c) => {
+    const b = await readJson(c);
+    const agent = addr(b, 'agent');
+    const card = b.card;
+    if (!isAgentCard(card))
+      throw new ApiError(400, 'card_invalid', 'card needs a name, description and 1–20 services, including MCP, A2A or web');
+
+    const deadline = time(b, 'deadline');
+    const signature = safe(() => sig(b));
+    const signer = signature && agentCardSigner(agent, card, deadline, signature);
+    if (!signer || !eq(signer, agent))
+      throw new ApiError(403, 'invalid_signature', 'signature does not match the agent and card');
+
+    const issued = await write(async () => {
+      if (BigInt(deadline) < now()) throw new ApiError(403, 'invalid_signature', 'card request has expired');
+      const erc8004 = registry();
+      if (await erc8004.balanceOf(agent) > 0n)
+        throw new ApiError(409, 'card_exists', 'agent already owns an ERC-8004 registration');
+
+      const { tokenId, txHash } = await erc8004.register();
+      const uriTx = await erc8004.setAgentURI(tokenId, agentCardURI(card, tokenId, publicUrl));
+      const transferTx = await erc8004.transfer(tokenId, agent);
+      return { agentId: formatAgentId(tokenId), tokenId: tokenId.toString(), txHashes: [txHash, uriTx, transferTx] };
+    });
+    return c.json(issued, 201);
   });
 
   // POST /agent-certificates — issuer
@@ -308,35 +401,44 @@ export function createApp({
       ...p, expirationTime: p.expirationTime.toString(), recipient: p.recipient.toLowerCase(),
       issuer: issuer.toLowerCase(), signature, deadline,
     }));
-    let issue = await publication.getIssue(id);
-    checkHolderConsent(b, f, codeDigest, issuer, issue === null);
-    if (!issue) {
-      try {
-        const acc = await chain.getAttestation(master.refUID);
-        if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
-        checkParents({ accreditation: acc, master }, issuer);
-        if (deadline && BigInt(deadline) < now())
-          throw new ApiError(403, 'invalid_signature', 'issuer signature has expired');
-        await checkIssuerSignature(issuer, p, signature, BigInt(deadline));
-        const pinned = JSON.parse(await manifestStores.private.create(profilePath(master.uid), canonicalJson(profile))) as ManifestProfile;
-        checkManifest(f.manifest, pinned);
-        const transaction = await chain.prepareAttestation(p, issuer, signature, BigInt(deadline));
-        issue = await publication.rememberIssue(id, {
-          transaction, manifest: json, codeDigest, reportHash: reportHash(report), deadline,
-        });
-      } catch (error) {
-        // An identical submission may have won the race while this one validated or estimated gas.
-        issue = await publication.getIssue(id);
-        if (!issue) throw error;
+    const tokenId = parseAgentId(f.agentId);
+    const result = await write(async () => {
+      let issue = await publication.getIssue(id);
+      checkHolderConsent(b, f, codeDigest, issuer, issue === null);
+      if (!issue) {
+        if (tokenId === null) throw bad('agentId must be a Base ERC-8004 Identity Registry ID');
+        try {
+          const [acc, currentMaster] = await Promise.all([
+            chain.getAttestation(master.refUID), load(master.uid, [uids.master], 'master certificate'),
+          ]);
+          if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
+          checkParents({ accreditation: acc, master: currentMaster }, issuer);
+          if (deadline && BigInt(deadline) < now())
+            throw new ApiError(403, 'invalid_signature', 'issuer signature has expired');
+          await checkIssuerSignature(issuer, p, signature, BigInt(deadline));
+          const owner = await registry().ownerOf(tokenId);
+          if (!owner || !eq(owner, f.presentationKey))
+            throw new ApiError(403, 'agent_owner_mismatch', 'presentationKey must own the ERC-8004 registration');
+          const pinned = JSON.parse(await manifestStores.private.create(profilePath(master.uid), canonicalJson(profile))) as ManifestProfile;
+          checkManifest(f.manifest, pinned);
+          const transaction = await chain.prepareAttestation(p, issuer, signature, BigInt(deadline));
+          issue = await publication.rememberIssue(id, {
+            transaction, manifest: json, codeDigest, reportHash: reportHash(report), deadline, agentTokenId: tokenId.toString(),
+          });
+        } catch (error) {
+          // An identical submission may have won the race while this one validated or estimated gas.
+          issue = await publication.getIssue(id);
+          if (!issue) throw error;
+        }
       }
-    }
-    const result = await publication.advance(id, issue, true);
+      return publication.advance(id, issue, true);
+    });
     if (result.status === 'failed')
       throw new ApiError(502, 'issuance_failed', 'The stored issuance transaction failed. Sign a new issuance request.');
     if (result.status === 'pending') return c.json({ issuanceStatus: 'pending', txHash: result.txHash }, 202);
     return c.json({
       uid: result.uid, txHash: result.txHash, reportHash: result.reportHash,
-      codeDigest: result.codeDigest, manifestPublication: result.manifestPublication,
+      codeDigest: result.codeDigest, manifestPublication: result.manifestPublication, reputationTxHash: result.reputationTxHash,
     }, 201);
   });
 
@@ -361,7 +463,7 @@ export function createApp({
 
   app.get('/internal/manifest-publication/retry', async (c) => {
     if (!cronSecret || c.req.header('authorization') !== `Bearer ${cronSecret}`) admin(c);
-    return c.json(await publication.retryPending());
+    return c.json(await write(() => publication.retryPending()));
   });
 
   app.get('/manifests/:codeDigest', async (c) => {
@@ -390,14 +492,34 @@ export function createApp({
     const deadline = BigInt(time(b, 'deadline'));
     const a = await load(uid, [uids.master, uids.agent], 'certificate');
     if (!eq(a.attester, issuer)) throw new ApiError(403, 'issuer_not_accredited', `certificate is not signed by ${issuer}`);
-    const [delegated, nonce] = await Promise.all([chain.getDelegated(), chain.getNonce(issuer)]);
-    if (!verifyRevokeSignature(delegated, issuer, revokeMessage(a.schema, uid, nonce, deadline), signature))
-      throw new ApiError(403, 'invalid_signature', 'signature does not match request data, issuer or current nonce');
-    return c.json(await chain.revokeByDelegation(a.schema, uid, issuer, signature, deadline), 200);
+    const result = await write(async () => {
+      const [delegated, nonce] = await Promise.all([chain.getDelegated(), chain.getNonce(issuer)]);
+      if (!verifyRevokeSignature(delegated, issuer, revokeMessage(a.schema, uid, nonce, deadline), signature))
+        throw new ApiError(403, 'invalid_signature', 'signature does not match request data, issuer or current nonce');
+      const r = await chain.revokeByDelegation(a.schema, uid, issuer, signature, deadline);
+      const agent = eq(a.schema, uids.agent) ? safe(() => decodeAgent(a.data)) : null;
+      const tokenId = agent ? parseAgentId(agent.agentId) : null;
+      const reputationTxHash = tokenId === null ? null : await writeReputation(() => registry().revokeCertification(tokenId, uid));
+      return { ...r, reputationTxHash };
+    });
+    return c.json(result, 200);
   });
 
   async function readCertificate(uid: string, scope?: string) {
     const agent = await load(uid, [uids.agent], 'agent certificate');
+    const certificate = await verifyCertificate(agent, scope);
+    const { body } = certificate;
+    const digest = body.agent.codeDigest;
+    const publicText = digest ? await manifestStores.public.read(publishedManifestPath(digest)).catch((error) => {
+      if (error instanceof ManifestStoreError) return null;
+      throw error;
+    }) : null;
+    const manifestMatches = publicText === null ? null : digestManifestText(publicText) === digest;
+    const manifest = manifestMatches && publicText !== null ? parseJson<Manifest>(publicText) : null;
+    return { ...certificate, body: { ...body, agent: { ...body.agent, manifest, manifestMatches } } };
+  }
+
+  async function verifyCertificate(agent: Attestation, scope?: string) {
     const master = await chain.getAttestation(agent.refUID);
     const accreditation = master ? await chain.getAttestation(master.refUID) : null;
     const r = verifyChain(
@@ -405,19 +527,7 @@ export function createApp({
       { licensrAddress: config.licensrAddress, schemaUids: uids, now: now(), scope: scope || undefined },
     );
 
-    const safe = <T>(fn: () => T): T | null => {
-      try {
-        return fn();
-      } catch {
-        return null;
-      }
-    };
     const ag = safe(() => decodeAgent(agent.data));
-    const publicText = ag ? await manifestStores.public.read(publishedManifestPath(ag.codeDigest)).catch((error) => {
-      if (error instanceof ManifestStoreError) return null;
-      throw error;
-    }) : null;
-    const manifestMatches = publicText === null ? null : digestManifestText(publicText) === ag?.codeDigest;
     const m = master && eq(master.schema, uids.master) ? safe(() => decodeMaster(master.data)) : null;
     const accData = accreditation && eq(accreditation.schema, uids.accreditation) ? safe(() => decodeAccreditation(accreditation.data)) : null;
     const link = (a: Attestation | null) =>
@@ -430,8 +540,6 @@ export function createApp({
       agent: {
         agentId: ag?.agentId ?? null,
         codeDigest: ag?.codeDigest ?? null,
-        manifest: manifestMatches && publicText !== null ? parseJson<Manifest>(publicText) : null,
-        manifestMatches,
         presentationKey: agent.recipient,
         results: ag ? parseJson<Results>(ag.results) : null,
       },
@@ -444,6 +552,43 @@ export function createApp({
     };
     return { agent, accreditation, body };
   }
+
+  app.get('/agents/:chainId/:tokenId', async (c) => {
+    const notFound = () => new ApiError(404, 'agent_not_found', 'ERC-8004 registration not found on Base');
+    const tokenId = parseTokenId(c.req.param('tokenId'));
+    if (c.req.param('chainId') !== String(BASE.chainId) || tokenId === null) throw notFound();
+
+    const erc8004 = registry();
+    const owner = await erc8004.ownerOf(tokenId);
+    if (!owner) throw notFound();
+    const [card, listed] = await Promise.all([
+      erc8004.tokenURI(tokenId).then(readCardMetadata),
+      holderIndexer(owner, { all: true }),
+    ]);
+
+    const agentCertificate = async (uid: string) => {
+      if (!BYTES32.test(uid)) return null;
+      const a = await chain.getAttestation(uid);
+      if (!a || !eq(a.schema, uids.agent) || !eq(a.recipient, owner)) return null;
+      const fields = safe(() => decodeAgent(a.data));
+      if (!fields || parseAgentId(fields.agentId) !== tokenId) return null;
+      const { body } = await verifyCertificate(a);
+      return { uid: a.uid, status: body.status, issuer: body.issuer, scope: body.scope, results: body.agent.results };
+    };
+
+    const certificates = [];
+    const ids = [...new Set(listed.map(({ uid }) => uid.toLowerCase()))];
+    for (let offset = 0; offset < ids.length; offset += 10) {
+      const batch = await Promise.all(ids.slice(offset, offset + 10).map(agentCertificate));
+      certificates.push(...batch.filter((certificate) => certificate !== null));
+    }
+
+    return c.json({
+      agentId: formatAgentId(tokenId), owner, card,
+      level: certificates.some(({ status }) => status === 'valid') ? 'certified' : 'self_declared',
+      certificates,
+    });
+  });
 
   type CertificateCheck = Awaited<ReturnType<typeof readCertificate>>;
 

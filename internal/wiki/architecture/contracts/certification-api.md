@@ -43,17 +43,22 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 |---|---|---|
 | 400 | `invalid_request` | Нет поля или неверный формат |
 | 400 | `manifest_invalid` | Манифест агента не проходит проверку формы |
+| 400 | `card_invalid` | Описание или сервисы карточки ERC-8004 не проходят проверку формы |
 | 401 | `unauthorized` | Нет или неверный admin-токен |
-| 403 | `invalid_signature` | Подпись не сходится с данными или `issuer` |
+| 403 | `invalid_signature` | Подпись не сходится с данными или адресом подписанта либо истекла |
 | 403 | `holder_consent_invalid` | Нет согласия держателя, оно просрочено, подписано не `presentationKey` или на другие данные |
 | 403 | `issuer_not_accredited` | Эмитент не совпадает с `recipient` аккредитации или не подписал родительскую запись |
+| 403 | `agent_owner_mismatch` | Запись ERC-8004 отсутствует или принадлежит другому ключу |
 | 404 | `not_found` | UID не существует или схема не наша |
+| 404 | `agent_not_found` | Запись ERC-8004 отсутствует или сеть не Base mainnet |
+| 409 | `card_exists` | Адрес уже владеет записью в Identity Registry |
 | 422 | `report_not_passed` | Исход отчёта не `passed` |
 | 422 | `report_mismatch` | Данные отчёта не совпадают с данными сертификата |
 | 422 | `results_invalid` | Оценки не совпадают с полями Master Certificate или вне `min`/`max` |
 | 422 | `parent_invalid` | Родительская запись отозвана, истекла или вне области |
-| 502 | `chain_unavailable` | RPC или EAS не отвечает |
+| 502 | `chain_unavailable` | Ошибка RPC, EAS или реестра ERC-8004 |
 | 502 | `indexer_unavailable` | Индексатор EAS GraphQL не отвечает |
+| 503 | `registry_unavailable` | В экземпляре сервиса не настроен клиент ERC-8004 |
 
 ## Методы
 
@@ -82,12 +87,37 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 Иначе `400 invalid_request`. В EAS пишется канонический JSON списка.
 `201 { "uid": "0x…", "txHash": "0x…" }`.
 
+### `POST /agent-cards` — подписывает агент, газ оплачивает Licensr
+
+```json
+{
+  "agent": "0x…",
+  "card": {
+    "name": "Relay", "description": "Маршрутизация сообщений",
+    "services": [{ "name": "MCP", "endpoint": "https://agent.example/mcp" }]
+  },
+  "deadline": 1796475600,
+  "signature": { "v": 27, "r": "0x…", "s": "0x…" }
+}
+```
+
+Тип EIP-712 `AgentCardRequest { address agent, bytes32 cardHash, uint64 deadline }` использует
+домен `{ name: "Licensr", version: "0", chainId: 8453 }`. Поле `cardHash` равно
+`keccak256` UTF-8 канонического JSON карточки. Помощник подписи — `signAgentCard` в
+`src/erc8004.ts`. Карточка имеет от 1 до 20 сервисов с именем и endpoint. Среди имён
+должно быть `MCP`, `A2A` или `web`. Необязательные поля карточки — `image`, `x402Support` и `tags`.
+
+После подтверждения регистрации, записи `tokenURI` и передачи записи агенту сервис возвращает
+`201 { agentId, tokenId, txHashes }`. `tokenId` — десятичная строка, `txHashes` содержит
+хеши трёх транзакций по порядку. При частичном сбое незавершённая запись может остаться у Licensr.
+Перед повтором проверьте, принадлежит ли регистрация адресу агента.
+
 ### `POST /agent-certificates` — эмитент
 ```json
 {
   "masterCertificateUid": "0x…",
   "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed" },
-  "agentId": "string", "presentationKey": "0x…", "expiresAt": 0,
+  "agentId": "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:123", "presentationKey": "0x…", "expiresAt": 0,
   "manifest": {
     "model": { "provider": "anthropic", "snapshot": "claude-sonnet-5-5-20261101" },
     "systemPromptHash": "0x…", "orchestrationHash": "0x…",
@@ -106,12 +136,12 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 иначе `400 manifest_invalid`. Сервис сам считает `codeDigest = keccak256(canonicalJson(manifest))`
 (функция `manifestDigest` в `src/manifest.ts`) и пишет его в сертификат; поле `codeDigest` в запросе не принимается.
 Перед канонизацией хеши `systemPromptHash`, `orchestrationHash` и `knowledge[].hash`
-приводятся к нижнему регистру. В текущем сервисе манифест не хранится.
+приводятся к нижнему регистру. Валидация и публикация описаны в разделе
+[«Публикация манифеста»](#публикация-манифеста).
 
-**Согласие держателя.** Держатель ключа предъявления подписывает EIP-712:
-домен `{ name: "Licensr", version: "0", chainId: 8453 }` (без `verifyingContract`), тип
-`HolderConsent { bytes32 masterCertificateUid, string agentId, bytes32 codeDigest, address issuer, uint64 deadline }`,
-где `codeDigest` — хеш манифеста, `deadline` = `holderDeadline` запроса. Подпись передаётся в `holderSignature`.
+**Согласие держателя.** Держатель ключа предъявления подписывает EIP-712 `HolderConsent`
+по действующей [схеме согласия на выпуск и публикацию](#публикация-манифеста).
+`codeDigest` — хеш манифеста, `deadline` = `holderDeadline` запроса. Подпись передаётся в `holderSignature`.
 Адрес подписавшего должен равняться `presentationKey`, `holderDeadline` не должен пройти;
 иначе `403 holder_consent_invalid`. Помощник подписи — `signHolderConsent` в `src/consent.ts`.
 Согласие проверяется до отправки транзакции и нигде не хранится.
@@ -122,14 +152,23 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 в пределах `min`/`max`, иначе `422 results_invalid`; согласие держателя. В EAS пишется канонический JSON оценок.
 `reportHash` = `keccak256` канонического JSON отчёта (ключи по алфавиту, без пробелов).
 Отчёт в MVP — тестовый JSON; сервис его не хранит.
-`201 { "uid": "0x…", "txHash": "0x…", "reportHash": "0x…" }`.
+В локальной реализации [STORY-0006](../../stories/story-0006-erc8004-agent-card.md) `agentId`
+должен быть ID в Identity Registry на Base, а владелец записи — совпадать с `presentationKey`.
+Когда EAS подтверждает выпуск, включая возобновление после `202`, Licensr публикует запись
+со значением `100`, тегами `certification` и UID сертификата, и URL проверки.
+Ответ `201` также содержит `reputationTxHash`. Повтор того же выпуска переиспользует
+сохранённый хеш. Пока запись выполняется или если подтверждённого хеша нет, поле равно
+`null`, результат EAS сохраняется.
 
 ### `POST /revocations` — эмитент
 ```json
 { "uid": "0x…", "issuer": "0x…", "signature": { "v": 0, "r": "0x…", "s": "0x…" }, "deadline": 0 }
 ```
 Только для Master Certificate и Agent Certificate, `attester` которых = `issuer`.
-`200 { "uid": "0x…", "txHash": "0x…" }`.
+В локальной реализации STORY-0006 после EAS-отзыва Agent Certificate сервис отзывает соответствующую
+запись Licensr в Reputation Registry. Ответ `200 { uid, txHash, reputationTxHash }`. Поле
+`reputationTxHash` равно `null` для Master Certificate, сертификатов без связанной записи и при сбое
+отзыва записи репутации. Результат EAS сохраняется.
 
 ### `GET /holders/:address/certificates` — публичный
 Agent Certificate, выпущенные на ключ предъявления `address`: последние 50, новые первыми.
@@ -139,6 +178,16 @@ Agent Certificate, выпущенные на ключ предъявления `
 { "certificates": [ { "uid": "0x…", "issuedAt": 0 } ] }
 ```
 Ключ без сертификатов — пустой список. Неверный адрес — `400 invalid_request`; индексатор недоступен — `502 indexer_unavailable`.
+
+### `GET /agents/:chainId/:tokenId` — публичный профиль ERC-8004
+
+`200 { agentId, owner, card, level, certificates }`. `owner` — текущий владелец записи. `card` —
+JSON-объект из `tokenURI` (`data:application/json` или публичный HTTPS без перенаправлений).
+Неподдерживаемые, недоступные и невалидные данные карточки возвращаются как `null`. Список содержит
+сертификаты текущего владельца с совпадающим `agentId`. Для каждой записи сервис возвращает
+`{ uid, status, issuer, scope, results }` после проверки цепочки EAS. `level` равен `certified` при
+наличии хотя бы одного `valid` и `self_declared` в остальных случаях. Список зависит от задержки
+индексатора EAS. Проверка ранее выданных сертификатов с произвольным `agentId` доступна по UID.
 
 ### `GET /certificates/:uid/verify?scope=` — публичный
 `200` для любого найденного сертификата агента, включая недействительный:
@@ -193,16 +242,13 @@ Agent Certificate, выпущенные на ключ предъявления `
 проверены локальными тестами без сети, в сети (Base mainnet) не проверены. Поле `codeDigest` в запросе выпуска убрано без периода совместимости. Совместимость не гарантируется до `v1`.
 Предъявление с подписанным HTTP-запросом сюда не входит ([FEAT-0004](../../product/features/feat-0004-certificate-consumption.md)).
 
-Планируется, не реализовано ([STORY-0006](../../stories/story-0006-erc8004-agent-card.md)): `agentId` в выпуске
-сертификата станет ID агента в ERC-8004 (`eip155:8453:<реестр>:<номер>`), а владелец записи должен совпадать с
-`presentationKey`; новые методы `POST /agent-cards` и `GET /agents/:chainId/:tokenId`. Запросы с произвольной
-строкой в `agentId` после этого будут отклоняться.
+Состояние выпуска STORY-0006 и evidence Base mainnet фиксируются в
+[Story](../../stories/story-0006-erc8004-agent-card.md#проверка).
 
 ## Публикация манифеста
 
-Изменения [STORY-0005](../../stories/story-0005-manifest-publication.md) описаны
-для локальной ветки. Подтверждение развёртывания относится к предыдущей версии,
-описанной выше.
+Выпуск [STORY-0005](../../stories/story-0005-manifest-publication.md) описан
+в [REL-0001](../../releases/rel-0001-manifest-publication.md).
 
 - `GET /master-certificates/:uid/manifest-profile` возвращает `assessmentId`,
   `assessmentVersion`, `profile` и команду `generator`.

@@ -8,20 +8,32 @@ export interface ManifestIssue {
   codeDigest: string;
   reportHash: string;
   deadline: number;
+  /** Present for issuances validated against ERC-8004. Older operations can still be resumed. */
+  agentTokenId?: string;
 }
 
 type Resolution = { status: 'failed' } | ({ status: 'confirmed' } & WriteResult);
 export type IssueProgress =
   | { status: 'pending'; txHash: string }
   | { status: 'failed'; txHash: string }
-  | (WriteResult & { status: 'confirmed'; manifestPublication: 'published' | 'pending'; reportHash: string; codeDigest: string });
+  | (WriteResult & {
+    status: 'confirmed';
+    manifestPublication: 'published' | 'pending';
+    reportHash: string;
+    codeDigest: string;
+    reputationTxHash: string | null;
+  });
 
 const operationPath = (id: string) => `issuance/operations/${id}.json`;
 const resolutionPath = (id: string) => `issuance/resolutions/${id}.json`;
 const pendingPrefix = 'issuance/pending/';
 const pendingPath = (id: string) => `${pendingPrefix}${id}.json`;
 
-export function manifestPublication(stores: ManifestStores, chain: Chain) {
+export function manifestPublication(
+  stores: ManifestStores,
+  chain: Chain,
+  certify: (tokenId: string, uid: string) => Promise<string | null>,
+) {
   async function getIssue(id: string): Promise<ManifestIssue | null> {
     const text = await stores.private.read(operationPath(id));
     return text === null ? null : JSON.parse(text) as ManifestIssue;
@@ -53,7 +65,7 @@ export function manifestPublication(stores: ManifestStores, chain: Chain) {
       } catch (error) {
         // The worker can reconstruct a confirmed result from the immutable raw transaction.
         if (!(error instanceof ManifestStoreError) || resolved.status === 'failed') throw error;
-        return { ...resolved, codeDigest, reportHash, manifestPublication: 'pending' };
+        return { ...resolved, codeDigest, reportHash, manifestPublication: 'pending', reputationTxHash: null };
       }
     }
 
@@ -62,6 +74,7 @@ export function manifestPublication(stores: ManifestStores, chain: Chain) {
       return { status: 'failed', txHash: transaction.txHash };
     }
 
+    const reputationTxHash = issue.agentTokenId === undefined ? null : await certify(issue.agentTokenId, resolved.uid);
     let manifestPublication: 'published' | 'pending' = 'pending';
     try {
       const path = publishedManifestPath(codeDigest);
@@ -75,7 +88,7 @@ export function manifestPublication(stores: ManifestStores, chain: Chain) {
     } catch (error) {
       if (!(error instanceof ManifestStoreError)) throw error;
     }
-    return { ...resolved, codeDigest, reportHash, manifestPublication };
+    return { ...resolved, codeDigest, reportHash, manifestPublication, reputationTxHash };
   }
 
   async function retryPending() {

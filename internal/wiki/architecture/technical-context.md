@@ -97,7 +97,7 @@ ID агента в Licensr с опциональной связью с ERC-8004.
 запись в Identity Registry ERC-8004, её владелец — ключ предъявления; карточку агента
 выпускает Licensr и передаёт запись агенту. Результат сертификации дублируется записью
 в Reputation Registry ERC-8004 ([FEAT-0005](../product/features/feat-0005-agent-discovery.md),
-[STORY-0006](../stories/story-0006-erc8004-agent-card.md), не реализовано).
+[STORY-0006](../stories/story-0006-erc8004-agent-card.md), локальная реализация).
 
 ## Вопросы к проектированию
 

@@ -4,6 +4,7 @@ import { createApp } from '../src/api.js';
 import { mountStand } from '../src/stand.js';
 import { FakeChain } from './fake-chain.js';
 import { fakeStores } from './fake-store.js';
+import { FakeAgentRegistry } from './fake-agent-registry.js';
 
 const licensr = Wallet.createRandom();
 const issuer = Wallet.createRandom();
@@ -11,6 +12,7 @@ const holder = Wallet.createRandom();
 const ADMIN = 'test-admin-token';
 const schemaUids = { accreditation: '0x' + 'a1'.repeat(32), master: '0x' + 'b2'.repeat(32), agent: '0x' + 'c3'.repeat(32) };
 const h = (c: string) => '0x' + c.repeat(64);
+const CARD = { name: 'Demo holder agent', description: 'Stand test agent', services: [{ name: 'web', endpoint: 'https://agent.example' }] };
 const manifest = {
   model: { provider: 'anthropic', snapshot: 's-1' }, systemPromptHash: h('1'), tools: [], knowledge: [], orchestrationHash: h('2'), config: {}, permissions: [],
 };
@@ -18,7 +20,8 @@ const manifest = {
 function setup() {
   const chain = new FakeChain(licensr.address);
   const config = { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids };
-  const app = createApp({ config, chain, now: () => chain.now, holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k), manifestStores: fakeStores() });
+  const agentRegistry = new FakeAgentRegistry(licensr.address);
+  const app = createApp({ config, chain, agentRegistry, now: () => chain.now, manifestStores: fakeStores(), holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k) });
   mountStand(app, { config, chain, issuerKey: issuer.privateKey, holderKey: holder.privateKey });
   const call = async (method: string, path: string, body?: unknown, admin = false) => {
     const res = await app.request(path, {
@@ -29,7 +32,14 @@ function setup() {
     return { status: res.status, json: await res.json() };
   };
   const sign = async (kind: string, fields: unknown) => (await call('POST', '/stand/sign', { kind, fields }, true)).json;
-  return { app, call, sign };
+  const register = async () => {
+    const card = await call('POST', '/agent-cards', await sign('agent-card', CARD));
+    expect(card.status).toBe(201);
+    const page = await call('GET', `/agents/8453/${card.json.tokenId}`);
+    expect(page.json).toMatchObject({ owner: holder.address, card: { name: CARD.name }, level: 'self_declared' });
+    return card.json.agentId as string;
+  };
+  return { app, call, sign, register };
 }
 
 describe('demo stand', () => {
@@ -42,15 +52,17 @@ describe('demo stand', () => {
     expect(html).toContain('A change to the code or settings described here requires a new assessment');
     expect(html).toContain('id="manifest-publication-consent"');
     expect(html).toContain('This certificate covers the version shown above.');
+    expect(html).toContain('Issue an ERC-8004 agent card');
     expect((await call('GET', '/stand/info')).status).toBe(401);
     expect((await call('POST', '/stand/sign', { kind: 'master', fields: {} })).status).toBe(401);
+    expect((await call('POST', '/stand/sign', { kind: 'agent-card', fields: CARD })).status).toBe(401);
     expect((await call('GET', '/stand/info', undefined, true)).json).toEqual({
       licensr: licensr.address, issuer: issuer.address, holder: holder.address,
     });
   });
 
   it('walks the whole chain through the real API and revokes it', async () => {
-    const { call, sign } = setup();
+    const { call, sign, register } = setup();
     const acc = await call('POST', '/accreditations', { issuer: issuer.address, methodologyId: 'm', scope: 'A', expiresAt: 0 }, true);
     expect(acc.status).toBe(201);
 
@@ -59,18 +71,19 @@ describe('demo stand', () => {
     }));
     expect(master.status).toBe(201);
 
+    const agentId = await register();
     const agent = await call('POST', '/agent-certificates', await sign('agent', {
       masterCertificateUid: master.json.uid,
-      report: { assessmentId: 'a', assessmentVersion: '1.0', agentId: 'x', outcome: 'passed' },
-      agentId: 'x', manifest, presentationKey: holder.address, results: { q: 3 }, expiresAt: 0,
+      report: { assessmentId: 'a', assessmentVersion: '1.0', agentId, outcome: 'passed' },
+      agentId, manifest, presentationKey: holder.address, results: { q: 3 }, expiresAt: 0,
     }));
     expect(agent.status).toBe(201);
 
     // the stand holder key cannot consent for someone else's key
     const foreign = await call('POST', '/agent-certificates', await sign('agent', {
       masterCertificateUid: master.json.uid,
-      report: { assessmentId: 'a', assessmentVersion: '1.0', agentId: 'x', outcome: 'passed' },
-      agentId: 'x', manifest, presentationKey: Wallet.createRandom().address, results: { q: 3 }, expiresAt: 0,
+      report: { assessmentId: 'a', assessmentVersion: '1.0', agentId, outcome: 'passed' },
+      agentId, manifest, presentationKey: Wallet.createRandom().address, results: { q: 3 }, expiresAt: 0,
     }));
     expect(foreign.status).toBe(403);
     expect(foreign.json.error.code).toBe('holder_consent_invalid');
@@ -108,7 +121,7 @@ describe('stand typed data for an external wallet', () => {
 
 describe('stand typed data for an agent certificate', () => {
   it('external issuer wallet signs, the stand holder consents, the API issues', async () => {
-    const { call } = setup();
+    const { call, register } = setup();
     const own = Wallet.createRandom();
     const acc = await call('POST', '/accreditations', { issuer: own.address, methodologyId: 'm', scope: 'A', expiresAt: 0 }, true);
     const signTd = async (kind: string, fields: unknown) => {
@@ -121,10 +134,11 @@ describe('stand typed data for an agent certificate', () => {
       accreditationUid: acc.json.uid, assessmentId: 'a', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'A', criteria: [{ key: 'q' }], expiresAt: 0,
     }));
     expect(master.status).toBe(201);
+    const agentId = await register();
     const agent = await call('POST', '/agent-certificates', await signTd('agent', {
       masterCertificateUid: master.json.uid,
-      report: { assessmentId: 'a', assessmentVersion: '1.0', agentId: 'x', outcome: 'passed' },
-      agentId: 'x', manifest, presentationKey: holder.address, results: { q: 3 }, expiresAt: 0,
+      report: { assessmentId: 'a', assessmentVersion: '1.0', agentId, outcome: 'passed' },
+      agentId, manifest, presentationKey: holder.address, results: { q: 3 }, expiresAt: 0,
     }));
     expect(agent.status).toBe(201);
   });
