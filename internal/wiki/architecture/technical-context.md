@@ -11,7 +11,7 @@ kind: "reference"
 title: "Технический контекст и открытые решения LICENSR"
 owner: "IrvinJang"
 feature_ids: ["FEAT-0001","FEAT-0002","FEAT-0003","FEAT-0004"]
-related_ids: ["DOC-0004", "DEC-0001", "DOC-0008"]
+related_ids: ["DOC-0004", "DEC-0001", "DOC-0008", "FEAT-0005", "STORY-0006"]
 ---
 
 # Технический контекст и открытые решения LICENSR
@@ -47,7 +47,7 @@ related_ids: ["DOC-0004", "DEC-0001", "DOC-0008"]
 |---|---|---|---|
 | Issuer Accreditation | Licensr | Кошелёк эмитента в `recipient`, методология, область полномочий и срок | Пусто |
 | Master Certificate | Эмитент | Версия аттестации, её хеш, область, поля (критерии с порогами) и срок действия | Issuer Accreditation |
-| Agent Certificate | Эмитент | ID агента, хеш манифеста агента, хеш отчёта, оценки по полям Master Certificate, публичный ключ предъявления, срок. ERC-8004 ID при наличии | Master Certificate |
+| Agent Certificate | Эмитент | ID агента в ERC-8004, хеш манифеста агента, хеш отчёта, оценки по полям Master Certificate, публичный ключ предъявления (владелец записи агента), срок | Master Certificate |
 
 **Объём MVP.** Выбран самый простой рабочий вариант:
 
@@ -93,8 +93,11 @@ UID записи.
 
 Предыдущий [глоссарий v5](https://github.com/irvinGoVibe/LICENSR/blob/197b9d2f840b9f9c48a6b7bf25c1b6f91d436161/internal/wiki/product/glossary.md) описывал кошелёк и ENS-имя
 агента с опциональным ERC-8004 ID. В обсуждении предъявления также предложен
-ID агента в Licensr с опциональной связью с ERC-8004. Решение о привязке
-идентичности к ключу отмечено ниже.
+ID агента в Licensr с опциональной связью с ERC-8004. Решение 05.12.2026: ID агента —
+запись в Identity Registry ERC-8004, её владелец — ключ предъявления; карточку агента
+выпускает Licensr и передаёт запись агенту. Результат сертификации дублируется записью
+в Reputation Registry ERC-8004 ([FEAT-0005](../product/features/feat-0005-agent-discovery.md),
+[STORY-0006](../stories/story-0006-erc8004-agent-card.md), не реализовано).
 
 ## Модуль финансовых ограничений для аттестации
 

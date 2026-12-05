@@ -15,9 +15,19 @@ import { requireEnv } from '../src/config.js';
 import { signHolderConsent } from '../src/consent.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
 import { manifestDigest } from '../src/manifest.js';
+import { profileError, signManifestProfile } from '../src/manifest-profile.js';
 import { issuerSigner } from './common.js';
 
 const [cmd, arg, kind, ttl] = process.argv.slice(2);
+const api = process.env.API_URL || 'http://localhost:3000';
+
+async function send(method: string, path: string, body: unknown) {
+  const response = await fetch(api + path, {
+    method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  console.log(response.status, JSON.stringify(await response.json(), null, 2));
+  process.exitCode = response.ok ? 0 : 1;
+}
 
 if (cmd === 'consent') {
   const f = JSON.parse(readFileSync(arg, 'utf8'));
@@ -33,22 +43,39 @@ if (cmd === 'consent') {
   process.exit(0);
 }
 
-const wallet = new Wallet(requireEnv('ISSUER_PRIVATE_KEY'));
-const ctx = await issuerSigner(wallet)();
-const api = process.env.API_URL || 'http://localhost:3000';
+if (cmd === 'agent-submit') {
+  await send('POST', '/agent-certificates', JSON.parse(readFileSync(arg, 'utf8')));
+  process.exit();
+}
 
+const wallet = new Wallet(requireEnv('ISSUER_PRIVATE_KEY'));
 let path: string;
 let body: unknown;
-if (cmd === 'master') [path, body] = ['/master-certificates', await signMaster(ctx, JSON.parse(readFileSync(arg, 'utf8')))];
-else if (cmd === 'agent') [path, body] = ['/agent-certificates', await signAgent(ctx, JSON.parse(readFileSync(arg, 'utf8')))];
-else if (cmd === 'revoke' && (kind === 'master' || kind === 'agent'))
-  [path, body] = ['/revocations', await signRevocation(ctx, ctx.schemaUids[kind], arg)];
-else {
-  console.error('usage: issuer master <file> | agent <file> | revoke <uid> master|agent | consent <file> <issuer>');
+let method = 'POST';
+const ctx = issuerSigner(wallet);
+if (cmd === 'profile') {
+  const profile = JSON.parse(readFileSync(kind, 'utf8'));
+  const error = profileError(profile);
+  if (error) throw new Error(error);
+  method = 'PUT';
+  path = `/master-certificates/${arg}/manifest-profile`;
+  body = { profile, signature: await signManifestProfile(wallet, arg, profile) };
+} else if (cmd === 'master') {
+  [path, body] = ['/master-certificates', await signMaster(await ctx(), JSON.parse(readFileSync(arg, 'utf8')))];
+} else if (cmd === 'agent' || cmd === 'agent-sign') {
+  const fields = JSON.parse(readFileSync(arg, 'utf8'));
+  path = '/agent-certificates';
+  body = await signAgent(await ctx(), fields);
+  if (cmd === 'agent-sign') {
+    console.log(JSON.stringify(body, null, 2));
+    process.exit(0);
+  }
+} else if (cmd === 'revoke' && (kind === 'master' || kind === 'agent')) {
+  const context = await ctx();
+  [path, body] = ['/revocations', await signRevocation(context, context.schemaUids[kind], arg)];
+} else {
+  console.error('usage: issuer master|agent|agent-sign|agent-submit <file> | profile <master-uid> <file> | revoke <uid> master|agent | consent <file> <issuer>');
   process.exit(2);
 }
 
-console.log(`issuer ${wallet.address} → POST ${path}`);
-const res = await fetch(api + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-console.log(res.status, JSON.stringify(await res.json(), null, 2));
-process.exit(res.ok ? 0 : 1);
+await send(method, path, body);

@@ -1,15 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { keccak256, toUtf8Bytes, Wallet, type BaseWallet } from 'ethers';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { keccak256, Signature, toUtf8Bytes, Wallet, type BaseWallet } from 'ethers';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/api.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
 import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
 import { canonicalJson, reportHash } from '../src/schemas.js';
-import { signHolderConsent } from '../src/consent.js';
-import { manifestDigest, type Manifest } from '../src/manifest.js';
+import { HOLDER_CONSENT_DOMAIN, HOLDER_CONSENT_TYPES, signHolderConsent } from '../src/consent.js';
+import { digestManifestText, manifestDigest, manifestText, type Manifest } from '../src/manifest.js';
+import { signManifestProfile } from '../src/manifest-profile.js';
+import { publishedManifestPath } from '../src/manifest-store.js';
 import { loadSpendRelay, mountSpend } from '../src/spend.js';
 import { FakeChain } from './fake-chain.js';
+import { fakeStores } from './fake-store.js';
 
 const licensr = Wallet.createRandom();
 const issuer = Wallet.createRandom();
@@ -25,15 +28,22 @@ const CRITERIA = [
 
 let chain: FakeChain;
 let app: ReturnType<typeof createApp>;
+let stores: ReturnType<typeof fakeStores>;
 
-beforeEach(() => {
-  chain = new FakeChain(licensr.address);
-  app = createApp({
+function makeApp() {
+  return createApp({
     config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids },
     chain,
     now: () => chain.now,
     holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k),
+    manifestStores: stores,
   });
+}
+
+beforeEach(() => {
+  chain = new FakeChain(licensr.address);
+  stores = fakeStores();
+  app = makeApp();
 });
 
 const post = (path: string, body: unknown, admin = false) =>
@@ -63,7 +73,7 @@ async function issueMaster(accUid: string, wallet: BaseWallet = issuer, over: Pa
   return post('/master-certificates', await signMaster(await ctx(wallet), masterFields(accUid, over)));
 }
 
-const MANIFEST: Manifest = {
+const MANIFEST = {
   model: { provider: 'anthropic', snapshot: 'claude-sonnet-5-5-20261101' },
   systemPromptHash: h('1'),
   tools: [{ name: 'search', version: '1.2.0' }],
@@ -71,7 +81,7 @@ const MANIFEST: Manifest = {
   orchestrationHash: h('2'),
   config: { temperature: 0 },
   permissions: ['read:web'],
-};
+} satisfies Manifest;
 const DIGEST = manifestDigest(MANIFEST);
 const report = (outcome = 'passed', codeDigest = DIGEST) => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: 'agent-7', codeDigest, outcome });
 const agentFields = (masterCertificateUid: string, over: Partial<AgentFields> = {}): AgentFields => ({
@@ -90,6 +100,167 @@ async function issueAgent(masterUid: string, over: Partial<AgentFields> = {}, wa
   const f = agentFields(masterUid, over);
   return post('/agent-certificates', { ...(await signAgent(await ctx(wallet), f)), ...(await consent(f, holder, {}, wallet.address)) });
 }
+
+async function readyAgent() {
+  const masterUid = (await (await issueMaster(await accredit())).json()).uid as string;
+  const fields = agentFields(masterUid);
+  const body = { ...(await signAgent(await ctx(issuer), fields)), ...(await consent(fields)) };
+  return { masterUid, fields, body, path: `/manifests/${DIGEST}` };
+}
+
+describe('STORY-0005 manifest publication', () => {
+  it('keeps the staged copy private until confirmation and serves the exact canonical bytes', async () => {
+    const { body, fields, path } = await readyAgent();
+    const earlier = chain.put(agentAttestParams(fields, schemaUids), issuer.address);
+    expect((await verify(earlier.uid)).agent.manifestMatches).toBeNull();
+    let release!: () => void;
+    chain.beforeConfirm = new Promise((resolve) => { release = resolve; });
+    const confirmation = vi.spyOn(chain, 'advanceAttestation');
+    const pending = post('/agent-certificates', body);
+    try {
+      await vi.waitFor(() => expect(confirmation).toHaveBeenCalledTimes(1));
+      expect([...stores.private.entries.keys()].some((key) => key.startsWith('issuance/operations/'))).toBe(true);
+      expect((await app.request(path)).status).toBe(404);
+      expect(stores.public.entries.size).toBe(0);
+    } finally {
+      release();
+    }
+    const issued = await pending;
+    expect(issued.status).toBe(201);
+    const result = await issued.json();
+    expect(result).toMatchObject({ manifestPublication: 'published', codeDigest: DIGEST });
+    const raw = await (await app.request('/manifests/0x' + DIGEST.slice(2).toUpperCase())).text();
+    expect(raw).toBe(manifestText(MANIFEST));
+    expect(digestManifestText(raw)).toBe(DIGEST);
+    expect((await verify(result.uid)).agent).toMatchObject({ manifest: MANIFEST, manifestMatches: true });
+    expect((await verify(earlier.uid)).agent.manifestMatches).toBe(true);
+  });
+
+  it('retains a private copy after an unknown submission and resumes the exact transaction after restart', async () => {
+    const { body, path } = await readyAgent();
+    const chainAdvance = vi.spyOn(chain, 'advanceAttestation').mockResolvedValueOnce({ status: 'pending' });
+    const before = chain.txCount;
+    const pending = await post('/agent-certificates', body);
+    expect(pending.status).toBe(202);
+    const { txHash } = await pending.json();
+    expect((await app.request(path)).status).toBe(404);
+    app = makeApp();
+    const retry = '/internal/manifest-publication/retry';
+    expect((await app.request(retry)).status).toBe(401);
+    const resumed = await app.request(retry, { headers: { authorization: `Bearer ${ADMIN}` } });
+    expect(await resumed.json()).toMatchObject({ published: 1 });
+    expect(chainAdvance.mock.calls[0][0]).toEqual(chainAdvance.mock.calls[1][0]);
+    expect(chainAdvance.mock.calls[0][0].txHash).toBe(txHash);
+    expect((await app.request(path)).status).toBe(200);
+    expect(chain.txCount).toBe(before + 1);
+  });
+
+  it('retries publication for an issued UID without sending another transaction', async () => {
+    const { body, path } = await readyAgent();
+    stores.public.writeUnavailable = true;
+    const [first, second] = await Promise.all([post('/agent-certificates', body), post('/agent-certificates', body)]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const issued = await first.json();
+    expect(await second.json()).toMatchObject({ uid: issued.uid, manifestPublication: 'pending' });
+    expect(issued.manifestPublication).toBe('pending');
+    expect(chain.txCount).toBe(3);
+    expect((await app.request(path)).status).toBe(404);
+    expect((await verify(issued.uid)).agent.manifestMatches).toBeNull();
+
+    stores.public.writeUnavailable = false;
+    app = makeApp();
+    const resumed = await app.request('/internal/manifest-publication/retry', { headers: { authorization: `Bearer ${ADMIN}` } });
+    expect(await resumed.json()).toMatchObject({ published: 1 });
+    const replay = await post('/agent-certificates', body);
+    expect(await replay.json()).toMatchObject({ ...issued, manifestPublication: 'published' });
+    expect(chain.txCount).toBe(3);
+    expect(await (await app.request(path)).text()).toBe(manifestText(MANIFEST));
+    expect((await verify(issued.uid)).agent.manifestMatches).toBe(true);
+  });
+
+  it('keeps failed and unstaged issuances out of the public store', async () => {
+    const { body, path } = await readyAgent();
+    stores.private.writeUnavailable = true;
+    expect((await post('/agent-certificates', body)).status).toBe(502);
+    expect(chain.txCount).toBe(2);
+    stores.private.writeUnavailable = false;
+    chain.rejectPrepared = true;
+    const rejected = await post('/agent-certificates', body);
+    expect((await rejected.json()).error.code).toBe('issuance_failed');
+    expect((await app.request(path)).status).toBe(404);
+    expect(stores.public.entries.size).toBe(0);
+  });
+
+  it('reports mismatched, absent or unavailable copies independently of the certificate status', async () => {
+    const { agentUid } = await fullChain();
+    const key = publishedManifestPath(DIGEST);
+    stores.public.entries.set(key, manifestText({ ...MANIFEST, config: { temperature: 1 } }));
+    expect(await verify(agentUid)).toMatchObject({ status: 'valid', agent: { manifestMatches: false } });
+    stores.public.entries.delete(key);
+    expect(await verify(agentUid)).toMatchObject({ status: 'valid', agent: { manifest: null, manifestMatches: null } });
+    expect((await app.request('/manifests/nope')).status).toBe(400);
+    stores.public.readUnavailable = true;
+    expect(await verify(agentUid)).toMatchObject({ status: 'valid', agent: { manifest: null, manifestMatches: null } });
+    const unavailable = await app.request(`/manifests/${DIGEST}`);
+    expect(unavailable.status).toBe(502);
+    expect((await unavailable.json()).error.code).toBe('manifest_store_unavailable');
+  });
+
+  it('[spec:STORY-0005/ac-case-normalized] normalizes hex bytes in the published copy', async () => {
+    const { masterUid } = await readyAgent();
+    const upper = { ...MANIFEST, systemPromptHash: h('A'), orchestrationHash: h('B'), knowledge: [{ name: 'faq', hash: h('C') }] };
+    const lower = { ...MANIFEST, systemPromptHash: h('a'), orchestrationHash: h('b'), knowledge: [{ name: 'faq', hash: h('c') }] };
+    const issued = await issueAgent(masterUid, { manifest: upper, report: report('passed', manifestDigest(lower)) });
+    expect(issued.status).toBe(201);
+    const { uid, codeDigest } = await issued.json();
+    expect(await (await app.request(`/manifests/${codeDigest}`)).json()).toEqual(lower);
+    expect((await verify(uid)).agent.manifestMatches).toBe(true);
+  });
+
+  it('uses only the master issuer’s immutable profile to validate preflight and issuance', async () => {
+    const { masterUid, fields } = await readyAgent();
+    const path = `/master-certificates/${masterUid}/manifest-profile`;
+    const profile = {
+      version: 'api-client-v1', allowModelFree: true,
+      configSchema: { type: 'object', required: ['maxAttempts'], additionalProperties: false, properties: { maxAttempts: { type: 'integer' } } },
+    };
+    const register = async (program: typeof profile, by: BaseWallet) =>
+      app.request(path, { method: 'PUT', body: JSON.stringify({ profile: program, signature: await signManifestProfile(by, masterUid, program) }) });
+    expect((await register(profile, stranger)).status).toBe(403);
+    expect((await register(profile, issuer)).status).toBe(200);
+    expect((await register({ ...profile, version: 'other' }, issuer)).status).toBe(409);
+    expect(await (await app.request(path)).json()).toMatchObject({ assessmentVersion: '1.0', profile, generator: expect.stringContaining('manifest.json') });
+
+    const manifest = { ...MANIFEST, model: null, systemPromptHash: null, config: { maxAttempts: 4 } };
+    const checked = await post(path + '/validate', { manifest });
+    expect(await checked.json()).toEqual({ codeDigest: manifestDigest(manifest), profileVersion: profile.version });
+    const invalid = { ...manifest, config: { maxAttempts: 4, privateField: 'fixture' } };
+    expect((await post(path + '/validate', { manifest: invalid })).status).toBe(400);
+    async function submit(value: Manifest) {
+      const f = { ...fields, manifest: value, report: report('passed', manifestDigest(value)) };
+      return post('/agent-certificates', { ...(await signAgent(await ctx(issuer), f)), ...(await consent(f)) });
+    }
+    expect((await submit(invalid)).status).toBe(400);
+    expect((await submit(manifest)).status).toBe(201);
+  });
+
+  it('does not treat a legacy holder signature as permission to publish', async () => {
+    const { body, fields, path } = await readyAgent();
+    const { holderDeadline } = body;
+    const signature = Signature.from(await holder.signTypedData(
+      { ...HOLDER_CONSENT_DOMAIN, version: '0' },
+      { HolderConsent: HOLDER_CONSENT_TYPES.HolderConsent.filter(({ name }) => name !== 'publishManifest') },
+      { masterCertificateUid: fields.masterCertificateUid, agentId: fields.agentId, codeDigest: DIGEST, issuer: issuer.address, deadline: holderDeadline },
+    ));
+    const rejected = await post('/agent-certificates', {
+      ...body, holderSignature: { v: signature.v, r: signature.r, s: signature.s },
+    });
+    expect(rejected.status).toBe(403);
+    expect(chain.txCount).toBe(2);
+    expect([...stores.private.entries.keys()].some((key) => key.startsWith('issuance/'))).toBe(false);
+    expect((await app.request(path)).status).toBe(404);
+  });
+});
 
 async function fullChain(accExpiresAt = 0) {
   const accUid = await accredit(accExpiresAt);
@@ -418,6 +589,7 @@ describe('agent binding (STORY-0002)', () => {
       config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids },
       chain,
       holderIndexer: easGraphqlIndexer(schemaUids.agent, 'http://indexer', async () => new Response('oops', { status: 500 })),
+      manifestStores: stores,
     });
     const res = await down.request(`/holders/${holder.address}/certificates`);
     expect(res.status).toBe(502);

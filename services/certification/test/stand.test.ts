@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/api.js';
 import { mountStand } from '../src/stand.js';
 import { FakeChain } from './fake-chain.js';
+import { fakeStores } from './fake-store.js';
 
 const licensr = Wallet.createRandom();
 const issuer = Wallet.createRandom();
@@ -17,7 +18,7 @@ const manifest = {
 function setup() {
   const chain = new FakeChain(licensr.address);
   const config = { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids };
-  const app = createApp({ config, chain, now: () => chain.now, holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k) });
+  const app = createApp({ config, chain, now: () => chain.now, holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k), manifestStores: fakeStores() });
   mountStand(app, { config, chain, issuerKey: issuer.privateKey, holderKey: holder.privateKey });
   const call = async (method: string, path: string, body?: unknown, admin = false) => {
     const res = await app.request(path, {
@@ -36,7 +37,11 @@ describe('demo stand', () => {
     const { app, call } = setup();
     const page = await app.request('/stand');
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('Licensr Certification Stand');
+    const html = await page.text();
+    expect(html).toContain('Licensr Certification Stand');
+    expect(html).toContain('A change to the code or settings described here requires a new assessment');
+    expect(html).toContain('id="manifest-publication-consent"');
+    expect(html).toContain('This certificate covers the version shown above.');
     expect((await call('GET', '/stand/info')).status).toBe(401);
     expect((await call('POST', '/stand/sign', { kind: 'master', fields: {} })).status).toBe(401);
     expect((await call('GET', '/stand/info', undefined, true)).json).toEqual({

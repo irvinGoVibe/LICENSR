@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "STORY-0002", "DOC-0006", "DOC-0007"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "DOC-0006", "DOC-0007"]
 ---
 
 # Контракт API сервиса сертификации
@@ -105,7 +105,8 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 `knowledge`, `config` (объект), `permissions` (строки) могут быть пустыми. Проверяется только форма,
 иначе `400 manifest_invalid`. Сервис сам считает `codeDigest = keccak256(canonicalJson(manifest))`
 (функция `manifestDigest` в `src/manifest.ts`) и пишет его в сертификат; поле `codeDigest` в запросе не принимается.
-Строки манифеста хешируются как есть (регистр hex не нормализуется). Манифест сервис не хранит.
+Перед канонизацией хеши `systemPromptHash`, `orchestrationHash` и `knowledge[].hash`
+приводятся к нижнему регистру. В текущем сервисе манифест не хранится.
 
 **Согласие держателя.** Держатель ключа предъявления подписывает EIP-712:
 домен `{ name: "Licensr", version: "0", chainId: 8453 }` (без `verifyingContract`), тип
@@ -161,7 +162,79 @@ Agent Certificate, выпущенные на ключ предъявления `
 При `invalid_chain` поля отсутствующих или чужих звеньев — `null`. `out_of_scope` из-за `?scope=` даёт `failedLink: null`,
 из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
 
+## Расширение ENS
+
+Контракт [STORY-0004](../../stories/story-0004-ens-names.md) реализован локально. Проверка по имени использует Ethereum mainnet и принимает записи только под именем, которое принадлежит доверенному кошельку Licensr.
+
+### `POST /names` — admin
+
+```json
+{ "certificateUid": "0x…", "label": "demo-agent", "issuerName": "demo-issuer.licensr.eth" }
+```
+
+`label` — одна свободная метка после нормализации ENS. `issuerName` явно передаёт администратор. Сервис читает обе сети, проверяет статус сертификата и сопоставляет опубликованное имя эмитента с адресом подписанта и UID аккредитации в EAS. Только затем публикует записи агента. Набор записей публикуется целиком. Одновременные запросы на одну метку дают не более одной выдачи. Успешный ответ `201` возвращает `{ name, issuerName, certificateUid, txHash }` после подтверждения транзакции.
+
+Опциональное поле `endpoint` имеет форму `{ "protocol": "mcp" | "web", "url": "https://..." }`. Сервис записывает адрес в соответствующий ENSIP-26 text record. URL сохраняется как заявленный адрес и не вызывается сервисом.
+
+Предлагаемые ошибки: `400 invalid_request` для неверной метки или имени эмитента вне пространства Licensr, `409 name_taken` для занятой метки, `422 certificate_invalid` для недействительного сертификата, `422 issuer_name_mismatch` при несовпадении имени эмитента с цепочкой. Неизвестный UID возвращает существующий `404 not_found`.
+
+### `GET /names/:name/verify?scope=` — публичный
+
+Для нормализованного подимени Licensr возвращает ответ [проверки по UID](#get-certificatesuidverifyscope--публичный) с полями `name` и `issuerName`. Параметр `scope` применяется по тем же правилам. Несовпадение связей ENS и EAS возвращается как `200` со статусом `name_mismatch`. Если само имя не содержит UID сертификата, ответ — `404 name_not_found`. Некорректное имя или имя вне пространства Licensr — `400 invalid_request`.
+
+Для обоих методов сбой чтения ENS или EAS возвращает `502 chain_unavailable`. При отключённом ENS соответствующий метод возвращает `503 ens_unavailable`. При неподтверждённой записи клиент может сначала проверить опубликованное имя тем же GET-запросом, затем при необходимости повторить выдачу.
+
+### Данные карточки `/verify`
+
+Поиск по адресу использует `GET /holders/:address/certificates` и проверку по UID. Обе проверки возвращают `chain.agent.issuedAt` из EAS. При `include=transaction` сервис запрашивает `chain.agent.txHash` в индексаторе Base для того же UID. Если индексатор не вернул хеш, поле равно `null`, а карточка показывает ссылку на EAS Explorer по UID и результат проверки цепочки.
+
 ## Основания и ограничения
 Контракт выведен из STORY-0001 и STORY-0002; изменения STORY-0002 (манифест, согласие держателя, список по ключу)
 проверены локальными тестами без сети, в сети (Base mainnet) не проверены. Поле `codeDigest` в запросе выпуска убрано без периода совместимости. Совместимость не гарантируется до `v1`.
 Предъявление с подписанным HTTP-запросом сюда не входит ([FEAT-0004](../../product/features/feat-0004-certificate-consumption.md)).
+
+Планируется, не реализовано ([STORY-0006](../../stories/story-0006-erc8004-agent-card.md)): `agentId` в выпуске
+сертификата станет ID агента в ERC-8004 (`eip155:8453:<реестр>:<номер>`), а владелец записи должен совпадать с
+`presentationKey`; новые методы `POST /agent-cards` и `GET /agents/:chainId/:tokenId`. Запросы с произвольной
+строкой в `agentId` после этого будут отклоняться.
+
+## Публикация манифеста
+
+Изменения [STORY-0005](../../stories/story-0005-manifest-publication.md) описаны
+для локальной ветки. Подтверждение развёртывания относится к предыдущей версии,
+описанной выше.
+
+- `GET /master-certificates/:uid/manifest-profile` возвращает `assessmentId`,
+  `assessmentVersion`, `profile` и команду `generator`.
+  `PUT` на тот же путь принимает `{ profile, signature }`. Эмитент подписывает
+  EIP-712 `ManifestProfile { bytes32 masterCertificateUid, bytes32 profileDigest }`
+  в домене `{ name: "Licensr manifest profile", version: "1", chainId: 8453 }`.
+  `profileDigest` равен keccak256 канонического JSON профиля. Повтор той же записи
+  идемпотентен, смена сохранённого профиля возвращает `409 manifest_profile_locked`.
+  В отсутствие профиля действует v0, который фиксируется при первом подготовленном
+  выпуске для этого Master Certificate.
+- Профиль содержит `version`, `allowModelFree` и `configSchema` для публичного объекта
+  `config`. При `allowModelFree: true` обе величины `model` и `systemPromptHash`
+  могут быть `null` для клиента без модели. `POST /master-certificates/:uid/manifest-profile/validate`
+  принимает `{ manifest }` и возвращает `{ profileVersion, codeDigest }` или
+  `400 manifest_invalid`. Проверка при выпуске использует тот же профиль.
+- Подпись держателя для выпуска и публикации использует домен `Licensr` версии `1`.
+  В структуре `HolderConsent` между `issuer` и `deadline` добавлено поле
+  `bool publishManifest` со значением `true`. Подписи прежнего домена нужно получить заново.
+- `POST /agent-certificates` сохраняет закрытую копию и подписанную транзакцию до её отправки.
+  Пока подтверждение ожидается, ответ `202 { issuanceStatus: "pending", txHash }`.
+  Повторяют тот же подписанный запрос. После подтверждения ответ `201` содержит UID,
+  `txHash`, `reportHash`, `codeDigest` и `manifestPublication` со значением `published`
+  или `pending`. Во втором случае сервис возобновляет публикацию для того же UID.
+  При окончательном отказе EAS ответ содержит `502 issuance_failed`.
+- `GET /manifests/:codeDigest` возвращает `200` с каноническим JSON уже
+  опубликованной версии. Неверный `bytes32` даёт `400 invalid_request`,
+  отсутствие публичной копии — `404 manifest_not_found`.
+- Если временную копию не удалось сохранить перед выпуском или публичное
+  хранилище недоступно либо содержит копию с другим хешем, API возвращает
+  `502 manifest_store_unavailable`. Сбой Blob после подтверждения выпуска
+  отражается как `pending` в успешном ответе с UID.
+- `/verify` возвращает `agent.manifest` и `agent.manifestMatches`. Результат сверки
+  равен `true` для совпавшей копии. При несовпадении возвращаются
+  `manifest: null` и `manifestMatches: false`, при отсутствии копии или сбое
+  чтения оба поля равны `null`. Статус цепочки определяется EAS.

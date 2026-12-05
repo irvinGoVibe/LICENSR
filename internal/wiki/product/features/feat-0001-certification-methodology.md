@@ -4,7 +4,7 @@ project: "licensr"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-04"
+updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
 lifecycle: "proposed"
@@ -30,6 +30,10 @@ related_ids: ["FEAT-0002"]
 - **[scope-and-criteria]** Методология определяет область, критерии, сценарии и правила оценки.
 - **[issuer-approval]** Для запуска аттестации используется утверждённая эмитентом версия методологии.
 - **[version-attribution]** Результат оценки сохраняет связь с версией методологии, по которой получен.
+- **[assessment-manifest-format]** Для версии аттестации эмитент предоставляет версионированный
+  формат JSON-манифеста, отмечает поля, допустимые к публикации, и описывает, как владелец
+  собирает манифест из развертываемой сборки. Предлагаемый способ для MVP — версия
+  скрипта или команды сборки, доступная владельцу при подготовке заявки.
 
 ## Acceptance
 
@@ -41,5 +45,7 @@ related_ids: ["FEAT-0002"]
 
 Доступность конструктора и UI не подтверждены. Исполнение методологии описано
 отдельно. [Оценка и калибровка](feat-0002-evaluation-and-calibration.md).
+Формат манифеста от эмитента описан в
+[STORY-0005](../../stories/story-0005-manifest-publication.md).
 
 Not decided: [authoring-format] Какой формат авторинга и минимальный набор полей нужны для первого выпуска?

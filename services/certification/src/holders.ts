@@ -14,6 +14,21 @@ export class IndexerError extends Error {}
 
 export const BASE_EAS_GRAPHQL = 'https://base.easscan.org/graphql';
 
+export function easTransactionLookup(url = BASE_EAS_GRAPHQL, fetchFn: typeof fetch = fetch) {
+  return async (uid: string): Promise<string | null> => {
+    const response = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'query($uid: String!){ attestation(where: { id: $uid }){ txid } }', variables: { uid } }),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as { data?: { attestation?: { txid?: string } } };
+    const hash = data.data?.attestation?.txid;
+    return typeof hash === 'string' && /^0x[0-9a-f]{64}$/i.test(hash) ? hash : null;
+  };
+}
+
 /** EAS GraphQL indexer of the network: latest 50 attestations of the agent schema for a recipient. */
 export function easGraphqlIndexer(agentSchemaUid: string, url = BASE_EAS_GRAPHQL, fetchFn: typeof fetch = fetch): HolderIndexer {
   const query =

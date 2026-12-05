@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Licensr">
+<path fill="#000000" fill-rule="nonzero" d="M28 12 H64 A12 12 0 0 1 76 24 V44 H68 V24 Q68 18 64 18 H28 A3 3 0 0 1 28 12Z M4 28 Q4 24 8 24 Q12 24 12 28 V68 Q12 74 16 74 H56 A3 3 0 0 1 56 80 H16 A12 12 0 0 1 4 68Z"/>
+<path fill="#000000" fill-rule="nonzero" d="M4 8 L20 15 4 22Z M66 44 H80 L72 56Z"/>
+<path fill="none" stroke="#000000" stroke-width="6" stroke-linecap="butt" stroke-linejoin="round" d="M28 51 20 46 33 38 40 24 47 38 60 46 47 54 40 68 35 59"/>
+<g transform="translate(-4 0)"><g transform="rotate(-15 80 72)"><path fill="none" stroke="#000000" stroke-width="2.5" stroke-linecap="butt" stroke-linejoin="round" d="M73.6 82.1 72 90 76 88 79 92 80.1 83.3 M81.4 82.9 84 91 87 87 91 88 88.2 81.2"/><path fill="none" stroke="#000000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M80 60 C83 60 83 62 86 62 S90 63 90 66 S92 69 92 72 S90 75 90 78 S88 82 85 82 S83 84 80 84 S77 82 74 82 S70 81 70 78 S68 75 68 72 S70 69 70 66 S72 62 74 62 S77 60 80 60Z"/></g><path fill="#000000" fill-rule="nonzero" d="M80 65 Q82 70 87 72 Q82 74 80 79 Q78 74 73 72 Q78 70 80 65Z"/></g>
+</svg>

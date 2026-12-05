@@ -20,8 +20,9 @@
 | Dev server | `cp .env.example .env`, заполнить, `npm run dev` → `http://localhost:3000` |
 | Регистрация схем EAS | `npm run register-schemas` (нужен ключ Licensr с ETH на Base); `-- --dry-run` печатает UID без сети |
 | Скрипт эмитента | `npm run issuer -- master|agent <fields.json>`, `npm run issuer -- revoke <uid> master|agent` |
-| Согласие держателя (STORY-0002) | `HOLDER_PRIVATE_KEY=… npm run issuer -- consent <fields.json> <issuerAddress>` печатает `holderSignature` и `holderDeadline`; их добавляют в `fields.json` агента |
-| Сквозной тест Base mainnet | `npm run e2e` (нужны `.env` с ключом Licensr с ETH на Base и UID схем; записи настоящие) |
+| Согласие держателя | `HOLDER_PRIVATE_KEY=… npm run issuer -- consent <fields.json> <issuerAddress>` подписывает выпуск и публичность JSON этой версии и печатает поля для `fields.json` агента |
+| Профиль манифеста и генератор | [Команды эмитента и владельца](../../../services/certification/README.md#manifest-setup) |
+| Сквозной тест Base mainnet | `npm run e2e` (схемы, ключ Licensr с ETH на Base, закрытый и публичный Blob; создаёт записи и публичный тестовый JSON) |
 | Deployment / rollback | `vercel deploy --prod` из `services/certification/`; подробности в [deployment](deployment.md) |
 
 Пример `fields.json` для `agent` (STORY-0002: `manifest` вместо `codeDigest`; `report.codeDigest` —

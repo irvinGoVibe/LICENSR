@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://d
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001"]
+related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006"]
 ---
 
 # Схемы EAS и сетевые параметры сертификации
@@ -39,6 +39,10 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001"]
 Имя поля сохранено, схема не меняется.
 
 `recipient` Agent Certificate — ключ предъявления, подтверждённый подписью согласия держателя (STORY-0002).
+
+`agentId` сейчас — произвольная строка. Планируется ([STORY-0006](../../stories/story-0006-erc8004-agent-card.md)):
+ID агента в Identity Registry ERC-8004 на Base, `eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:<номер>`.
+Строка схемы при этом не меняется.
 
 `criteria` и `results` — канонический JSON (ключи по алфавиту, без пробелов): поля аттестации
 и оценки агента по ним ([контракт API](certification-api.md)).
