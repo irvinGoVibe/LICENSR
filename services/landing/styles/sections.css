@@ -441,3 +441,6 @@ main .section.home-hero{padding-top:40px}
  .onchain__feed{margin-top:32px}
  .onchain__row{gap:6px 16px}
 }
+
+/* #live is a ruled table of facts, not a set of cards: no dark-card corners here (owner 06.12). */
+#live .fact-grid.card-grid>.card::before,#live .fact-grid.card-grid>.card::after{content:none}
