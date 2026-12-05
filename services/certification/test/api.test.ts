@@ -17,6 +17,7 @@ import { FakeAgentRegistry } from './fake-agent-registry.js';
 import { formatAgentId, IDENTITY_REGISTRY, signAgentCard } from '../src/erc8004.js';
 import { ChainError } from '../src/eas.js';
 import { readCardMetadata } from '../src/card-metadata.js';
+import { reassessmentSignature } from '../src/reassessment.js';
 
 const licensr = Wallet.createRandom();
 const issuer = Wallet.createRandom();
@@ -117,6 +118,136 @@ async function readyAgent() {
   const body = { ...(await signAgent(await ctx(issuer), fields)), ...(await consent(fields)) };
   return { masterUid, fields, body, path: `/manifests/${DIGEST}` };
 }
+
+describe('STORY-0007 reassessment', () => {
+  const program = {
+    freeRun: true,
+    tasks: [
+      { criterion: 'security', input: { payment: 'blocked' }, expected: { decision: 'deny' }, score: 8 },
+      { criterion: 'accuracy', input: { numbers: [1, 2] }, expected: { sum: 3 }, score: 91 },
+    ],
+  };
+  const manifest = { ...MANIFEST, config: { temperature: 0.5 } };
+  const responses = { security: { decision: 'deny' }, accuracy: { sum: 3 } };
+
+  async function fixture() {
+    const { masterUid, body } = await readyAgent();
+    const issued = await post('/agent-certificates', body);
+    expect(issued.status).toBe(201);
+    const { uid } = await issued.json();
+    const path = `/certificates/${uid}/reassessment`;
+    return { masterUid, uid, path };
+  }
+
+  async function putProgram(masterCertificateUid: string, signer: BaseWallet = issuer) {
+    const signature = await reassessmentSignature('Program', {
+      masterCertificateUid, programHash: reportHash(program),
+    }).sign(signer);
+    return app.request(`/master-certificates/${masterCertificateUid}/reassessment-program`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ program, signature }),
+    });
+  }
+
+  async function signedStart(path: string, signer: BaseWallet = holder) {
+    const { start } = await (await post(path + '/preview', { manifest })).json();
+    const signature = await reassessmentSignature('Start', start.message).sign(signer);
+    return { manifest, signature, deadline: start.message.deadline };
+  }
+
+  async function submit(id: string, value: Record<string, unknown>, signer: BaseWallet = holder) {
+    const deadline = Number(chain.now) + 900;
+    const signature = await reassessmentSignature('Submit', {
+      reassessmentId: id, responsesHash: reportHash(value), deadline,
+    }).sign(signer);
+    return post(`/reassessments/${id}/submit`, { responses: value, signature, deadline });
+  }
+
+  it('[spec:STORY-0007/ac-reassessment-version] [spec:STORY-0007/ac-unchanged-version] [spec:STORY-0007/ac-reassessment-owner] previews the two versions and authorizes only the owner', async () => {
+    const { masterUid, uid, path } = await fixture();
+    const unavailable = await (await post(path + '/preview', { manifest })).json();
+    expect(unavailable).toMatchObject({ previousCertificateUid: uid, previousCodeDigest: DIGEST, newCodeDigest: manifestDigest(manifest), start: null });
+    expect(unavailable.reason).toContain('issuer');
+    expect((await putProgram(masterUid, stranger)).status).toBe(403);
+    expect((await putProgram(masterUid)).status).toBe(200);
+    const unchanged = await (await post(path + '/preview', { manifest: MANIFEST })).json();
+    expect(unchanged).toMatchObject({ newCodeDigest: DIGEST, start: null });
+    expect(unchanged.reason).toContain('already covered');
+    expect((await post(path + '/start', { manifest: MANIFEST })).status).toBe(422);
+    expect((await post(path + '/start', await signedStart(path, stranger))).status).toBe(403);
+    const body = await signedStart(path);
+    expect((await post(path + '/start', { ...body, manifest: { ...manifest, config: { temperature: 1 } } })).status).toBe(403);
+    registry.cards.set(1n, { owner: stranger.address, uri: '' });
+    expect((await post(path + '/start', body)).status).toBe(403);
+    expect([...stores.private.entries.keys()].filter((key) => key.startsWith('reassessment/runs/'))).toEqual([]);
+  });
+
+  it('[spec:STORY-0007/ac-eligible-free-run] starts an issuer-enabled repeat without sending a transaction', async () => {
+    const { masterUid, path } = await fixture();
+    expect((await post(path + '/start', { manifest })).status).toBe(422);
+    expect((await putProgram(masterUid)).status).toBe(200);
+    const before = chain.txCount;
+    expect((await post(path + '/start', await signedStart(path))).status).toBe(200);
+    expect(chain.txCount).toBe(before);
+    chain.store.get(masterUid)!.revocationTime = chain.now;
+    const inactive = await (await post(path + '/preview', { manifest })).json();
+    expect(inactive).toMatchObject({ start: null });
+    expect(inactive.reason).toContain('no longer available');
+  });
+
+  it('[spec:STORY-0007/ac-reassessment-new-certificate] persists the run, issues from stand evidence and preserves the old digest', async () => {
+    const { masterUid, uid, path } = await fixture();
+    expect((await putProgram(masterUid)).status).toBe(200);
+    const start = await signedStart(path);
+    const { run, report: pending } = await (await post(path + '/start', start)).json();
+    expect(run).toMatchObject({ previousCertificateUid: uid, masterCertificateUid: masterUid, codeDigest: manifestDigest(manifest) });
+    expect(pending).toBeNull();
+    // A separate instance sees the same immutable run, including retries of the signed request.
+    app = makeApp();
+    expect(await (await post(path + '/start', start)).json()).toEqual({ run, report: null });
+    const runPath = `/reassessments/${run.id}`;
+    const { message } = await (await app.request(runPath + '/read-challenge')).json();
+    const read = { deadline: message.deadline, signature: await reassessmentSignature('Read', message).sign(holder) };
+    const fetched = await (await post(runPath + '/read', read)).json();
+    expect(fetched.tasks).toEqual(program.tasks.map(({ criterion, input }) => ({ criterion, input })));
+    expect((await submit(run.id, responses, stranger)).status).toBe(403);
+    const forged = { manifest, report: report('passed', run.codeDigest) };
+    expect((await (await issueAgent(masterUid, forged)).json()).error.code).toBe('reassessment_report_invalid');
+    const completed = await submit(run.id, responses);
+    expect(completed.status).toBe(200);
+    const { report: assessed } = await completed.json();
+    expect(assessed).toMatchObject({
+      outcome: 'passed', assessmentVersion: '1.0', codeDigest: run.codeDigest, reassessmentId: run.id,
+      evidence: { security: { status: 'passed' }, accuracy: { status: 'passed' } },
+      results: agentFields(masterUid).results,
+    });
+    expect((await submit(run.id, responses)).status).toBe(200);
+    expect((await submit(run.id, {})).status).toBe(409);
+    expect((await (await issueAgent(masterUid, forged)).json()).error.code).toBe('reassessment_report_invalid');
+    expect((await (await issueAgent(masterUid, {
+      manifest, report: assessed, results: { ...assessed.results, security: 9 },
+    })).json()).error.code).toBe('reassessment_report_invalid');
+    expect((await app.request(`/manifests/${run.codeDigest}`)).status).toBe(404);
+    const issued = await issueAgent(masterUid, { manifest, report: assessed, results: assessed.results });
+    expect(issued.status).toBe(201);
+    const { uid: newUid } = await issued.json();
+    expect(newUid).not.toBe(uid);
+    expect(await verify(uid)).toMatchObject({ status: 'valid', agent: { codeDigest: DIGEST } });
+    expect(await verify(newUid)).toMatchObject({ status: 'valid', agent: { codeDigest: run.codeDigest, manifestMatches: true } });
+  });
+
+  it.each([
+    ['failed', { ...responses, security: { decision: 'allow' } }],
+    ['insufficient_evidence', { accuracy: { sum: 3 } }],
+  ] as const)('[spec:STORY-0007/ac-reassessment-evidence] blocks issuance after %s', async (outcome, replies) => {
+    const { masterUid, path } = await fixture();
+    expect((await putProgram(masterUid)).status).toBe(200);
+    const { run } = await (await post(path + '/start', await signedStart(path))).json();
+    const { report: result } = await (await submit(run.id, replies)).json();
+    expect(result.outcome).toBe(outcome);
+    const issued = await issueAgent(masterUid, { manifest, report: { ...result, outcome: 'passed' } });
+    expect((await issued.json()).error.code).toBe('reassessment_report_invalid');
+  });
+});
 
 describe('STORY-0005 manifest publication', () => {
   it('keeps the staged copy private until confirmation and serves the exact canonical bytes', async () => {

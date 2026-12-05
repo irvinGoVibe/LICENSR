@@ -45,6 +45,9 @@ import {
   agentCardSigner, agentCardURI, formatAgentId, isAgentCard, parseAgentId, parseTokenId, type AgentRegistry,
 } from './erc8004.js';
 import { readCardMetadata } from './card-metadata.js';
+import {
+  gradeReassessment, isReassessmentProgram, reassessmentId, reassessmentSignature, reassessmentStore,
+} from './reassessment.js';
 
 // API v0 — internal/wiki/architecture/contracts/certification-api.md
 
@@ -138,6 +141,7 @@ export function createApp({
 }: AppDeps) {
   const app = new Hono();
   const uids = config.schemaUids;
+  const reassessments = reassessmentStore(manifestStores.private);
   const origin = new URL(config.publicUrl ?? DEFAULT_PUBLIC_URL);
   if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.search || origin.hash)
     throw new Error('PUBLIC_URL must be an HTTP(S) base URL without credentials, query or fragment');
@@ -332,6 +336,146 @@ export function createApp({
     return c.json({ profileVersion: profile.version, codeDigest: digestManifestText(checkManifest(body.manifest, profile)) });
   });
 
+  app.put('/master-certificates/:uid/reassessment-program', async (c) => {
+    const master = await load(c.req.param('uid'), [uids.master], 'master certificate');
+    const { program, signature } = await readJson(c);
+    const criteria = parseJson<Criterion[]>(decodeMaster(master.data).criteria) ?? [];
+    if (!isReassessmentProgram(program, criteria)) throw bad('A free program needs one bounded task and valid passing score per master criterion');
+    const signer = reassessmentSignature('Program', {
+      masterCertificateUid: master.uid, programHash: reportHash(program),
+    }).signer(typeof signature === 'string' ? signature : '');
+    if (!signer || !eq(signer, master.attester)) throw new ApiError(403, 'invalid_signature', 'The master issuer must sign the program');
+    const accreditation = await load(master.refUID, [uids.accreditation], 'accreditation');
+    checkParents({ accreditation, master }, master.attester);
+    const saved = await reassessments.saveProgram(master.uid, program);
+    if (reportHash(saved) !== reportHash(program)) throw new ApiError(409, 'reassessment_program_locked', 'This assessment version already has a different program');
+    return c.json({ programHash: reportHash(saved) });
+  });
+
+  const checkRunSignature = (signer: string | null, owner: string, deadline: number) => {
+    if (!signer || !eq(signer, owner) || BigInt(deadline) <= now())
+      throw new ApiError(403, 'reassessment_owner_required', 'Sign with the certificate holder wallet before the request expires');
+  };
+
+  async function checkRunOwner(agentId: string, owner: string) {
+    const tokenId = parseAgentId(agentId);
+    const current = tokenId === null ? null : await registry().ownerOf(tokenId);
+    if (!current || !eq(current, owner))
+      throw new ApiError(403, 'reassessment_owner_required', 'The certificate holder must still own the ERC-8004 registration');
+  }
+
+  async function reassessmentContext(uid: string, manifest: unknown) {
+    const previous = await load(uid, [uids.agent], 'agent certificate');
+    const master = await load(previous.refUID, [uids.master], 'master certificate');
+    const accreditation = await load(master.refUID, [uids.accreditation], 'accreditation');
+    const links = { accreditation, master };
+    const chainOptions = { licensrAddress: config.licensrAddress, schemaUids: uids, now: now() };
+    const previousStatus = verifyChain({ ...links, agent: previous }, chainOptions);
+    const assessment = verifyChain(links, chainOptions);
+    if (previousStatus.status === 'invalid_chain')
+      throw new ApiError(422, 'certificate_invalid', previousStatus.reason ?? 'The previous certificate chain is invalid');
+    const old = safe(() => decodeAgent(previous.data));
+    if (!old) throw new ApiError(422, 'certificate_invalid', 'The previous certificate data is invalid');
+    const m = decodeMaster(master.data);
+    const profile = await getProfile(master.uid);
+    const newDigest = manifest === undefined ? null : digestManifestText(checkManifest(manifest, profile));
+    const program = await reassessments.getProgram(master.uid);
+    const reason = newDigest === old.codeDigest ? 'This manifest matches the version already covered by the previous certificate.'
+      : parseAgentId(old.agentId) === null ? 'This certificate predates ERC-8004 registration. Contact the issuer to apply.'
+      : assessment.status !== 'valid' ? 'This assessment version is no longer available. Contact the issuer to apply under an active program.'
+      : !program ? 'The issuer has not enabled a free repeat for this assessment version. Contact the issuer to apply.'
+      : null;
+    return { previous, old, master, m, profile, newDigest, program, reason };
+  }
+
+  app.post('/certificates/:uid/reassessment/preview', async (c) => {
+    const { manifest } = await readJson(c);
+    const { previous, old, master, m, profile, newDigest, program, reason } = await reassessmentContext(c.req.param('uid'), manifest);
+    const deadline = Number(now()) + 900;
+    const start = program && newDigest && !reason ? reassessmentSignature('Start', {
+      previousCertificateUid: previous.uid, reassessmentId: reassessmentId(master.uid, old.agentId, newDigest),
+      programHash: reportHash(program), deadline,
+    }).typedData : null;
+    return c.json({
+      previousCertificateUid: previous.uid, previousCodeDigest: old.codeDigest, newCodeDigest: newDigest,
+      assessmentId: m.assessmentId, assessmentVersion: m.assessmentVersion, owner: previous.recipient,
+      criteria: (parseJson<Criterion[]>(m.criteria) ?? []).map(({ key, title }) => ({ key, title })),
+      profile, generator: MANIFEST_GENERATOR, reason, start,
+    });
+  });
+
+  app.post('/certificates/:uid/reassessment/start', async (c) => {
+    const b = await readJson(c);
+    if (b.manifest === undefined) throw bad('manifest is required');
+    const { previous, old, master, m, newDigest, program, reason } = await reassessmentContext(c.req.param('uid'), b.manifest);
+    if (!newDigest || !program || reason)
+      throw new ApiError(422, 'reassessment_unavailable', reason ?? 'This assessment version is unavailable');
+    const id = reassessmentId(master.uid, old.agentId, newDigest);
+    const programHash = reportHash(program);
+    const deadline = time(b, 'deadline');
+    const signer = reassessmentSignature('Start', {
+      previousCertificateUid: previous.uid, reassessmentId: id, programHash, deadline,
+    }).signer(str(b, 'signature'));
+    checkRunSignature(signer, previous.recipient, deadline);
+    await checkRunOwner(old.agentId, previous.recipient);
+    c.header('Cache-Control', 'no-store');
+    const run = await reassessments.saveRun({
+      id, previousCertificateUid: previous.uid, masterCertificateUid: master.uid,
+      assessmentId: m.assessmentId, assessmentVersion: m.assessmentVersion, assessmentHash: m.assessmentHash,
+      agentId: old.agentId, owner: previous.recipient, codeDigest: newDigest, programHash,
+    });
+    if (!eq(run.owner, previous.recipient) || !eq(run.previousCertificateUid, previous.uid))
+      throw new ApiError(409, 'reassessment_exists', 'A run for this version is already linked to another certificate');
+    return c.json({ run, report: (await reassessments.getSubmission(id))?.report ?? null });
+  });
+
+  app.get('/reassessments/:id/read-challenge', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(reassessmentSignature('Read', {
+      reassessmentId: b32({ id: c.req.param('id') }, 'id'), deadline: Number(now()) + 900,
+    }).typedData);
+  });
+
+  app.post('/reassessments/:id/:action', async (c) => {
+    const action = c.req.param('action');
+    if (action !== 'read' && action !== 'submit') return c.notFound();
+    const id = b32({ id: c.req.param('id') }, 'id');
+    const b = await readJson(c);
+    const run = await reassessments.getRun(id);
+    if (!run) throw new ApiError(404, 'not_found', 'Reassessment not found');
+    const deadline = time(b, 'deadline');
+    const signature = str(b, 'signature');
+    c.header('Cache-Control', 'no-store');
+    if (action === 'read') {
+      checkRunSignature(reassessmentSignature('Read', { reassessmentId: id, deadline }).signer(signature), run.owner, deadline);
+      await checkRunOwner(run.agentId, run.owner);
+      const submission = await reassessments.getSubmission(id);
+      const program = await reassessments.getProgram(run.masterCertificateUid);
+      if (!program || run.programHash !== reportHash(program))
+        throw new ApiError(409, 'reassessment_program_changed', 'The assessment program no longer matches this run');
+      const tasks = submission ? [] : program.tasks.map(({ criterion, input }) => ({ criterion, input }));
+      return c.json({ run, report: submission?.report ?? null, tasks });
+    }
+
+    const responses = b.responses;
+    if (!responses || typeof responses !== 'object' || Array.isArray(responses) || canonicalJson(responses).length > 64_000)
+      throw bad('responses must be a bounded JSON object keyed by criterion');
+    checkRunSignature(reassessmentSignature('Submit', {
+      reassessmentId: id, responsesHash: reportHash(responses), deadline,
+    }).signer(signature), run.owner, deadline);
+    await checkRunOwner(run.agentId, run.owner);
+    const program = await reassessments.getProgram(run.masterCertificateUid);
+    if (!program || run.programHash !== reportHash(program))
+      throw new ApiError(409, 'reassessment_program_changed', 'The assessment program no longer matches this run');
+    if (Object.keys(responses).some((key) => !program.tasks.some(({ criterion }) => criterion === key)))
+      throw bad('responses contain an unknown criterion');
+    const report = gradeReassessment(run, program, responses as Body);
+    const saved = await reassessments.saveSubmission(id, { report, responses: responses as Body, signature, deadline });
+    if (reportHash(saved.responses) !== reportHash(responses))
+      throw new ApiError(409, 'reassessment_complete', 'A different response already completed this run');
+    return c.json({ run, report: saved.report });
+  });
+
   app.post('/agent-cards', async (c) => {
     const b = await readJson(c);
     const agent = addr(b, 'agent');
@@ -413,6 +557,14 @@ export function createApp({
           ]);
           if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
           checkParents({ accreditation: acc, master: currentMaster }, issuer);
+          const runId = reassessmentId(master.uid, f.agentId, codeDigest);
+          const run = await reassessments.getRun(runId);
+          if (run || Object.hasOwn(report, 'reassessmentId')) {
+            const assessed = run && (await reassessments.getSubmission(runId))?.report;
+            if (!run || !assessed || assessed.outcome !== 'passed' || !eq(run.owner, f.presentationKey) ||
+                reportHash(assessed) !== reportHash(report) || canonicalJson(assessed.results) !== canonicalJson(f.results))
+              throw new ApiError(422, 'reassessment_report_invalid', 'Issuance requires this run’s passing stand report and actual scores');
+          }
           if (deadline && BigInt(deadline) < now())
             throw new ApiError(403, 'invalid_signature', 'issuer signature has expired');
           await checkIssuerSignature(issuer, p, signature, BigInt(deadline));
