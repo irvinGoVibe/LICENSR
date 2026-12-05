@@ -8,18 +8,18 @@ status: "approved"
 authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
-verified_at: null
+verified_at: "2026-12-05"
 sources: ["internal/wiki/decisions/dec-0001-agent-manifest-and-black-box-assessment.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/stories/story-0001-certification-module.md"]
 approved_by: "IrvinJang"
 approval_ref: "internal/wiki/stories/story-0002-agent-binding.md"
 feature_ids: ["FEAT-0003"]
 primary_feature: "FEAT-0003"
 feature_exemption: null
-delivery_status: "backlog"
+delivery_status: "done"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
-related_ids: ["STORY-0001", "DEC-0001", "DOC-0005", "DOC-0006", "DOC-0008"]
+related_ids: ["STORY-0001", "STORY-0005", "REL-0001", "DEC-0001", "DOC-0005", "DOC-0006", "DOC-0008"]
 ---
 
 # Привязка агента к сертификату: манифест, владение ключом, поиск по ключу
@@ -120,16 +120,17 @@ Unit-тесты (`vitest`, фейковая сеть) на каждый AC; ск
 
 - **Локально:** `npm test` (vitest, EAS и индексатор заменены фейками в памяти, без сети), 05.12.2026, ветка `feat/story-0002-agent-binding` — 39 тестов pass (9 новых для STORY-0002, плюс проверка регистра хешей в `ac-digest-from-manifest`); `npm run typecheck` — без ошибок.
 - **Base mainnet:** `npm run e2e` дополнен проверками STORY-0002. Запуск 05.12.2026 заблокирован: на ключе Licensr ~0,0002 ETH, первая транзакция не отправилась, прогон остановлен без записей в сети. Нужно пополнить ключ и повторить.
+- **Base mainnet, повторно:** код STORY-0002 в `main` (PR #21) выпущен вместе с [REL-0001](../releases/rel-0001-manifest-publication.md) (STORY-0005), где Agent Certificate прошёл путь выпуска STORY-0002: манифест и согласие держателя. Проверка живого сервиса 05.12.2026: [`/verify`](https://licensr-certification.vercel.app/certificates/0x9d41acf31e14b9e026613542b7fadec04c69351ed8e2581290dcef7f2aa58d92/verify) вернул `status: valid`, `codeDigest` = хеш манифеста, `presentationKey` = ключ держателя `0xF52F…AaEc`; [`/holders/0xF52F…AaEc/certificates`](https://licensr-certification.vercel.app/holders/0xF52FD9F4E9a3A0b92220Bf85766A44403a83AaEc/certificates) вернул три UID, новые первыми; ключ без сертификатов — пустой список; неверный адрес — `400`. `ac-foreign-key` отклоняет запрос до отправки транзакции, поэтому проверяется локально.
 
 | AC | Локально | Base mainnet | Evidence |
 |---|---|---|---|
-| STORY-0002/ac-digest-from-manifest | pass | blocked | `test/api.test.ts` `[spec:STORY-0002/ac-digest-from-manifest]`: `/verify` возвращает `codeDigest` = `manifestDigest(manifest)`; другой порядок ключей и хеши в верхнем регистре дают тот же хеш |
+| STORY-0002/ac-digest-from-manifest | pass | pass | `test/api.test.ts` `[spec:STORY-0002/ac-digest-from-manifest]`: `/verify` возвращает `codeDigest` = `manifestDigest(manifest)`; другой порядок ключей и хеши в верхнем регистре дают тот же хеш |
 | STORY-0002/ac-manifest-changed | pass | — | Манифест с другой моделью при отчёте на исходный → `422 report_mismatch`, транзакций нет |
 | STORY-0002/ac-manifest-invalid | pass | — | Нет `model.snapshot`, пустой snapshot, хеш не `bytes32`, `tools` без версии, нет манифеста → `400 manifest_invalid`, транзакций нет |
-| STORY-0002/ac-holder-consent | pass | blocked | Согласие держателя K → `recipient` записи и `presentationKey` в `/verify` = K |
-| STORY-0002/ac-foreign-key | pass | blocked | Подпись ключом L, другой Master Certificate, агент, версия, эмитент, нет согласия → `403 holder_consent_invalid`, транзакций нет |
+| STORY-0002/ac-holder-consent | pass | pass | Согласие держателя K → `recipient` записи и `presentationKey` в `/verify` = K |
+| STORY-0002/ac-foreign-key | pass | — (до транзакции) | Подпись ключом L, другой Master Certificate, агент, версия, эмитент, нет согласия → `403 holder_consent_invalid`, транзакций нет |
 | STORY-0002/ac-consent-expired | pass | — | `holderDeadline` < текущего времени → `403 holder_consent_invalid` |
-| STORY-0002/ac-holder-lookup | pass | blocked | Индексатор подменён фейком: два UID ключа K (новые первыми), пустой список для ключа без сертификатов; запрос к EAS GraphQL — по схеме агента и checksummed `recipient`; неверный адрес → 400, индексатор недоступен → `502 indexer_unavailable` |
+| STORY-0002/ac-holder-lookup | pass | pass | Индексатор подменён фейком: два UID ключа K (новые первыми), пустой список для ключа без сертификатов; запрос к EAS GraphQL — по схеме агента и checksummed `recipient`; неверный адрес → 400, индексатор недоступен → `502 indexer_unavailable` |
 
 ## Выпуск и откат
 Деплой сервиса в Vercel по [deployment](../architecture/deployment.md). Данных и миграций нет.

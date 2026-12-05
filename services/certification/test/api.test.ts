@@ -18,6 +18,7 @@ import { formatAgentId, IDENTITY_REGISTRY, signAgentCard } from '../src/erc8004.
 import { ChainError } from '../src/eas.js';
 import { readCardMetadata } from '../src/card-metadata.js';
 import { reassessmentSignature } from '../src/reassessment.js';
+import { EnsNameTaken, ensKeys, type EnsNames, type NameRecords } from '../src/ens.js';
 
 const licensr = Wallet.createRandom();
 const issuer = Wallet.createRandom();
@@ -1082,5 +1083,70 @@ describe.skipIf(!forkEnvFile)('[spec:STORY-0003/ac-report-hash] spend evidence f
     const body = await res.json();
     expect(body.reportHash).toBe(keccak256(toUtf8Bytes(canonicalJson(spendReport))));
     expect((await verify(body.uid)).chain.agent.reportHash).toBe(body.reportHash);
+  });
+});
+
+describe('STORY-0004 ENS names on issuance', () => {
+  let records: Map<string, NameRecords>;
+  let txs: number;
+
+  beforeEach(() => {
+    records = new Map();
+    txs = 0;
+    const ens: EnsNames = {
+      parent: 'licensr.eth',
+      read: async (name) => records.get(name) ?? { address: null, texts: {} },
+      publish: async (name, value) => {
+        if (records.has(name)) throw new EnsNameTaken(name);
+        records.set(name, value);
+        return h(String(++txs));
+      },
+    };
+    app = createApp({
+      config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids, publicUrl: 'https://cert.example/' },
+      chain, agentRegistry: registry, now: () => chain.now, manifestStores: stores, ens,
+    });
+    registry.cards.set(1n, { owner: holder.address, uri: `data:application/json,${encodeURIComponent(JSON.stringify({ name: 'Relay Bot' }))}` });
+  });
+
+  async function issueNamed(issuerName?: string) {
+    const accUid = await accredit();
+    const masterUid = (await (await issueMaster(accUid)).json()).uid as string;
+    const f = agentFields(masterUid);
+    const res = await post('/agent-certificates', {
+      ...(await signAgent(await ctx(issuer), f)), ...(await consent(f)), ...(issuerName === undefined ? {} : { issuerName }),
+    });
+    expect(res.status).toBe(201);
+    return { accUid, body: await res.json() };
+  }
+
+  it('[spec:STORY-0004/ac-names-on-issue] publishes the issuer label and the agent card name', async () => {
+    const { accUid, body } = await issueNamed('EvalLens');
+    expect(body.ens).toEqual({ issuerName: 'evallens.licensr.eth', name: 'relay-bot.licensr.eth', txHashes: [h('1'), h('2')], error: null });
+    expect(records.get('evallens.licensr.eth')).toEqual({ address: issuer.address, texts: { [ensKeys.accreditation]: accUid } });
+    expect(records.get('relay-bot.licensr.eth')).toEqual({
+      address: holder.address, texts: { [ensKeys.certificate]: body.uid, [ensKeys.issuer]: 'evallens.licensr.eth' },
+    });
+  });
+
+  it('[spec:STORY-0004/ac-issuer-name-reused] keeps an issuer name that already matches', async () => {
+    const accUid = await accredit();
+    records.set('evallens.licensr.eth', { address: issuer.address, texts: { [ensKeys.accreditation]: accUid } });
+    const masterUid = (await (await issueMaster(accUid)).json()).uid as string;
+    const f = agentFields(masterUid);
+    const res = await post('/agent-certificates', { ...(await signAgent(await ctx(issuer), f)), ...(await consent(f)), issuerName: 'evallens' });
+    const body = await res.json();
+    expect(body.ens).toMatchObject({ issuerName: 'evallens.licensr.eth', name: 'relay-bot.licensr.eth', txHashes: [h('1')], error: null });
+  });
+
+  it('[spec:STORY-0004/ac-name-skipped] issues without names when a label is taken or absent', async () => {
+    records.set('evallens.licensr.eth', { address: stranger.address, texts: {} });
+    const taken = await issueNamed('evallens');
+    expect(taken.body.uid).toMatch(/^0x/);
+    expect(taken.body.ens).toMatchObject({ issuerName: null, name: null, txHashes: [] });
+    expect(taken.body.ens.error).toContain('another issuer');
+    expect(records.has('relay-bot.licensr.eth')).toBe(false);
+
+    expect((await issueNamed()).body.ens).toBeNull();
   });
 });
