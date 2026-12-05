@@ -11,8 +11,8 @@ owner: "IrvinJang"
 updated_at: "2026-12-05"
 verified_at: null
 sources: ["internal/notes/research/licensr-product-sources.md", "https://github.com/irvinGoVibe/LICENSR/blob/197b9d2f840b9f9c48a6b7bf25c1b6f91d436161/internal/wiki/product/glossary.md"]
-feature_ids: ["FEAT-0001", "FEAT-0002", "FEAT-0003", "FEAT-0004"]
-related_ids: ["JOURNEY-0001", "DEC-0001", "STORY-0002"]
+feature_ids: ["FEAT-0001", "FEAT-0002", "FEAT-0003", "FEAT-0004", "FEAT-0005"]
+related_ids: ["JOURNEY-0001", "DEC-0001", "STORY-0002", "STORY-0006"]
 ---
 
 # Глоссарий Licensr
@@ -107,6 +107,9 @@ and presents its certificate to an Acceptor once the Issuer issues it.*
 | Master Certificate | Запись, которую эмитент выпускает после аккредитации. Она фиксирует версию аттестации и её поля (критерии с порогами) и служит основанием для выпуска сертификатов агентов | [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Сертификат агента (Agent Certificate) | Подписанная эмитентом запись о прохождении версией агента конкретной версии аттестации. Ссылается на Master Certificate и содержит оценки по его полям, хеш отчёта, срок и сведения для проверки отзыва | Словарь v5 · [Жизненный цикл](features/feat-0003-certificate-lifecycle.md) |
 | Агент (Agent) | Исполняемая система, чьё поведение проверяется при аттестации. В процессе сертификации выполняет роль сертификанта. Критерии применяются к наблюдаемому поведению независимо от наличия AI | Словарь v5 · [Роли](#роли) |
+| ERC-8004 | Стандарт Ethereum «Trustless Agents» (Draft): реестры идентичности, репутации и валидации агентов. Licensr использует Identity Registry и Reputation Registry на Base | [FEAT-0005](features/feat-0005-agent-discovery.md#архитектура-и-зависимости) |
+| ID агента (Agent ID) | Идентичность агента, не меняется между версиями: запись в Identity Registry ERC-8004, `eip155:8453:<адрес реестра>:<номер>`. Пишется в поле `agentId` сертификата агента; владелец записи — ключ предъявления | [FEAT-0005](features/feat-0005-agent-discovery.md#архитектура-и-зависимости) · [STORY-0006](../stories/story-0006-erc8004-agent-card.md) |
+| Карточка агента (Agent card) | Описание агента о себе в формате ERC-8004 `registration-v1`: имя, описание, сервисы (MCP, A2A, web), признак x402. На неё указывает запись в Identity Registry. Не означает аттестацию. Не говорим: Agent Profile | [FEAT-0005](features/feat-0005-agent-discovery.md) |
 | Манифест агента (Agent manifest) | Состав, определяющий поведение агента: модель с точным snapshot, хеш системного промпта, инструменты и MCP с версиями, источники знаний, хеш кода оркестрации, конфигурация, права доступа. Заявляет владелец. Формат v0 — поля `model {provider, snapshot}`, `systemPromptHash`, `tools`, `knowledge`, `orchestrationHash`, `config`, `permissions` | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) · [Контракт API](../architecture/contracts/certification-api.md#post-agent-certificates--эмитент) |
 | Версия агента (Agent version) | Что именно проверили: хеш канонического JSON манифеста агента. Любое изменение манифеста даёт новую версию | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) |
 | Digest кода (Code digest) | Поле `codeDigest` сертификата агента; содержит версию агента, то есть хеш манифеста. Имя поля историческое | [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md) · [Схемы EAS](../architecture/contracts/eas-schemas.md) |
