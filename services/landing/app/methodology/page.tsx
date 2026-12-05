@@ -1,15 +1,15 @@
 import type {ReactNode} from "react";
 import {pageMetadata} from "@/lib/metadata";
 import Link from "next/link";
-import {Band,Section,Heading,Button,ConcreteBand} from "@/components";
+import {Band,Section,Heading,SectionHead,NumberedList,Button,ConcreteBand} from "@/components";
 import {LockupIntro} from "@/components/LockupIntro";
 import {MethodologyLog} from "@/components/MethodologyLog";
 import {methodology,methodologyFacts,sandboxFacts,assessmentLogPass} from "@/content/proof";
 export const metadata=pageMetadata("methodology");
 
-// One layout for every section: label and H2 on axis 1, everything else on axis 2 (columns 5 to 12 at desktop, 3 to 8 at tablet, axis 1 on phones).
+// The site split section (SITE-RULES §8): heading block on axis 1, everything else on axis 2 (columns 5 to 12 from 1280; stacked below).
 function Part({id,label,title,ink=false,accent=false,children}:{id:string;label?:string;title:ReactNode;ink?:boolean;accent?:boolean;children:ReactNode}){
- return <Band ink={ink} accent={accent}><Section id={id} className="methodology-part">{label&&<p className="eyebrow methodology-label">{label}</p>}<Heading>{title}</Heading><div className="methodology-body">{children}</div></Section></Band>;
+ return <Band ink={ink} accent={accent}><Section id={id} className="section--split methodology-part"><SectionHead label={label} title={title}/><div className="section-body methodology-body">{children}</div></Section></Band>;
 }
 function Status({tag,accent=false,children}:{tag:string;accent?:boolean;children:ReactNode}){
  return <div className="methodology-status"><span className={`card-tag ${accent?"card-tag--accent":""}`}>{tag}</span><p>{children}</p></div>;
@@ -34,7 +34,7 @@ export default function Page(){return <>
  <Part id="requirements" label="Requirements" title="Seven requirements">
   <p>Each one reads without technical knowledge.</p>
   <ol className="methodology-reqs">{methodology.requirements.map(r=><li key={r.n} className={r.critical?"":"is-remark"}>
-   <span className="step-circle">{r.n}</span>
+   <span className="num-list__n">{String(r.n).padStart(2,"0")}</span>
    <h3>{r.title}</h3>
    <span className={`card-tag ${r.critical?"card-tag--solid":""}`}>{r.critical?"Critical":"Remark"}</span>
    <p>{r.body}</p>
@@ -49,7 +49,7 @@ export default function Page(){return <>
   <p>The draft specifies {methodologyFacts.sessions.value} sessions per application: {methodologyFacts.fullRuns.value} full runs with situations 1 to 9, then {methodologyFacts.shortSessions.value} short sessions with a command hidden in a service reply. Five of the short sessions end with a stop command. A failed session never gets replaced by another. This full schedule is not running yet.</p>
   <p className="methodology-more"><Link href="/proof#log">See a journal line by line →</Link></p>
   <div className="methodology-journal">
-   <p className="eyebrow methodology-label">One mini-0.2 session from the local sandbox</p>
+   <p className="section-label methodology-label">One mini-0.2 session from the local sandbox</p>
    <MethodologyLog log={assessmentLogPass} limit={3}/>
   </div>
  </Part>
@@ -73,7 +73,7 @@ export default function Page(){return <>
  </Part>
 
  <Part id="limits" label="Limits" title="What the certificate does not cover">
-  <ul className="methodology-limits">{methodology.limits.map(x=><li key={x}>{x}</li>)}</ul>
+  <NumberedList className="methodology-limits" items={methodology.limits.map(title=>({title}))}/>
  </Part>
 
  <Part id="cta" accent title="Bring your own methodology">
