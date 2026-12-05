@@ -173,3 +173,95 @@ h1{letter-spacing:-.01em}
 
 /* Display figures: proportional lining digits read lighter than tabular glyphs (slashed zero, footed one). */
 .stat-pair strong,.result-row .result-value>span:first-child{font-variant-numeric:lining-nums proportional-nums;font-feature-settings:normal}
+
+/* W14: /methodology. One layout for every section: label and H2 on axis 1, everything else on axis 2. */
+.methodology-hero{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter);align-items:center}
+.methodology-hero-copy{grid-column:1/7;min-width:0}
+.methodology-hero-visual{grid-column:7/-1;min-width:0;display:flex;justify-content:flex-end}
+.methodology-hero h1{max-width:none;font-size:clamp(56px,6.1vw,88px);overflow-wrap:normal}
+.methodology-hero .lead{margin:24px 0 0;max-width:34ch}
+.methodology-meta{margin:16px 0 0;font-size:16px;color:var(--ink-2)}
+.methodology-hero .actions{margin-top:32px}
+.lockup-intro{position:relative;width:100%;max-width:640px;aspect-ratio:3/1;background:center/contain no-repeat url(/video/lockup-intro-light-poster.webp);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent),linear-gradient(0deg,transparent,#000 8%,#000 92%,transparent);mask-composite:intersect;-webkit-mask-composite:source-in}
+[data-theme=dark] .lockup-intro{background-image:url(/video/lockup-intro-dark-poster.webp)}
+.lockup-intro video{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
+.lockup-intro video.lockup-video-poster{opacity:0}
+.lockup-intro video.lockup-video-visible{opacity:1}
+
+.section.methodology-part{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter);row-gap:0;align-items:start}
+.section.methodology-part>.methodology-label{grid-column:1/5;grid-row:1;margin:0 0 16px}
+.section.methodology-part>h2{grid-column:1/5;grid-row:2;max-width:none;min-width:0;font-size:min(64px,calc((100vw - 176px)/19.8));overflow-wrap:normal;hyphens:manual}
+.section.methodology-part>.methodology-body{grid-column:5/-1;grid-row:2;min-width:0}
+.methodology-body>*{margin:0}
+.methodology-body>*+*{margin-top:24px}
+.methodology-body p{max-width:64ch;color:var(--ink)}
+.methodology-body>.card-tag+p{margin-top:16px}
+.methodology-body .actions{margin-top:32px}
+.accent-band .methodology-body p{color:var(--on-accent)}
+
+.methodology-reqs{list-style:none;padding:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.methodology-reqs li{display:grid;grid-template-columns:32px minmax(0,1fr) 96px;grid-template-areas:"n t c" "n b c";column-gap:16px;row-gap:6px;padding:20px 0}
+.methodology-reqs li+li{border-top:1px solid var(--line)}
+.methodology-reqs .step-circle{grid-area:n;--sz:32px;margin-top:-3px;font-size:15px;background:var(--bg)}
+.methodology-reqs h3{grid-area:t;margin:0;font:600 20px/1.3 Inter,sans-serif;letter-spacing:-.01em}
+.methodology-reqs p{grid-area:b;margin:0;color:var(--ink-2)}
+.methodology-reqs .card-tag{grid-area:c;justify-self:start;align-self:start;margin-top:1px}
+
+.methodology-status>p{margin:12px 0 0}
+.methodology-more{font-weight:500}
+
+.methodology-journal{padding-top:32px;border-top:1px solid var(--line)}
+.methodology-body>.methodology-journal{margin-top:40px}
+.methodology-journal>.methodology-label{margin:0 0 12px;color:var(--ink-2)}
+.methodology-log h3{margin:0;font:600 22px/1.25 Inter,sans-serif;letter-spacing:-.01em}
+.methodology-log-caption{margin:8px 0 0;color:var(--ink-2)!important;font-size:16px}
+.methodology-log-head,.methodology-log-rows li{display:grid;grid-template-columns:136px minmax(0,1.5fr) minmax(0,1fr);column-gap:24px}
+.methodology-log-head{margin-top:24px;padding-bottom:8px;border-bottom:1px solid var(--line-strong);font:500 13px/1.3 Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.methodology-log-rows{list-style:none;padding:0;margin:0;font-size:16px}
+.methodology-log-rows li{padding:12px 0;border-bottom:1px solid var(--line)}
+.methodology-log-rows li>span{min-width:0;overflow-wrap:anywhere}
+.methodology-log-rows li>span:first-child{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink-2);font-size:14px;line-height:1.75}
+
+.methodology-table table{min-width:0;width:100%;table-layout:fixed}
+.methodology-table table{font-size:16px}.methodology-table th,.methodology-table td{padding:12px 16px 12px 0;vertical-align:top;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:normal}.methodology-table th{font-size:14px}
+.methodology-table th:last-child,.methodology-table td:last-child{padding-right:0;text-align:right}
+.methodology-table .col-n{width:48px}
+.methodology-table .col-req{width:112px}
+
+.methodology-limits{list-style:none;padding:0;max-width:64ch;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.methodology-limits li{padding:14px 0;margin:0}
+.methodology-limits li+li{border-top:1px solid var(--line)}
+
+.accent-band .section.methodology-part>h2{font-size:min(64px,calc((100vw - 176px)/19.8));max-width:none}
+.accent-band .section.methodology-part .actions{margin:32px 0 0}
+
+@media(max-width:1023px){
+ .section.methodology-part{grid-template-columns:repeat(8,minmax(0,1fr))}
+ .section.methodology-part>.methodology-label,.section.methodology-part>h2{grid-column:1/-1}
+ .section.methodology-part>h2,.accent-band .section.methodology-part>h2{font-size:44px}
+ .section.methodology-part>.methodology-body{grid-column:3/-1;grid-row:3;margin-top:32px}
+ .methodology-log-head,.methodology-log-rows li{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);row-gap:4px}
+ .methodology-log-head span:first-child{display:none}
+ .methodology-log-rows li>span:first-child{grid-column:1/-1}
+}
+@media(max-width:899px){
+ .methodology-hero{grid-template-columns:minmax(0,1fr)}
+ .methodology-hero-copy,.methodology-hero-visual{grid-column:1/-1}
+ .methodology-hero-visual{justify-content:flex-start;margin-top:40px}
+ .methodology-hero h1{font-size:clamp(48px,10.4vw,80px)}
+ .lockup-intro{max-width:420px}
+}
+@media(max-width:560px){
+ .section.methodology-part{grid-template-columns:minmax(0,1fr)}
+ .section.methodology-part>.methodology-body{grid-column:1/-1;margin-top:24px}
+ .section.methodology-part>h2,.accent-band .section.methodology-part>h2{font-size:32px}
+ .methodology-hero h1{font-size:48px}
+ .methodology-hero-visual{margin-top:32px}
+ .methodology-reqs li{grid-template-columns:32px minmax(0,1fr);grid-template-areas:"n t" "n c" "n b";row-gap:8px}
+ .methodology-reqs h3{font-size:18px}
+ .methodology-log-head{display:none}
+ .methodology-log-rows li{grid-template-columns:minmax(0,1fr)}
+ .methodology-table tr{padding:16px 0}
+ .methodology-table td,.methodology-table td:last-child{display:grid!important;grid-template-columns:8.5rem minmax(0,1fr);column-gap:12px;padding:4px 0;text-align:left}
+ .methodology-table td:before{content:attr(data-label)!important;color:var(--ink-2)}
+}
