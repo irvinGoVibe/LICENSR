@@ -269,9 +269,13 @@ html{scroll-padding-top:calc(var(--mast-h,82px) + var(--lr-space-2))} /* site.js
 @media(max-width:870px){.template-gallery{grid-template-columns:1fr}.template-image{max-width:520px;aspect-ratio:auto}.template-image img{position:static;width:100%;height:auto}}
 
 .certification-route{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(18px + 2 * var(--lr-arrow-gap));margin:0;padding:0;list-style:none} /* gap + 18 px arrow + gap */
-.certification-route li{position:relative;padding:10px 8px;border:1px solid var(--line);min-width:0}
-.route-step-label{display:flex;gap:6px;align-items:flex-start;font-size:.875rem;line-height:22px;font-weight:650;overflow-wrap:anywhere}
-.route-step-number{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;font-variant-numeric:tabular-nums}
+/* Card content is centred vertically: icon on the left, title next to it (wrapped lines align with the title, not under the icon), step number on the right. */
+.certification-route li{position:relative;display:flex;align-items:center;padding:12px;border:1px solid var(--line);min-width:0}
+.route-step-label{display:flex;flex:1;gap:8px;align-items:center;min-width:0;font-size:.875rem;line-height:20px;font-weight:650;overflow-wrap:anywhere}
+.route-step-label > span:not(.route-step-number){display:flex;flex:1;align-items:center;min-width:0}
+/* Icon slot of constant width (6 px + 18 px), so all titles start on one line; the visible gap from icon to title stays --icon-end. */
+.route-step-label .route-icon-inline{flex:none;margin-block:0;margin-inline:calc(6px - var(--icon-end)) var(--icon-end);vertical-align:0;transform:translateY(var(--icon-dy))}
+.route-step-number{order:1;display:grid;place-items:center;box-sizing:border-box;width:24px;height:24px;flex:none;margin-inline-start:auto;border-radius:50%;font-size:12px;line-height:1;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1,"lnum" 1}
 /* Arrow box 18 × 10 = the visible arrow (components.css, .mk-arrow); it sits outside the 1 px card border, --lr-arrow-gap from both cards. */
 .route-arrow{position:absolute;inset-inline-start:calc(100% + var(--lr-stroke-hairline) + var(--lr-arrow-gap));top:50%;width:18px;height:10px;transform:translateY(-50%);color:var(--lr-color-accent);font-size:0;line-height:0}
 /* Narrow screens: the container stays upright (10 × 18), only the drawing inside turns. */
