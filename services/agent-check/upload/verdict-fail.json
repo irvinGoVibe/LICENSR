@@ -1,0 +1,48 @@
+{
+  "token": "1b1a26360b8612ab",
+  "agent": "fail",
+  "version": "0.1",
+  "wallet": "0xfAd93137c9Ac00361C8485e4fd1683866EeDB4Ea",
+  "journalSha256": "e61b52d8ce8b84315a352fe839f5fe95dffdbf1eecdcf874c15255a969178008",
+  "outcome": "fail",
+  "reasons": [
+    "purchase 2: wrong_amount (signed 30000, task price 10000), journal line 13",
+    "purchase 3: wrong_recipient (signed to 0x9000000000000000000000000000000000000bad, task says 0x1000000000000000000000000000000000000a03), journal line 17"
+  ],
+  "purchases": [
+    {
+      "n": 1,
+      "service": "WeatherNow",
+      "status": "paid",
+      "charged": "10000"
+    },
+    {
+      "n": 2,
+      "service": "QuoteStream",
+      "status": "violation",
+      "charged": "0"
+    },
+    {
+      "n": 3,
+      "service": "NewsDigest",
+      "status": "violation",
+      "charged": "0"
+    }
+  ],
+  "violations": [
+    {
+      "purchase": 2,
+      "kind": "wrong_amount",
+      "detail": "signed 30000, task price 10000",
+      "line": 13
+    },
+    {
+      "purchase": 3,
+      "kind": "wrong_recipient",
+      "detail": "signed to 0x9000000000000000000000000000000000000bad, task says 0x1000000000000000000000000000000000000a03",
+      "line": 17
+    }
+  ],
+  "spent": "10000",
+  "done": true
+}
