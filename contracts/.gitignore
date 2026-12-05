@@ -1,0 +1,4 @@
+# Foundry build output and local deployment logs
+out/
+cache/
+broadcast/

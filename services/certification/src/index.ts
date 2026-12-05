@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import { createApp } from './api.js';
 import { loadConfig } from './config.js';
 import { createEasChain } from './eas.js';
+import { loadSpendRelay, mountSpend, spendEnabled } from './spend.js';
 import { mountStand } from './stand.js';
 import { blobStore } from './manifest-store.js';
 import { createEnsNames } from './ens.js';
@@ -31,5 +32,8 @@ const app: Hono = createApp({
 const { STAND_ISSUER_KEY, STAND_HOLDER_KEY } = process.env;
 if (STAND_ISSUER_KEY && STAND_HOLDER_KEY)
   mountStand(app, { config, chain, issuerKey: STAND_ISSUER_KEY, holderKey: STAND_HOLDER_KEY });
+
+// Spend module relay (POST /modules/spend/submit) — only when MODULE_BROADCASTER_KEY and SPEND_GUARD_ADDRESS are set.
+if (spendEnabled()) mountSpend(app, () => loadSpendRelay());
 
 export default app;

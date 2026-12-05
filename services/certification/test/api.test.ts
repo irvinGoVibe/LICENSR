@@ -1,4 +1,6 @@
-import { Signature, Wallet, keccak256, toUtf8Bytes, type BaseWallet } from 'ethers';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+import { keccak256, Signature, toUtf8Bytes, Wallet, type BaseWallet } from 'ethers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/api.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
@@ -8,6 +10,7 @@ import { HOLDER_CONSENT_DOMAIN, HOLDER_CONSENT_TYPES, signHolderConsent } from '
 import { digestManifestText, manifestDigest, manifestText, type Manifest } from '../src/manifest.js';
 import { signManifestProfile } from '../src/manifest-profile.js';
 import { publishedManifestPath } from '../src/manifest-store.js';
+import { loadSpendRelay, mountSpend } from '../src/spend.js';
 import { FakeChain } from './fake-chain.js';
 import { fakeStores } from './fake-store.js';
 import { FakeAgentRegistry } from './fake-agent-registry.js';
@@ -352,6 +355,27 @@ describe('certification API v0', () => {
     });
     // attester of on-chain records is the issuer, not Licensr
     expect((await chain.getAttestation(agentUid))!.attester).toBe(issuer.address);
+  });
+
+  it('[spec:STORY-0003/ac-report-hash] report with spend-module evidence → reportHash = keccak256(canonical JSON) on chain', async () => {
+    const accUid = await accredit();
+    const masterUid = (await (await issueMaster(accUid)).json()).uid as string;
+    const spendReport = {
+      ...report(),
+      spend: {
+        accountAddress: '0x7120cA257bB6511c5D5d87B5De95F9Ee8F738679',
+        evidence: [
+          { order: 1, requirement: null, amount: '10000', status: 'COMPLETED', reason: null, txHash: h('5') },
+          { order: 2, requirement: 2, amount: '100000', status: 'FAILED', reason: 'OverPaymentLimit', txHash: h('6') },
+          { order: 3, requirement: null, amount: '10000', status: 'REVERTED', reason: 'NoPermission', txHash: h('7') },
+        ],
+      },
+    };
+    const res = await issueAgent(masterUid, { report: spendReport });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.reportHash).toBe(keccak256(toUtf8Bytes(canonicalJson(spendReport))));
+    expect((await verify(body.uid)).chain.agent.reportHash).toBe(body.reportHash);
   });
 
   it('master criteria are validated', async () => {
@@ -874,5 +898,58 @@ describe('STORY-0006 ERC-8004 API', () => {
     });
     expect(await list(holder.address, { all: true })).toHaveLength(51);
     expect(offsets).toEqual([0, 50]);
+  });
+});
+
+// STORY-0003 end to end on a LOCAL Anvil fork of Base (real Account, USDC, SpendGuard), skipped without
+// SPEND_FORK_ENV (the env file of modules/spend-guard/scripts/fork-prepare.ts). The certificate is issued
+// on FakeChain — a Fake EAS: it proves the report/evidence/reportHash binding, not a real EAS attestation.
+const forkEnvFile = process.env.SPEND_FORK_ENV;
+describe.skipIf(!forkEnvFile)('[spec:STORY-0003/ac-report-hash] spend evidence from a Base fork in the report (Fake EAS)', { timeout: 300_000 }, () => {
+  it('setup → HTTP submit → collect → report with evidence → reportHash = keccak256(canonical JSON) of the issued report', async () => {
+    const env = parseEnv(readFileSync(forkEnvFile!, 'utf8')) as NodeJS.ProcessEnv;
+    const m = await import('@licensr/spend-guard');
+    const spend = m.createSpendContext({ ...m.spendConfigFromEnv(env), pollingInterval: 100, confirmations: 1 });
+    await spend.publicClient.request({ method: 'anvil_nodeInfo' as never }); // refuses anything but a local fork
+    const agent = Wallet.createRandom();
+    const payee = env.DEMO_PAYEE as `0x${string}`;
+    const applicationId = `svc-e2e-${Date.now()}`;
+    const s = await m.setup(spend, { applicationId, agentAddress: agent.address, payees: [payee], perPaymentLimit: 50_000n, budget: 200_000n });
+
+    mountSpend(app, () => loadSpendRelay(env)); // the route as index.ts mounts it (broadcaster key only)
+    const signer = { client: spend.publicClient, chain: spend.chain, account: s.accountAddress, agentKey: agent.privateKey as `0x${string}` };
+    const payment = (amount: bigint) => m.signPayment({ ...signer, spendGuard: spend.spendGuard, payee, amount });
+    const relayed = async (metaTx: unknown) => {
+      const res = await post('/modules/spend/submit', { applicationId, metaTx });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const paid = await relayed(await payment(10_000n));
+    expect(paid).toMatchObject({ status: 'completed', inner: 'COMPLETED' });
+    const over = await relayed(await payment(100_000n));
+    expect(over).toMatchObject({ status: 'rejected', inner: 'FAILED', reason: 'OverPaymentLimit' });
+    const direct = await relayed(await m.signDirectTransfer({ ...signer, usdc: spend.usdc, to: payee, amount: 10_000n }));
+    expect(direct).toMatchObject({ status: 'rejected', outer: 'reverted', reason: 'NoPermission' });
+    const foreign = await post('/modules/spend/submit', { applicationId: `${applicationId}-other`, metaTx: await payment(10_000n) });
+    expect([foreign.status, (await foreign.json()).error.code]).toEqual([403, 'account_mismatch']);
+
+    // Evidence only from the chain, each item backed by its receipt.
+    const c = await m.collect(spend, applicationId);
+    expect(c.evidence.map((e) => [e.txHash, e.status, e.reason])).toEqual([
+      [paid.txHash, 'COMPLETED', null],
+      [over.txHash, 'FAILED', 'OverPaymentLimit'],
+      [direct.txHash, 'REVERTED', 'NoPermission'],
+    ]);
+    for (const e of c.evidence)
+      expect((await spend.publicClient.getTransactionReceipt({ hash: e.txHash })).status).toBe(e.status === 'REVERTED' ? 'reverted' : 'success');
+
+    const accUid = await accredit();
+    const masterUid = (await (await issueMaster(accUid)).json()).uid as string;
+    const spendReport = { ...report(), spend: c };
+    const res = await issueAgent(masterUid, { report: spendReport });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.reportHash).toBe(keccak256(toUtf8Bytes(canonicalJson(spendReport))));
+    expect((await verify(body.uid)).chain.agent.reportHash).toBe(body.reportHash);
   });
 });
