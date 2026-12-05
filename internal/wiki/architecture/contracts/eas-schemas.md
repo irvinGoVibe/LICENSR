@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://d
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003", "FEAT-0006"]
-related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006", "STORY-0010", "DOC-0015"]
+related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006", "STORY-0010", "DOC-0016"]
 ---
 
 # Схемы EAS и сетевые параметры сертификации

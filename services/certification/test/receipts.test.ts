@@ -58,7 +58,7 @@ describe('signed receipts', () => {
     expect(await verifyReceiptSignature(chainId, { ...presented, timestamp: presented.timestamp + 1 })).toBe(false);
   });
 
-  it('matches the independently generated EIP-712, leaf, root and gzip vectors for DOC-0015', () => {
+  it('matches the independently generated EIP-712, leaf, root and gzip vectors for DOC-0016', () => {
     expect(vectors.map((r) => ({ receiptId: r.receiptId, leaf: receiptLeaf(r) }))).toEqual([
       {
         receiptId: '0x09e8136014da9d0fd9bfbbb167feac2245a323c4093a5f6306ceb7289213695d',

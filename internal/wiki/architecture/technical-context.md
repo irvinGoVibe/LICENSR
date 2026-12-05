@@ -11,7 +11,7 @@ kind: "reference"
 title: "Технический контекст и открытые решения LICENSR"
 owner: "IrvinJang"
 feature_ids: ["FEAT-0001","FEAT-0002","FEAT-0003","FEAT-0004"]
-related_ids: ["DOC-0004", "DEC-0001", "DOC-0008", "FEAT-0005", "STORY-0006", "STORY-0010", "DOC-0015"]
+related_ids: ["DOC-0004", "DEC-0001", "DOC-0008", "FEAT-0005", "STORY-0006", "STORY-0010", "DOC-0016"]
 ---
 
 # Технический контекст и открытые решения LICENSR

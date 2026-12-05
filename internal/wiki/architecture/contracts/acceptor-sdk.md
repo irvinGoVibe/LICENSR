@@ -1,6 +1,6 @@
 ---
 schema_version: 2
-id: "DOC-0015"
+id: "DOC-0016"
 project: "licensr"
 kind: "reference"
 title: "Контракт SDK акцептора, квитанций и сигнала эмитенту"
@@ -13,14 +13,14 @@ sources: ["internal/wiki/stories/story-0010-acceptor-receipts/index.md", "servic
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0004", "FEAT-0006"]
-related_ids: ["STORY-0008", "STORY-0010", "DOC-0005", "DOC-0006", "DOC-0008"]
+related_ids: ["STORY-0011", "STORY-0010", "DOC-0005", "DOC-0006", "DOC-0008"]
 code_refs: ["services/certification/src/receipts.ts", "services/certification/src/receipt-service.ts", "services/certification/src/receipt-store.ts", "services/certification/src/receipt-recount.ts", "services/certification/src/acceptor-receipts.ts", "services/certification/test/receipts.test.ts"]
 ---
 
 # Контракт SDK акцептора, квитанций и сигнала эмитенту
 
 Черновик v0 для [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md)
-(квитанции и счётчики) и [STORY-0008](../../stories/story-0008-acceptor-sdk/index.md)
+(квитанции и счётчики) и [STORY-0011](../../stories/story-0011-acceptor-sdk/index.md)
 (проверка и сигнал эмитенту). Потребители — HTTP-сервис акцептора, Licensr,
 независимый проверяющий, карточка сертификата и сервис доставки сигналов.
 
@@ -274,11 +274,11 @@ UID допуска и итога в новом формате нет (`[signal-r
 
 | Прежнее | Новое |
 |---|---|
-| `DOC-0015/grant-record` | `STORY-0010/receipt-signing` |
-| `DOC-0015/outcome-record` | `STORY-0010/receipt-signing` |
-| `DOC-0015/idempotent-publication` | `STORY-0010/receipt-intake` |
-| `DOC-0015/history-index` | `STORY-0010/epoch-batch`, `STORY-0010/receipt-proof`, `STORY-0010/daily-stats` |
-| `DOC-0015/gas-payer` (открытый вопрос) | `DOC-0015/licensr-pays-gas` |
+| `DOC-0016/grant-record` | `STORY-0010/receipt-signing` |
+| `DOC-0016/outcome-record` | `STORY-0010/receipt-signing` |
+| `DOC-0016/idempotent-publication` | `STORY-0010/receipt-intake` |
+| `DOC-0016/history-index` | `STORY-0010/epoch-batch`, `STORY-0010/receipt-proof`, `STORY-0010/daily-stats` |
+| `DOC-0016/gas-payer` (открытый вопрос) | `DOC-0016/licensr-pays-gas` |
 
 ## Вопросы перед пилотом
 

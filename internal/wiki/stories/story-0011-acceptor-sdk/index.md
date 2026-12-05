@@ -1,6 +1,6 @@
 ---
 schema_version: 2
-id: "STORY-0008"
+id: "STORY-0011"
 project: "licensr"
 kind: "story"
 title: "SDK акцептора: проверка сертификата и сигнал эмитенту"
@@ -19,7 +19,7 @@ delivery_status: "backlog"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
-related_ids: ["STORY-0004", "DOC-0008", "DOC-0015", "STORY-0010"]
+related_ids: ["STORY-0004", "DOC-0008", "DOC-0016", "STORY-0010"]
 ---
 
 # SDK акцептора: проверка сертификата и сигнал эмитенту
@@ -81,18 +81,18 @@ Work history ([STORY-0010](../story-0010-acceptor-receipts/index.md)),
   запрос, удовлетворяющий политике сервиса. Когда SDK проверяет запрос, тогда
   проверка проходит и сервис может выдать допуск. Проверяет
   `FEAT-0004/signed-presentation`, `FEAT-0004/service-controls-access` и
-  `DOC-0015/pilot-gate`.
+  `DOC-0016/pilot-gate`.
 - [ ] **[ac-deny-without-receipt]** Дано, что изменился ключ, запрос повторён,
   сертификат отозван или проверка статуса недоступна. Когда SDK проверяет запрос,
   тогда он возвращает причину, сервис не допускает к новой задаче и квитанция
   `presented` не подписывается. Проверяет `DOC-0008/verify-order`,
-  `DOC-0015/pilot-gate` и `STORY-0010/receipt-signing`.
+  `DOC-0016/pilot-gate` и `STORY-0010/receipt-signing`.
 - [ ] **[ac-issuer-signal]** Дано, что доверенный акцептор отправил подписанный
   сигнал о задаче. Когда Licensr его принимает, тогда сигнал доставляется
   эмитенту из записи EAS, доказательства доступны уполномоченному получателю,
   повтор возвращает тот же ID и текущий статус доставки, статус сертификата прежний.
   После отдельного отзыва эмитентом новая проверка возвращает `revoked`.
-  Проверяет `DOC-0015/issuer-signal` и `FEAT-0006/issuer-revokes`.
+  Проверяет `DOC-0016/issuer-signal` и `FEAT-0006/issuer-revokes`.
 
 ## Замены требований
 
@@ -100,11 +100,11 @@ Work history ([STORY-0010](../story-0010-acceptor-receipts/index.md)),
 
 | Прежнее | Новое |
 |---|---|
-| `STORY-0008/ac-check-and-grant` | `STORY-0008/ac-check-and-admit` (проверка); публикацию заменяют квитанции: `STORY-0010/ac-receipt-signed`, `STORY-0010/ac-epoch-published` |
-| `STORY-0008/ac-deny-without-work-record` | `STORY-0008/ac-deny-without-receipt` |
-| `STORY-0008/ac-linked-outcome` | `STORY-0010/ac-receipt-signed`, `STORY-0010/ac-idempotent-retry`, `STORY-0010/ac-invalid-receipts` |
-| `STORY-0008/ac-explorers-and-certificate` | `STORY-0010/ac-verify-card`, `STORY-0010/ac-proof-verifies`, `STORY-0010/ac-independent-recount` |
-| `STORY-0008/ac-unconfirmed-and-untrusted` | `STORY-0010/ac-invalid-receipts`, `STORY-0010/ac-verify-card` |
+| `STORY-0011/ac-check-and-grant` | `STORY-0011/ac-check-and-admit` (проверка); публикацию заменяют квитанции: `STORY-0010/ac-receipt-signed`, `STORY-0010/ac-epoch-published` |
+| `STORY-0011/ac-deny-without-work-record` | `STORY-0011/ac-deny-without-receipt` |
+| `STORY-0011/ac-linked-outcome` | `STORY-0010/ac-receipt-signed`, `STORY-0010/ac-idempotent-retry`, `STORY-0010/ac-invalid-receipts` |
+| `STORY-0011/ac-explorers-and-certificate` | `STORY-0010/ac-verify-card`, `STORY-0010/ac-proof-verifies`, `STORY-0010/ac-independent-recount` |
+| `STORY-0011/ac-unconfirmed-and-untrusted` | `STORY-0010/ac-invalid-receipts`, `STORY-0010/ac-verify-card` |
 
 ## План реализации и проверки
 

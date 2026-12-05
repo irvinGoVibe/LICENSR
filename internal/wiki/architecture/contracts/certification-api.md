@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003", "FEAT-0006"]
-related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "STORY-0009", "DOC-0006", "DOC-0007", "STORY-0010", "DOC-0015"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "STORY-0009", "DOC-0006", "DOC-0007", "STORY-0010", "DOC-0016"]
 ---
 
 # Контракт API сервиса сертификации
@@ -263,7 +263,7 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 не развёрнута, её схемы EAS [не зарегистрированы](eas-schemas.md#схемы-квитанций-и-счётчиков).**
 
 Формат квитанции, дерева, файла эпохи и поведение повторов — в
-[DOC-0015](acceptor-sdk.md#квитанция), записи EAS — в
+[DOC-0016](acceptor-sdk.md#квитанция), записи EAS — в
 [DOC-0006](eas-schemas.md#схемы-квитанций-и-счётчиков). Из общих правил выше к
 `POST /receipts` не относится ожидание транзакции: приём квитанций в сеть не пишет.
 
@@ -353,7 +353,7 @@ Stats, `502 indexer_unavailable`.
 | `stats` | `{ "published": true, upToEpoch, txHashes }` | `{ "published": false }` |
 
 Действия — `STORY-0010/epoch-batch` и `STORY-0010/daily-stats`, повторы после
-сбоя — [DOC-0015](acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr), расписание —
+сбоя — [DOC-0016](acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr), расписание —
 [deployment](../deployment.md#квитанции-акцептора-в-story-0010).
 
 ## Входные данные
