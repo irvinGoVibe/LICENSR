@@ -9,6 +9,7 @@ export interface HolderCertificate {
 
 /** Lists agent certificates by recipient (EAS itself cannot list by recipient). Throws IndexerError. */
 export type HolderIndexer = (recipient: string, options?: { all?: boolean }) => Promise<HolderCertificate[]>;
+export type IssuerIndexer = (attester: string) => Promise<HolderCertificate[]>;
 
 export class IndexerError extends Error {}
 
@@ -31,30 +32,41 @@ export function easTransactionLookup(url = BASE_EAS_GRAPHQL, fetchFn: typeof fet
 
 /** EAS GraphQL indexer: latest 50 by default, or all pages for the agent profile. */
 export function easGraphqlIndexer(agentSchemaUid: string, url = BASE_EAS_GRAPHQL, fetchFn: typeof fetch = fetch): HolderIndexer {
+  return (recipient, options) => listAttestations(
+    { schemaId: { equals: agentSchemaUid }, recipient: { equals: getAddress(recipient.toLowerCase()) } },
+    !!options?.all, url, fetchFn,
+  );
+}
+
+export function easIssuerIndexer(schemaUids: string[], url = BASE_EAS_GRAPHQL, fetchFn: typeof fetch = fetch): IssuerIndexer {
+  return (attester) => listAttestations(
+    { schemaId: { in: schemaUids }, attester: { equals: getAddress(attester.toLowerCase()) } },
+    true, url, fetchFn,
+  );
+}
+
+async function listAttestations(where: object, all: boolean, url: string, fetchFn: typeof fetch): Promise<HolderCertificate[]> {
   const query =
     'query($w: AttestationWhereInput){ attestations(where: $w, orderBy: [{ time: desc }], take: 50){ id time } }';
   const paginatedQuery =
     'query($w: AttestationWhereInput, $skip: Int!){ attestations(where: $w, orderBy: [{ time: desc },{ id: desc }], take: 50, skip: $skip){ id time } }';
-  return async (recipient, options) => {
-    const where = { schemaId: { equals: agentSchemaUid }, recipient: { equals: getAddress(recipient.toLowerCase()) } };
-    const certificates: HolderCertificate[] = [];
-    const signal = AbortSignal.timeout(10000);
-    let count: number;
-    do {
-      const res = await fetchFn(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(options?.all
-          ? { query: paginatedQuery, variables: { w: where, skip: certificates.length } }
-          : { query, variables: { w: where } }),
-        signal,
-      }).catch(() => null);
-      const json = (await res?.json().catch(() => null)) as { data?: { attestations?: { id: string; time: number }[] } } | null;
-      const rows = json?.data?.attestations;
-      if (!res?.ok || !Array.isArray(rows)) throw new IndexerError('EAS indexer did not answer');
-      count = rows.length;
-      certificates.push(...rows.map(({ id, time }) => ({ uid: id, issuedAt: time })));
-    } while (options?.all && count === 50);
-    return certificates;
-  };
+  const certificates: HolderCertificate[] = [];
+  const signal = AbortSignal.timeout(10000);
+  let count: number;
+  do {
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(all
+        ? { query: paginatedQuery, variables: { w: where, skip: certificates.length } }
+        : { query, variables: { w: where } }),
+      signal,
+    }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as { data?: { attestations?: { id: string; time: number }[] } } | null;
+    const rows = json?.data?.attestations;
+    if (!res?.ok || !Array.isArray(rows)) throw new IndexerError('EAS indexer did not answer');
+    count = rows.length;
+    certificates.push(...rows.map(({ id, time }) => ({ uid: id, issuedAt: time })));
+  } while (all && count === 50);
+  return certificates;
 }
