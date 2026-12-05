@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="status" content="draft">
+<meta name="authored_by" content="agent">
+<title>Licensr · Agent Certificate</title>
+<link rel="stylesheet" href="../brandbook/tokens.css">
+<link rel="stylesheet" href="../brandbook/typography.css">
+<link rel="stylesheet" href="templates.css">
+<link rel="stylesheet" href="certificate.css">
+<script src="certificate.js" defer></script>
+</head>
+<body>
+<main class="certificate" aria-labelledby="title">
+<header>
+<p id="issuer-name" class="issuer-name" contenteditable="plaintext-only" aria-label="Issuer name">[Issuer name]</p>
+<p class="sample">Sample certificate. No record was issued.</p>
+<h1 id="title">Agent Certificate</h1>
+<p class="agent-name" contenteditable="plaintext-only" aria-label="Certificant name">[Certificant name]</p>
+</header>
+<dl aria-label="Agent Certificate fields" class="details">
+<div>
+<dt id="scope">Scope</dt>
+<dd aria-labelledby="scope" contenteditable="plaintext-only">Customer support</dd>
+</div>
+<div>
+<dt id="assessment">Methodology and assessment version</dt>
+<dd aria-labelledby="assessment" contenteditable="plaintext-only">[Name · Version]</dd>
+</div>
+<div>
+<dt id="agent-version">Agent version</dt>
+<dd aria-labelledby="agent-version" contenteditable="plaintext-only">[Manifest hash]</dd>
+</div>
+<div>
+<dt id="outcome">Assessment outcome</dt>
+<dd aria-labelledby="outcome" contenteditable="plaintext-only">[Outcome from the report]</dd>
+</div>
+<div>
+<dt id="report">Assessment report</dt>
+<dd aria-labelledby="report" contenteditable="plaintext-only">[Report hash]</dd>
+</div>
+<div>
+<dt id="master">Master Certificate</dt>
+<dd aria-labelledby="master" contenteditable="plaintext-only">[Issuer record ID]</dd>
+</div>
+<div>
+<dt id="issued">Issue date</dt>
+<dd aria-labelledby="issued" contenteditable="plaintext-only">[YYYY-MM-DD]</dd>
+</div>
+<div>
+<dt id="expiry">Expiry date</dt>
+<dd aria-labelledby="expiry" contenteditable="plaintext-only">[YYYY-MM-DD]</dd>
+</div>
+</dl>
+<section aria-labelledby="access-title" class="access">
+<h2 id="access-title">Access decision</h2>
+<p class="secondary">In the proposed workflow, the Acceptor verifies the certificate and applies its own access policy.</p>
+</section>
+<footer>
+<div>
+<div class="issuer-marks">
+  <figure class="issuer-signature">
+    <p class="signature-line" contenteditable="plaintext-only" aria-label="Issuer signature details">[Signature details]</p>
+    <figcaption>Issuer signature</figcaption>
+  </figure>
+  <figure class="issuer-seal" aria-label="Issuer seal">
+    <svg viewBox="62 55 36 43" aria-hidden="true"><g transform="rotate(-15 80 72)"><path fill="none" stroke="#000000" stroke-width="2.5" stroke-linecap="butt" stroke-linejoin="round" d="M73.6 82.1 72 90 76 88 79 92 80.1 83.3 M81.4 82.9 84 91 87 87 91 88 88.2 81.2"/><path fill="none" stroke="#000000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M80 60 C83 60 83 62 86 62 S90 63 90 66 S92 69 92 72 S90 75 90 78 S88 82 85 82 S83 84 80 84 S77 82 74 82 S70 81 70 78 S68 75 68 72 S70 69 70 66 S72 62 74 62 S77 60 80 60Z"/></g></svg>
+    <figcaption class="seal-issuer-name" id="seal-issuer-name">[Issuer]</figcaption>
+  </figure>
+</div>
+<div class="verification">
+  <p>Certificate ID <span id="certificate-id" contenteditable="plaintext-only" aria-label="Certificate ID">[ID]</span></p>
+  <p>Verify at <span contenteditable="plaintext-only" aria-label="Verification address">[Page address]</span></p>
+</div>
+</div>
+<figure class="certificate-badge">
+  <img class="badge-full" src="../logobook/files/svg/licensr-certified-on-mono-black.svg" alt="Certified on Licensr">
+  <div class="badge-stacked">
+    <img src="../logobook/files/compact/licensr-certified-on-compact-h28-color-light-rgb.svg" width="203" height="32" alt="Certified on Licensr">
+    <p class="badge-id">Certificate ID <span id="badge-certificate-id">[ID]</span></p>
+  </div>
+  <figcaption class="badge-caption">Sample badge</figcaption>
+</figure>
+</footer>
+</main>
+<p class="edit-help">Click a field or press Tab to navigate to it. Use your browser’s print command to save a PDF. To keep an editable copy, apply your changes to the HTML source.</p>
+</body>
+</html>
