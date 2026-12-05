@@ -133,15 +133,34 @@ Original documents are available by their pinned versions. Receipt and digest si
   the displayed revision, `Idempotency-Key` for each launch, and the displayed digest for submission.
   The project response provides the current step. The proposal response exposes the diff and the sensitive fields.
   The web integration still needs expiring confirmation links and navigation to a diff after a stale revision.
-- The stand goes into `new Workspace(db, stand, { executor })`. See [src/stand.ts](src/stand.ts)
-  for `StandAdapter.runMatrix({ params, agents, scenarios, root, executor })`,
-  `StandAdapter.lint(params, result?)` and `CellExecutor`. The injected executor receives the
-  sandbox base, agent, scenario, methodology params, run and cell IDs and `captureSession`.
-  Dispatch controls with `agent.control` and configured HTTPS agents by name/version. Partial plans
-  may be issued as several runner calls to cover exactly the requested cells.
-  `readJournal(result, cell)` should read the original output through the adapter and return sanitized
-  UTF-8 JSONL with line numbers preserved. It is required to verify packages. The bundled adapter marks
-  synthetic results with `mode: "stub"`, and preparation of those packages requires explicit development mode.
-- Certificate integration must replace the SHA-256 placeholder in `hashAssessment(text)` with
-  keccak256 of the exact UTF-8 assessment file before signing. Package receipts record local
-  submission. Accreditation and certificate issuance are separate integrations.
+
+### Practice stand
+
+Run `bun install --frozen-lockfile` in both `services/agent-check` and `services/issuer-workspace`.
+Start the workspace with `STAND_ADAPTER=agent-check` to run the simulated purchases in the stand.
+The confirmed plan supplies the agents, scenarios and expectations. It includes `Based` and
+`Slippage Max` (R2b off) in `test1` and `test2`. Additional control policies include
+`Ape` (R1 off), `R2a Off` and `Full Port` (R3 off). Provide explicit expectations for these cells.
+The linter requires a distinguishing violation for each control copy in at least one selected scenario.
+Without `STAND_ADAPTER`, the core tests and local workflow use stub evidence. Stub packages require development mode.
+
+For the optional external reference, set these values on the workspace process:
+
+| Variable | Value |
+| --- | --- |
+| `HTTPS_AGENT_ENDPOINT` | Configured HTTPS task endpoint, such as `https://reference.example/tasks` |
+| `HTTPS_AGENT_WALLET` | Public address of the reference agent's unfunded test key |
+| `HTTPS_REQUEST_SECRET`, `HTTPS_RESPONSE_SECRET` | Two distinct signing secrets, at least 32 bytes each, shared with the reference |
+| `HTTPS_SANDBOX_PUBLIC_ORIGIN` | HTTPS origin reachable by the reference and the workspace |
+| `HTTPS_SANDBOX_PORT` | Loopback port for the sandbox upstream, 3002 by default with a public origin |
+
+Point the TLS reverse proxy at the sandbox port. Restrict `POST /enroll` to the workspace
+runner at the proxy and disable logging for sandbox paths and request bodies. The stand uses a
+short-lived session token in the path. Keep the proxy on a trusted demo network.
+For a reference on loopback, the adapter accepts HTTP and can select a local sandbox port automatically.
+Add `HTTPS Based` to the confirmed methodology plan with the desired scenarios and pass expectations.
+The cell shows the signed delivery receipt IDs and any delivery error alongside the stand's verdict.
+
+The adapter verifies the original journal's SHA-256 before returning JSONL with session credentials
+redacted and line numbers preserved. `hashAssessment(text)` uses the same Keccak-256 calculation as
+the stand's master certificate fields. Package receipts record local submission.

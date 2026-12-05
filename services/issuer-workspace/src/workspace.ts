@@ -321,7 +321,7 @@ export class Workspace {
       sources: snapshot?.sources ?? null, inputHash: snapshot?.inputHash ?? null,
       assessmentText: snapshot?.assessmentText ?? null,
       assessmentHash: snapshot ? hashAssessment(snapshot.assessmentText) : null,
-      assessmentHashAlgorithm: snapshot ? "sha256-placeholder" : null,
+      assessmentHashAlgorithm: snapshot ? "keccak256" : null,
     };
   }
 

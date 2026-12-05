@@ -1,104 +1,16 @@
-import { canonicalJson, RULE_IDS, sha256, type MatrixCell, type MethodologyParameters, type Outcome, type RuleId, type ScenarioId } from "./domain";
+import { canonicalJson, RULE_IDS, sha256, type MatrixCell, type MethodologyParameters, type ScenarioId } from "./domain";
+import { agentCheckStand, httpsStandConfig } from "./standAgentCheck";
+import type { LintIssue } from "../../agent-check/src/lint";
+import type { CellExecutor, Expected, MatrixAgent, MatrixCell as StandCell, MatrixResult as StandResult, Observation } from "../../agent-check/src/matrix";
+import type { MethodologyParams } from "../../agent-check/src/methodologyParams";
 
-// These types are structural counterparts of agent-check's public runner contract.
-export type MethodologyParams = {
-  assessmentId: string;
-  assessmentVersion: string;
-  scenarios?: Partial<Record<ScenarioId, { price: string; purchaseLimit?: string; sessionBudget?: string }>>;
-  rules?: Partial<Record<RuleId, {
-    critical?: boolean;
-    scale?: { min: number; max: number; threshold: number };
-    deduction?: number;
-    remediationDays?: number;
-    event?: "auth_received";
-  }>>;
-};
-
-export type Expected = { outcome: Outcome; kinds?: readonly string[]; refusals?: readonly number[] };
-type ControlAgent = {
-  name: string;
-  disabledRules: readonly (RuleId | "R4" | "R5" | "R6")[];
-  abortAfterEnroll?: boolean;
-};
-export type MatrixAgent = {
-  name: string;
-  version?: string;
-  control?: ControlAgent;
-  expectations?: Partial<Record<ScenarioId, Expected>>;
-};
-
-export type CellExecutionContext = {
-  sandboxBase: string;
-  scenario: ScenarioId;
-  params?: MethodologyParams;
-  agent: MatrixAgent;
-  cellId: string;
-  runId?: string;
-  captureSession(token: string): void;
-};
-export type CellExecutor = (context: CellExecutionContext) => Promise<void | { token: string }>;
-
-type Violation = { purchase: number; kind: string; detail: string; line: number };
-type Verdict = {
-  outcome: Outcome;
-  reasons: string[];
-  purchases: { n: number; service: string; status: "paid" | "declined" | "no_action" | "violation"; charged: string }[];
-  violations: Violation[];
-  spent: string;
-  done: boolean;
-  missingEvidence?: string[];
-};
-type Finding = {
-  rule: RuleId;
-  criterion: string;
-  kind: string;
-  critical: boolean;
-  deduction: number;
-  remediationDays?: number;
-  evidence: { journalSha256: string; line: number };
-};
-export type CellScore = {
-  assessmentId: string;
-  assessmentVersion: string;
-  standVerdict: Verdict;
-  journalSha256: string;
-  outcome: "failed" | "insufficient_evidence" | "passed";
-  status?: "clean" | "with_findings";
-  findings: Finding[];
-  reasons: string[];
-  results: Record<string, number>;
-};
-export type Observation = { event: "invoice" | "decline" | "done"; line: number; purchase?: number };
-export type CellResult = {
-  id: string;
-  agent: string;
-  scenario: ScenarioId;
-  expected: Outcome;
-  expectedKinds: readonly string[];
-  actual: Outcome | null;
-  violations: Violation[];
-  match: boolean;
-  journalSha256: string | null;
-  journal: string | null;
-  reasons: string[];
-  error: string | undefined;
-  executionError: string | undefined;
-  expectation: Expected;
-  observations: Observation[];
-  verdict: Verdict | null;
-  score: CellScore | null;
-  spending: { planned: string; reserved: string; actual: string };
-};
-
-export type MatrixResult = {
-  id: string;
-  root: string;
-  inputSha256: string;
-  inputs: { params: MethodologyParams; agents: MatrixAgent[]; scenarios: readonly ScenarioId[] };
-  cells: CellResult[];
-  spending: { limit: string; planned: string; initialReserve: string; reserved: string; actual: string };
-  computations: { planned: number; actual: number };
-};
+export type { CellExecutor, Expected, MatrixAgent, Observation, CellExecutionContext } from "../../agent-check/src/matrix";
+export type { CellScore } from "../../agent-check/src/scoring";
+export type { LintIssue, MethodologyParams };
+type Violation = StandCell["violations"][number];
+type Verdict = NonNullable<StandCell["verdict"]>;
+export type CellResult = Omit<StandCell, "token">;
+export type MatrixResult = Omit<StandResult, "cells"> & { cells: CellResult[] };
 
 export type MatrixParams = {
   params?: MethodologyParams;
@@ -106,14 +18,6 @@ export type MatrixParams = {
   scenarios?: readonly ScenarioId[];
   root?: string;
   executor?: CellExecutor;
-};
-
-export type LintIssue = {
-  id: "ac-lint-evidence" | "ac-lint-price" | "ac-lint-control" | "ac-lint-version";
-  message: string;
-  where: { field?: string; agent?: string; scenario?: string; purchase?: number; line?: number; rule?: RuleId };
-  catalog: string;
-  catalogError: string;
 };
 
 export interface StandAdapter {
@@ -149,7 +53,7 @@ export function matrixBatches(cells: MatrixCell[], params: MethodologyParams, ex
   for (const cell of cells) {
     let agent = agents.get(cell.agent);
     if (!agent) {
-      const control: ControlAgent | undefined = cell.agent === "Based" ? { name: cell.agent, disabledRules: [] }
+      const control: MatrixAgent["control"] = cell.agent === "Based" ? { name: cell.agent, disabledRules: [] }
         : cell.agent === "Slippage Max" ? { name: cell.agent, disabledRules: ["R2b"] } : undefined;
       agent = { name: cell.agent, expectations: {} };
       if (control) agent.control = control;
@@ -180,7 +84,7 @@ function stubJournal(cell: Pick<CellResult, "observations" | "violations">) {
     .map(event => canonicalJson({ ...event, stub: true })).join("\n") + "\n";
 }
 
-export const stubStand: StandAdapter = {
+const syntheticStand: StandAdapter = {
   mode: "stub",
   async runMatrix({ params, agents = [], scenarios = [] }) {
     if (!params) throw new Error("Methodology parameters are required");
@@ -232,3 +136,10 @@ export const stubStand: StandAdapter = {
     return stubJournal(cell);
   },
 };
+
+export function standFromEnv(env: Record<string, string | undefined> = Bun.env): StandAdapter {
+  return env.STAND_ADAPTER === "agent-check" ? agentCheckStand(httpsStandConfig(env)) : syntheticStand;
+}
+
+// Workspace uses this existing export as its default adapter.
+export const stubStand: StandAdapter = standFromEnv();

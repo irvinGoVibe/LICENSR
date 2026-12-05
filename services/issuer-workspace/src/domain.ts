@@ -1,3 +1,5 @@
+import { masterFields } from "../../agent-check/src/licensr";
+
 export class WorkspaceError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
     super(message);
@@ -207,8 +209,7 @@ export function sha256(text: string): string {
 }
 
 export function hashAssessment(text: string): `0x${string}` {
-  // TODO: Use viem keccak256 over the UTF-8 file bytes before enabling certificate signing.
-  return `0x${sha256(text)}`;
+  return masterFields("test1", text).assessmentHash;
 }
 
 export function canonicalJson(value: unknown): string {
