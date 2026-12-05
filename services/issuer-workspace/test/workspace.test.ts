@@ -204,7 +204,7 @@ describe("workspace workflow", () => {
     parameters.rules.R2a.threshold = parameters.rules.R2b.threshold = 1;
     const pending = workspace.propose(id, revision + 1, { kind: "methodology", parameters }, "Restore", "test");
     workspace.createDocument(id, "new.md", "source", "Upload");
-    expect(() => workspace.review(id, pending.id, "accepted", pending.sensitiveFields)).toThrow("Current revision");
+    expect(() => workspace.review(id, pending.id, "accepted", pending.sensitiveFields, issuer)).toThrow("Current revision");
   });
 });
 

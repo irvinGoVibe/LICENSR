@@ -1,23 +1,22 @@
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
-import { openDatabase } from "./db";
 import {
   choice, fields, integer, invalid, MAX_DOCUMENT_BYTES, MAX_PLAN_CELLS, methodology, object, string, WorkspaceError,
 } from "./domain";
 import { STEPS, Workspace } from "./workspace";
 
 const JSON_LIMIT = 256_000;
-const DOCUMENT_JSON_LIMIT = MAX_DOCUMENT_BYTES + JSON_LIMIT;
+export const DOCUMENT_JSON_LIMIT = MAX_DOCUMENT_BYTES + JSON_LIMIT;
 const APPLICATION_STATUSES = ["draft", "submitted", "needs_info", "approved", "rejected"] as const;
 
 function notFound(): never {
   throw new WorkspaceError(404, "not_found", "Route not found");
 }
 
-function json(data: unknown, status = 200) {
+export function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-async function utf8(req: Request, limit: number) {
+export async function utf8(req: Request, limit: number) {
   const tooLarge = () => new WorkspaceError(413, "body_too_large", `Request limit is ${limit} bytes`);
   if (Number(req.headers.get("content-length")) > limit) throw tooLarge();
   const reader = req.body?.getReader();
@@ -44,11 +43,11 @@ async function utf8(req: Request, limit: number) {
   }
 }
 
-function mediaType(req: Request) {
+export function mediaType(req: Request) {
   return req.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
 }
 
-async function body(req: Request, limit = JSON_LIMIT) {
+export async function body(req: Request, limit = JSON_LIMIT) {
   if (mediaType(req) !== "application/json") {
     throw new WorkspaceError(415, "unsupported_media_type", "Expected Content-Type: application/json");
   }
@@ -187,20 +186,22 @@ async function proposalRoute(workspace: Workspace, req: Request, projectId: stri
     const change = object(data.change, "change");
     const kind = choice(change.kind, ["document", "methodology"], "change kind");
     const by = `${principal.kind}:${principal.address}`;
+    const grantId = principal.kind === "mcp" ? principal.grantId ?? null : null;
     if (kind === "document") {
       fields(change, "kind", "documentId", "text");
       if (typeof change.text !== "string") invalid("text must be a string");
-      return json(workspace.propose(projectId, revision, { kind, documentId: string(change.documentId, "documentId"), text: change.text }, reason, by), 201);
+      const target = { kind, documentId: string(change.documentId, "documentId"), text: change.text };
+      return json(workspace.propose(projectId, revision, target, reason, by, grantId), 201);
     }
     fields(change, "kind", "parameters");
-    return json(workspace.propose(projectId, revision, { kind, parameters: methodology(change.parameters) }, reason, by), 201);
+    return json(workspace.propose(projectId, revision, { kind, parameters: methodology(change.parameters) }, reason, by, grantId), 201);
   }
   if (path.length === 2 && req.method === "GET") return json(workspace.proposal(projectId, id));
   if (path.length === 3 && action === "review" && req.method === "POST") {
     const data = await body(req);
     fields(data, "decision", "confirmSensitiveFields");
     const decision = choice(data.decision, ["accepted", "rejected"], "proposal decision");
-    return json(workspace.review(projectId, id, decision, confirmedFields(data)));
+    return json(workspace.review(projectId, id, decision, confirmedFields(data), principal.address));
   }
   return notFound();
 }
@@ -282,7 +283,7 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}) {
     try {
       if (url.pathname === "/health" && req.method === "GET") return json({ status: "ok" });
       if (path[0] === "admin") {
-        const adminId = requireAdmin(req, options);
+        const adminId = await requireAdmin(req, options);
         return await adminRoute(workspace, req, url, path, adminId);
       }
       if (path[0] !== "issuer" && path[0] !== "studio") return notFound();
@@ -298,19 +299,4 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}) {
       return json({ error: { code: "internal_error", message: "Workspace request failed" } }, 500);
     }
   };
-}
-
-if (import.meta.main) {
-  const hostname = Bun.env.HOST ?? "127.0.0.1";
-  if (Bun.env.DEV_AUTH === "1" && !["127.0.0.1", "::1", "localhost"].includes(hostname)) {
-    throw new Error("DEV_AUTH requires a loopback HOST");
-  }
-  const workspace = new Workspace(openDatabase(), undefined, { allowStubPackages: Bun.env.DEV_AUTH === "1" });
-  const server = Bun.serve({
-    hostname,
-    port: Number(Bun.env.PORT ?? 3001),
-    maxRequestBodySize: DOCUMENT_JSON_LIMIT,
-    fetch: createApp(workspace),
-  });
-  console.log(`Issuer workspace listening on ${server.url}`);
 }

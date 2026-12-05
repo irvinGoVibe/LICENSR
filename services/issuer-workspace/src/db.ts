@@ -101,7 +101,8 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       proposed_by TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
       created_at TEXT NOT NULL,
-      reviewed_at TEXT
+      reviewed_at TEXT,
+      grant_id TEXT
     );
     CREATE INDEX IF NOT EXISTS proposal_project ON change_proposal(project_id);
 
@@ -147,5 +148,12 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       FOREIGN KEY (project_id, revision) REFERENCES methodology_version(project_id, revision)
     );
   `);
+  addColumn(db, "change_proposal", "grant_id", "TEXT");
   return db;
+}
+
+/** Adds a nullable column to a table created by an earlier schema version. */
+export function addColumn(db: Database, table: string, column: string, definition: string) {
+  const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+  if (!columns.some(entry => entry.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
