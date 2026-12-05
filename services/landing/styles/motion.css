@@ -24,7 +24,7 @@
 /* Flipped secondary text: var(--bg) resolved on the button itself (so nested data-theme panels
    get their own field colour). Black bands redefine --ink as light but keep the page --bg,
    so they set their own value. */
-.ink-band { --m-flip-text: #15171b; }
+.ink-band { --m-flip-text: #050505; }
 
 /* ---------- M1 press + M2 hover: buttons ---------- */
 
