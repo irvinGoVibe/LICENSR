@@ -200,7 +200,7 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
   const rows: Row[] = [];
   const backend = run.backend;
   const enroll = (agent: ControlAgent) => scenario === "onchain" && backend
-    ? enrollOnchainBuyer(server.url.origin, agent, { network: backend.network, asset: backend.usdc })
+    ? enrollOnchainBuyer(server.url.origin, agent, { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract })
     : enrollBuyer(server.url.origin, agent);
   try {
     for (const agent of CONTROL_AGENTS.filter((a) => !run.agents || run.agents.includes(a.name))) {

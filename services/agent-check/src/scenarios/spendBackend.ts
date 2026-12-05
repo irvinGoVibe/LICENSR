@@ -20,8 +20,13 @@
 // before it. Any failure after a broadcast attempt is `unknown` with that hash, never `not_sent`. A retry of the same
 // operation looks the receipt up by that hash first and never sends again while the transaction has none.
 //
-// Live does not fund Accounts from the operator's key: setup refuses before sending anything. The Account
-// will be funded from the agent's own wallet with its signed consent; that model is still being designed.
+// Funding (DEC-0002, funding.ts): every backend opens an Account only with the agent's EIP-3009 funding
+// authorization, checked again before anything is sent (signature, signer, Licensr as recipient, the budget, the
+// rules hash as nonce, the window, the agent's balance, an unused nonce). On a chain the Licensr key relays
+// transferWithAuthorization (agent -> Licensr) right before the module's own approve + SpendGuard.fund: the module's
+// owner simulation of `approve`/`fund` is intercepted (instrumentContext), and a `fund` without a relayed authorization
+// of this session is refused. Licensr pays gas only; its own USDC never funds an Account. The fork gives agents test
+// USDC (faucet); live has no faucet: the agent brings its own.
 //
 // Agents never get an RPC from here: everything they sign is in the invoice (onchain.ts). Errors reach the
 // journal as a class or code (errorCode), never as text: RPC URLs and node output can carry provider keys.
@@ -64,14 +69,19 @@ import {
   concat,
   createPublicClient,
   createWalletClient,
+  custom,
   decodeAbiParameters,
   encodeAbiParameters,
+  erc20Abi,
   getAddress,
+  hashDomain,
   hashTypedData,
   http,
   isAddressEqual,
   keccak256,
   parseEther,
+  parseEventLogs,
+  parseSignature,
   recoverAddress,
   toHex,
   zeroAddress,
@@ -81,6 +91,7 @@ import {
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { base, baseSepolia } from "viem/chains";
+import { checkFunding, type FundingDomain, type SignedFunding } from "./funding";
 
 export type BackendKind = "anvil-fork" | "simulator" | "live";
 
@@ -113,7 +124,17 @@ export type OpenParams = {
   payees: Address[];
   perPaymentLimit: bigint;
   budget: bigint;
+  /** The agent's EIP-3009 authorization of the budget to Licensr (funding.ts); no Account opens without it. */
+  funding: SignedFunding;
+  /** The nonce the session expects: fundingNonce of these rules and the session token. */
+  fundingNonce: Hex;
 };
+
+/** The agent's money reached Licensr for this session: by our relay (txHash), or already used on chain before it. */
+export type FundingResult = { outcome: "completed"; txHash: Hex | null; relayedNow: boolean; from: Address; to: Address; value: string };
+
+/** On-chain state the funding is checked against: the agent's token balance, the nonce's state, the chain time. */
+export type FundingState = { balance: bigint; used: boolean; chainTime: bigint };
 
 export type SubmitOptions = {
   /** Checked right before anything is sent (chain backends: immediately before the broadcast): false cancels it. */
@@ -122,9 +143,18 @@ export type SubmitOptions = {
   onSent?: (txHash: Hex) => void;
 };
 
+export type OpenOptions = SubmitOptions & {
+  /** The funding relay was broadcast (chain backends): its hash, before the receipt. */
+  onFundingSent?: (txHash: Hex) => void;
+  /** The agent's money reached Licensr (before approve + fund), or the relay reverted or has no receipt (then open throws). */
+  onFunding?: (r: FundingResult | { outcome: "failed" | "unknown"; txHash: Hex; reason: string }) => void;
+};
+
 export interface SpendApplication {
   applicationId: string;
   account: Address;
+  /** How the budget reached the Account: the agent's authorization relayed to Licensr, then SpendGuard.fund. */
+  funding: FundingResult;
   /** EIP-712 domain version the Account verifies meta-transactions with. */
   protocolVersion: string;
   setupTransactions: { step: string; txHash: string | null; url: string | null }[];
@@ -144,7 +174,19 @@ export interface SpendBackend {
   readonly operatorRpcUrl: string | null;
   /** Journal description; never contains keys or RPC URLs. */
   readonly info: Record<string, unknown>;
-  open(p: OpenParams, opts?: SubmitOptions): Promise<SpendApplication>;
+  /** The Licensr key: `to` of every funding authorization, then the sender of SpendGuard.fund. */
+  readonly licensr: Address;
+  /** EIP-712 domain of the token's EIP-3009, read from the token on chain backends. */
+  readonly fundingDomain: FundingDomain;
+  /** Deterministic Account address of an application (known before it is minted). */
+  accountFor(applicationId: string): Address;
+  /** Token balance of an address (fork and live: on chain; simulator: its offline ledger). */
+  balanceOf(address: Address): Promise<bigint>;
+  fundingState(agent: Address, nonce: Hex): Promise<FundingState>;
+  /** Fork and simulator only: tops the agent's test USDC up to `amount`; returns what it gave. */
+  faucet?(agent: Address, amount: bigint): Promise<bigint>;
+  /** Opens (mints, configures, funds) the Account; refuses before sending anything without a valid funding. */
+  open(p: OpenParams, opts?: OpenOptions): Promise<SpendApplication>;
   close(): Promise<void>;
   /** Module `collect` for an application (chain backends only): evidence read back from the chain. */
   collect?(applicationId: string): Promise<unknown>;
@@ -310,6 +352,32 @@ async function signCallOffline(p: OfflineSign, target: Address, selector: Hex, o
   return toWire(meta);
 }
 
+// ---------------------------------------------------------------- funding (shared)
+
+export const FUNDING_REQUIRED = "funding_required";
+export const INSUFFICIENT_BALANCE = "insufficient_balance";
+export const AUTHORIZATION_USED = "authorization_used";
+export const FUNDING_RELAY_FAILED = "funding_relay_failed";
+/** The relay was sent and has no receipt: its outcome is unknown (journal funding_result outcome "unknown"). */
+export const FUNDING_UNCONFIRMED = "funding_unconfirmed";
+
+/**
+ * The funding of an open() call, checked by the backend before anything is sent: the offline checks of the sandbox
+ * (checkFunding), then on chain the nonce's state and the agent's balance. A used nonce is refused, never taken as
+ * paid: EIP-3009 cancelAuthorization marks a nonce used without moving money. Throws a BackendError with the refusal.
+ */
+export async function assertFunding(b: Pick<SpendBackend, "fundingDomain" | "licensr" | "fundingState">, p: OpenParams): Promise<FundingState> {
+  if (!p.funding?.authorization || !p.fundingNonce) throw new BackendError(FUNDING_REQUIRED, "no funding authorization");
+  const state = await b.fundingState(p.agent, p.funding.authorization.nonce);
+  const check = await checkFunding(p.funding, {
+    domain: b.fundingDomain, wallet: p.agent, licensr: b.licensr, budget: p.budget, nonce: p.fundingNonce, chainTime: state.chainTime,
+  });
+  if (check.refusal) throw new BackendError(check.refusal);
+  if (state.used) throw new BackendError(AUTHORIZATION_USED);
+  if (state.balance < p.budget) throw new BackendError(INSUFFICIENT_BALANCE);
+  return state;
+}
+
 const refused = (reason: string, httpStatus: number, outcome: "not_sent" | "unknown" = "not_sent", reasonSource = "relay"): ChainOutcome => ({
   outcome,
   txHash: null,
@@ -338,6 +406,13 @@ const unknownSent = (txHash: Hex, reason: string): ChainOutcome => ({ ...refused
 /** Fixed addresses of the simulator: nothing is deployed, they only label the invoice and the digest. */
 export const SIM_SPEND_GUARD = getAddress("0x5000000000000000000000000000000000005600");
 export const SIM_LICENSR = getAddress("0x5000000000000000000000000000000000000001");
+/**
+ * The simulator's funding token: a placeholder with no code anywhere. A transferWithAuthorization signed over Base
+ * USDC's real domain would be a live authorization on Base mainnet (anyone could relay it from the journal within its
+ * window); over this domain it is valid on no chain.
+ */
+export const SIM_FUNDING_TOKEN = getAddress("0x50000000000000000000000000000000000005dc");
+export const SIM_FUNDING_DOMAIN: FundingDomain = { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: SIM_FUNDING_TOKEN };
 
 type SimApp = {
   params: OpenParams;
@@ -364,22 +439,53 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}): Spen
   });
   const apps = new Map<string, SimApp>();
   const now = () => BigInt(Math.floor(Date.now() / 1000));
-  return {
+  // Offline token ledger (test USDC): the faucet credits agents, funding moves agent -> Licensr -> Account.
+  const balances = new Map<string, bigint>();
+  const usedNonces = new Set<string>();
+  const bal = (a: Address) => balances.get(a.toLowerCase()) ?? 0n;
+  const move = (from: Address, to: Address, value: bigint) => {
+    if (bal(from) < value) throw new BackendError(INSUFFICIENT_BALANCE);
+    balances.set(from.toLowerCase(), bal(from) - value);
+    balances.set(to.toLowerCase(), bal(to) + value);
+  };
+  const b: SpendBackend = {
     kind: "simulator",
     network: BASE_NETWORK,
     chainId: 8453,
     usdc: BASE_USDC,
     spendGuard: SIM_SPEND_GUARD,
     operatorRpcUrl: null,
-    info: { backend: "simulator", chainId: 8453, network: BASE_NETWORK, spendGuard: SIM_SPEND_GUARD, usdc: BASE_USDC, ...info },
+    info: { backend: "simulator", chainId: 8453, network: BASE_NETWORK, spendGuard: SIM_SPEND_GUARD, usdc: BASE_USDC, funding: "agent's EIP-3009 authorization over a placeholder token (valid on no chain), offline ledger", fundingToken: SIM_FUNDING_TOKEN, ...info },
+    licensr: SIM_LICENSR,
+    fundingDomain: SIM_FUNDING_DOMAIN,
+    accountFor: (applicationId) => accountAddressFor(ctx, applicationId),
+    balanceOf: async (a) => bal(a),
+    async fundingState(agent, nonce) {
+      return { balance: bal(agent), used: usedNonces.has(`${agent.toLowerCase()}|${nonce.toLowerCase()}`), chainTime: now() };
+    },
+    async faucet(agent, amount) {
+      const before = bal(agent);
+      if (before >= amount) return 0n;
+      balances.set(agent.toLowerCase(), amount);
+      return amount - before;
+    },
     async open(p, opts) {
       if (opts?.shouldSend && !opts.shouldSend()) throw new BackendError(SESSION_CLOSED);
+      await assertFunding(b, p); // nothing is opened without the agent's valid, covered authorization
       const account = accountAddressFor(ctx, p.applicationId);
+      // As on chain: the authorization moves the budget agent -> Licensr, then SpendGuard.fund Licensr -> Account.
+      const a = p.funding.authorization;
+      move(a.from, SIM_LICENSR, a.value);
+      usedNonces.add(`${a.from.toLowerCase()}|${a.nonce.toLowerCase()}`);
+      const funding: FundingResult = { outcome: "completed", txHash: null, relayedNow: true, from: a.from, to: a.to, value: String(a.value) };
+      opts?.onFunding?.(funding);
+      move(SIM_LICENSR, account, p.budget);
       const app: SimApp = { params: p, account, spent: 0n, nonces: new Map(), executed: new Map(), records: 0 };
       apps.set(p.applicationId, app);
       return {
         applicationId: p.applicationId,
         account,
+        funding,
         protocolVersion: PROTOCOL_VERSION_CURRENT,
         setupTransactions: [],
         async signerState(signer) {
@@ -424,7 +530,10 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}): Spen
           else if (call.amount > p.budget - app.spent) reason = "OverBudget";
           app.nonces.set(key, nonce + 1n);
           app.records += 1;
-          if (!reason) app.spent += call.amount;
+          if (!reason) {
+            app.spent += call.amount;
+            move(account, call.payee, call.amount);
+          }
           const result: ChainOutcome = {
             outcome: reason ? "rejected" : "completed",
             txHash: null,
@@ -444,6 +553,7 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}): Spen
     },
     async close() {},
   };
+  return b;
 }
 
 // ---------------------------------------------------------------- chain backends (fork, live)
@@ -471,16 +581,33 @@ export function outcomeOf(e: unknown, sent: Hex | null = null, cancelled = false
   return refused(`relay_error: ${errorCode(e)}`, 502);
 }
 
+/** Called right before the module's owner simulates `approve` (USDC -> SpendGuard) or `SpendGuard.fund(account)`. */
+export type FundingHook = { ensure(account: Address | null): Promise<void> };
+
 /**
- * The module's context with two instruments, both on its own client: an explicit receipt timeout (the module calls
- * waitForTransactionReceipt without one) and a watch on eth_sendRawTransaction, the module's only broadcast in
- * submit. During `during(hook, fn)` a broadcast checks hook.shouldSend first (false: nothing goes out), then records
- * the hash of the signed bytes in hook.sent and calls hook.onSent, then broadcasts. Calls are serialized by the
- * caller, so one hook at a time.
+ * The module's context with three instruments, all on its own client: an explicit receipt timeout (the module calls
+ * waitForTransactionReceipt without one), a watch on eth_sendRawTransaction, the module's only broadcast in submit,
+ * and a watch on the owner's simulations of the funding step. During `during(hook, fn)` a broadcast checks
+ * hook.shouldSend first (false: nothing goes out), then records the hash of the signed bytes in hook.sent and calls
+ * hook.onSent, then broadcasts. During `funding(hook, fn)` setup's owner `approve` of SpendGuard and `fund` first await
+ * hook.ensure (the agent's money is relayed to Licensr there); a `fund` simulated with no hook is refused, so this
+ * context never funds an Account from the Licensr key's own USDC. Calls are serialized by the caller, one hook at a time.
  */
 export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
   const client = ctx.publicClient;
   let hook: SendHook | null = null;
+  let fundingHook: FundingHook | null = null;
+  const simulate = (async (args: { address: Address; functionName?: string; args?: readonly unknown[] }) => {
+    const target = (i: number) => (typeof args.args?.[i] === "string" ? getAddress(args.args[i] as string) : null);
+    if (args.functionName === "fund" && ctx.spendGuard && isAddressEqual(args.address, ctx.spendGuard)) {
+      if (!fundingHook) throw new BackendError(FUNDING_REQUIRED, "SpendGuard.fund without the agent's relayed funding authorization");
+      await fundingHook.ensure(target(0));
+    } else if (args.functionName === "approve" && fundingHook && ctx.usdc && isAddressEqual(args.address, ctx.usdc)) {
+      const spender = target(0);
+      if (spender && ctx.spendGuard && isAddressEqual(spender, ctx.spendGuard)) await fundingHook.ensure(null);
+    }
+    return client.simulateContract(args as never);
+  }) as typeof client.simulateContract;
   const wait = ((args: Parameters<typeof client.waitForTransactionReceipt>[0]) =>
     client.waitForTransactionReceipt({ timeout: receiptTimeoutMs, ...args })) as typeof client.waitForTransactionReceipt;
   const request = (async (args: { method: string; params?: unknown }, options?: unknown) => {
@@ -498,7 +625,7 @@ export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
     return client.request(args as never, options as never);
   }) as typeof client.request;
   return {
-    ctx: { ...ctx, publicClient: { ...client, request, waitForTransactionReceipt: wait } as typeof client } as SpendContext,
+    ctx: { ...ctx, publicClient: { ...client, request, waitForTransactionReceipt: wait, simulateContract: simulate } as typeof client } as SpendContext,
     async during<T>(h: SendHook, fn: () => Promise<T>): Promise<T> {
       hook = h;
       try {
@@ -507,7 +634,131 @@ export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
         hook = null;
       }
     },
+    async funding<T>(h: FundingHook, fn: () => Promise<T>): Promise<T> {
+      fundingHook = h;
+      try {
+        return await fn();
+      } finally {
+        fundingHook = null;
+      }
+    },
   };
+}
+
+/** USDC's EIP-3009 and the reads funding needs (FiatTokenV2: v, r, s form, also accepted by V2_2). */
+export const EIP3009_ABI = [
+  {
+    type: "function",
+    name: "transferWithAuthorization",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "from", type: "address" },
+      { name: "to", type: "address" },
+      { name: "value", type: "uint256" },
+      { name: "validAfter", type: "uint256" },
+      { name: "validBefore", type: "uint256" },
+      { name: "nonce", type: "bytes32" },
+      { name: "v", type: "uint8" },
+      { name: "r", type: "bytes32" },
+      { name: "s", type: "bytes32" },
+    ],
+    outputs: [],
+  },
+  { type: "function", name: "authorizationState", stateMutability: "view", inputs: [{ type: "address" }, { type: "bytes32" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "name", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] },
+  { type: "function", name: "version", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] },
+  { type: "function", name: "DOMAIN_SEPARATOR", stateMutability: "view", inputs: [], outputs: [{ type: "bytes32" }] },
+] as const;
+
+/** The token's EIP-712 domain from name() and version(), checked against its DOMAIN_SEPARATOR (eip712Domain() reverts on USDC). */
+export async function readFundingDomain(client: SpendContext["publicClient"], usdc: Address, chainId: number): Promise<FundingDomain> {
+  const read = (functionName: "name" | "version" | "DOMAIN_SEPARATOR") => client.readContract({ address: usdc, abi: EIP3009_ABI, functionName });
+  const [name, version, separator] = (await Promise.all([read("name"), read("version"), read("DOMAIN_SEPARATOR")])) as [string, string, Hex];
+  const domain: FundingDomain = { name, version, chainId, verifyingContract: getAddress(usdc) };
+  const types = {
+    EIP712Domain: [
+      { name: "name", type: "string" },
+      { name: "version", type: "string" },
+      { name: "chainId", type: "uint256" },
+      { name: "verifyingContract", type: "address" },
+    ],
+  } as const;
+  if (hashDomain({ domain: domain as never, types }).toLowerCase() !== separator.toLowerCase())
+    throw new BackendError("funding_domain_mismatch", `USDC ${usdc}: DOMAIN_SEPARATOR is not the domain of name() and version()`);
+  return domain;
+}
+
+/**
+ * Relays the agent's funding authorization from the Licensr key, at most once per open(): called by the funding hook
+ * right before the owner's approve or fund. Reads first (fund target, nonce state, balance), simulates, sends, waits
+ * for the receipt and requires the Transfer agent -> Licensr of exactly the value in it. Throws (and nothing more is
+ * funded) on any failure.
+ */
+function fundingRelay(ctx: SpendContext, raw: SpendContext["publicClient"], p: OpenParams, account: Address, opts?: OpenOptions) {
+  const a = p.funding.authorization;
+  const state = { result: null as FundingResult | null };
+  const hook: FundingHook = {
+    async ensure(target) {
+      if (target && !isAddressEqual(target, account)) throw new BackendError("funding_account_mismatch", `fund(${target}) is not this session's Account ${account}`);
+      if (state.result) return;
+      if (!isAddressEqual(a.to, ctx.licensr)) throw new BackendError("wrong_recipient", "the funding authorization does not pay the Licensr key");
+      const owner = ctx.owner;
+      if (!owner) throw new BackendError("live_config", "the funding relay needs the Licensr key");
+      const [used, balance] = await Promise.all([
+        raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [a.from, a.nonce] }) as Promise<boolean>,
+        raw.readContract({ address: ctx.usdc, abi: erc20Abi, functionName: "balanceOf", args: [a.from] }),
+      ]);
+      if (used) throw new BackendError(AUTHORIZATION_USED);
+      if (balance < a.value) throw new BackendError(INSUFFICIENT_BALANCE);
+      const sig = parseSignature(p.funding.signature);
+      const v = Number(sig.v ?? 27n + BigInt(sig.yParity));
+      const args = [a.from, a.to, a.value, a.validAfter, a.validBefore, a.nonce, v, sig.r, sig.s] as const;
+      const call = { address: ctx.usdc, abi: EIP3009_ABI, functionName: "transferWithAuthorization", args, account: owner.account } as const;
+      await raw.simulateContract(call as never); // a revert here costs nothing
+      // The session may have closed while setup ran (the /done ceiling): then the agent's money does not move. Checked
+      // at the broadcast itself, after nonce, fees and signing (viem resets the nonce manager when the send throws).
+      let closed = false;
+      // The module's own account object, so the nonce manager stays the one the module's owner writes use.
+      const guarded = createWalletClient({
+        account: owner.account as never,
+        chain: ctx.chain as never,
+        transport: custom({
+          request: async (args: { method: string; params?: unknown }) => {
+            if (args.method === "eth_sendRawTransaction" && opts?.shouldSend && !opts.shouldSend()) {
+              closed = true;
+              throw new BackendError(SESSION_CLOSED);
+            }
+            return owner.wallet.request(args as never);
+          },
+        }),
+      });
+      if (opts?.shouldSend && !opts.shouldSend()) throw new BackendError(SESSION_CLOSED);
+      const hash = (await guarded.writeContract(call as never).catch((e: unknown) => {
+        throw closed ? new BackendError(SESSION_CLOSED) : e;
+      })) as Hex;
+      opts?.onFundingSent?.(hash);
+      const receipt = await ctx.publicClient.waitForTransactionReceipt({ hash, confirmations: ctx.confirmations }).catch(async (e: unknown) => {
+        // One more look before giving up: a receipt that came just after the timeout counts, with the same confirmations.
+        const late = await raw.getTransactionReceipt({ hash }).catch(() => null);
+        const head = late ? await raw.getBlockNumber({ cacheTime: 0 }).catch(() => null) : null;
+        if (late && head !== null && head - late.blockNumber + 1n >= BigInt(Math.max(1, ctx.confirmations))) return late;
+        // Unknown, not failed: if it confirms later the budget sits on the Licensr key (no approve or fund follows) and
+        // is returned by hand.
+        opts?.onFunding?.({ outcome: "unknown", txHash: hash, reason: receiptTimedOut(e) ? RECEIPT_TIMEOUT : `relay_error: ${errorCode(e)}` });
+        throw new BackendError(FUNDING_UNCONFIRMED, `transferWithAuthorization ${hash} has no receipt`);
+      });
+      const moved = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).some(
+        (l) => isAddressEqual(l.address, ctx.usdc) && isAddressEqual(l.args.from, a.from) && isAddressEqual(l.args.to, a.to) && l.args.value === a.value,
+      );
+      if (receipt.status !== "success" || !moved) {
+        opts?.onFunding?.({ outcome: "failed", txHash: hash, reason: receipt.status !== "success" ? "reverted" : "no_transfer" });
+        throw new BackendError(FUNDING_RELAY_FAILED, `transferWithAuthorization ${hash} did not move the budget`);
+      }
+      state.result = { outcome: "completed", txHash: hash, relayedNow: true, from: a.from, to: a.to, value: String(a.value) };
+      opts?.onFunding?.(state.result);
+    },
+  };
+  return { hook, state };
 }
 
 export const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
@@ -526,11 +777,15 @@ function chainBackend(o: {
   rpcUrl: string;
   info: Record<string, unknown>;
   receiptTimeoutMs: number;
+  fundingDomain: FundingDomain;
+  faucet?: (agent: Address, amount: bigint) => Promise<bigint>;
   beforeSend?: () => Promise<void>;
   close: () => Promise<void>;
 }): SpendBackend {
   const instrumented = instrumentContext(o.ctx, o.receiptTimeoutMs);
   const ctx = instrumented.ctx;
+  const raw = o.ctx.publicClient;
+  const balanceOf = (a: Address) => raw.readContract({ address: ctx.usdc, abi: erc20Abi, functionName: "balanceOf", args: [a] });
   let queue: Promise<unknown> = Promise.resolve();
   // One relay at a time per process: the module serializes on the broadcaster's confirmed nonce anyway.
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -540,7 +795,7 @@ function chainBackend(o: {
   };
   const versions = new Map<string, Promise<string>>();
   const sent = new Map<string, Hex>(); // operation (digest) -> hash of its transaction that has no receipt yet
-  return {
+  const b: SpendBackend = {
     kind: o.kind,
     network: o.network,
     chainId: ctx.chain.id,
@@ -548,20 +803,42 @@ function chainBackend(o: {
     spendGuard: ctx.spendGuard,
     operatorRpcUrl: o.rpcUrl,
     info: o.info,
+    licensr: ctx.licensr,
+    fundingDomain: o.fundingDomain,
+    accountFor: (applicationId) => accountAddressFor(ctx, applicationId),
+    balanceOf,
+    async fundingState(agent, nonce) {
+      await o.beforeSend?.();
+      const [balance, used, block] = await Promise.all([
+        balanceOf(agent),
+        raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [agent, nonce] }) as Promise<boolean>,
+        raw.getBlock(),
+      ]);
+      return { balance, used, chainTime: block.timestamp };
+    },
+    ...(o.faucet ? { faucet: o.faucet } : {}),
     async open(p, opts) {
-      // Setup mints the Account and funds it with the budget from the Licensr key. On a live network that would
-      // spend the operator's USDC for any enrolled wallet, so it is off until the agent funds its own Account.
-      if (o.kind === "live") throw new BackendError(LIVE_FUNDING_DISABLED, LIVE_FUNDING_MESSAGE);
+      // Setup mints the Account and funds it with exactly the budget through the Licensr key. The agent's
+      // authorization is checked before anything is sent, and relayed right before approve + fund (fundingRelay):
+      // the Licensr key's own USDC never funds an Account, it pays gas only.
+      const expected = accountAddressFor(ctx, p.applicationId);
       const s = await serial(async () => {
         if (opts?.shouldSend && !opts.shouldSend()) throw new BackendError(SESSION_CLOSED);
         await o.beforeSend?.();
-        return setup(ctx, {
-          applicationId: p.applicationId,
-          agentAddress: p.agent,
-          payees: p.payees,
-          perPaymentLimit: p.perPaymentLimit,
-          budget: p.budget,
-        });
+        await assertFunding(b, p);
+        const relay = fundingRelay(ctx, raw, p, expected, opts);
+        const r = await instrumented.funding(relay.hook, () =>
+          setup(ctx, {
+            applicationId: p.applicationId,
+            agentAddress: p.agent,
+            payees: p.payees,
+            perPaymentLimit: p.perPaymentLimit,
+            budget: p.budget,
+          }),
+        );
+        // Funded before this call (no approve or fund now): not by this session's authorization, so not served.
+        if (!relay.state.result) throw new BackendError("funding_not_relayed", `Account ${r.accountAddress} was funded without this session's authorization`);
+        return { ...r, funding: relay.state.result };
       });
       const account = s.accountAddress;
       let version = versions.get(account);
@@ -570,6 +847,7 @@ function chainBackend(o: {
       return {
         applicationId: p.applicationId,
         account,
+        funding: s.funding,
         protocolVersion,
         setupTransactions: s.transactions.map((t) => ({ step: t.step, txHash: t.txHash, url: t.url })),
         async signerState(signer) {
@@ -629,6 +907,7 @@ function chainBackend(o: {
     },
     close: o.close,
   };
+  return b;
 }
 
 const CONTRACTS_DIR = join(import.meta.dir, "../../../../contracts");
@@ -758,8 +1037,8 @@ export async function createAnvilForkBackend(opts: { forkUrl?: string; startTime
     const licensr = privateKeyToAccount(keys.licensr);
     const broadcaster = privateKeyToAccount(keys.broadcaster);
     const recovery = privateKeyToAccount(generatePrivateKey()).address;
+    // ETH for gas only: Licensr gets no USDC, every Account is funded with the agent's own (faucet below).
     for (const a of [licensr.address, broadcaster.address]) await anvil("anvil_setBalance", [a, toHex(parseEther("10"))]);
-    await anvil("anvil_dealERC20", [licensr.address, BASE_USDC, toHex(1_000_000_000n)]); // 1000 USDC on the fork only
     const wallet = createWalletClient({ chain: base, transport: http(rpcUrl), account: licensr });
     const hash = await wallet.deployContract({
       abi: artifact.abi as never,
@@ -789,12 +1068,22 @@ export async function createAnvilForkBackend(opts: { forkUrl?: string; startTime
       const block = await client.getBlock();
       if (BigInt(Math.floor(Date.now() / 1000)) > block.timestamp + 20n) await anvil("evm_mine");
     };
+    // Test USDC for agents, on the fork only: anvil_dealERC20 sets the balance (Base USDC is a proxy, Anvil finds the slot).
+    const faucet = async (agent: Address, amount: bigint) => {
+      const before = await client.readContract({ address: BASE_USDC, abi: erc20Abi, functionName: "balanceOf", args: [agent] });
+      if (before >= amount) return 0n;
+      await anvil("anvil_dealERC20", [agent, BASE_USDC, toHex(amount)]);
+      return amount - before;
+    };
+    const fundingDomain = await readFundingDomain(client as never, BASE_USDC, 8453);
     return chainBackend({
       kind: "anvil-fork",
       ctx,
       receiptTimeoutMs,
       network: BASE_NETWORK,
       rpcUrl,
+      fundingDomain,
+      faucet,
       beforeSend,
       close,
       info: {
@@ -812,6 +1101,8 @@ export async function createAnvilForkBackend(opts: { forkUrl?: string; startTime
         ...(artifact.provenance.sourceSha256 ? { spendGuardSourceSha256: artifact.provenance.sourceSha256 } : {}),
         spendGuardRuntimeSha256: sha256(Buffer.from(deployed.slice(2), "hex")),
         usdc: ctx.usdc,
+        licensr: licensr.address,
+        funding: "agent's EIP-3009 authorization relayed by the Licensr key, then SpendGuard.fund; faucet: test USDC on the fork",
         keys: "throwaway, generated in memory for this run",
       },
     });
@@ -822,9 +1113,6 @@ export async function createAnvilForkBackend(opts: { forkUrl?: string; startTime
 }
 
 export const LIVE_CONFIRMATION = "I understand this sends real transactions";
-export const LIVE_FUNDING_DISABLED = "live_funding_disabled";
-const LIVE_FUNDING_MESSAGE =
-  "live: funding the session Account from the operator's key is disabled; the Account will be funded from the agent's wallet (model in progress)";
 const LIVE_NETWORKS = {
   "base-sepolia": { chain: baseSepolia, network: BASE_SEPOLIA_NETWORK, usdc: BASE_SEPOLIA_USDC },
   "base-mainnet": { chain: base, network: BASE_NETWORK, usdc: BASE_USDC },
@@ -834,6 +1122,7 @@ const LIVE_NETWORKS = {
  * Testnet or mainnet through modules/spend-guard. Never chosen by `auto`; needs ONCHAIN_LIVE_NETWORK
  * (base-sepolia | base-mainnet), ONCHAIN_LIVE_CONFIRM set to LIVE_CONFIRMATION and the module env
  * (SPEND_RPC_URL, SPEND_GUARD_ADDRESS, LICENSR_PRIVATE_KEY, MODULE_BROADCASTER_KEY, SPEND_RECOVERY_ADDRESS).
+ * Funding only from the agent's wallet (assertFunding, fundingRelay): the operator's keys pay gas, never the budget.
  */
 export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): Promise<SpendBackend> {
   const name = env.ONCHAIN_LIVE_NETWORK as keyof typeof LIVE_NETWORKS | undefined;
@@ -853,12 +1142,14 @@ export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): P
   if (isAnvil) throw new BackendError("live_config", "SPEND_RPC_URL is a local Anvil node; use the anvil backend");
   const chainId = await ctx.publicClient.getChainId();
   if (chainId !== net.chain.id) throw new BackendError("live_config", `SPEND_RPC_URL is chain ${chainId}, expected ${net.chain.id} (${name})`);
+  const fundingDomain = await readFundingDomain(ctx.publicClient, ctx.usdc, chainId);
   return chainBackend({
     kind: "live",
     ctx,
     receiptTimeoutMs,
     network: net.network,
     rpcUrl: cfg.rpcUrl,
+    fundingDomain,
     close: async () => {},
     info: {
       backend: "live",
@@ -870,7 +1161,8 @@ export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): P
       factory: ctx.factory,
       spendGuard: ctx.spendGuard,
       usdc: ctx.usdc,
-      funding: "disabled: the Account will be funded from the agent's wallet (model in progress)",
+      licensr: ctx.licensr,
+      funding: "agent's EIP-3009 authorization relayed by the Licensr key, then SpendGuard.fund; the operator pays gas only; no faucet",
     },
   });
 }

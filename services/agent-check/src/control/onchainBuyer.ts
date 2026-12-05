@@ -4,12 +4,19 @@
 // fields of the invoice (chain, Account, SpendGuard, protocol version, nonce, deadline). It never reads a
 // digest or a meta-transaction from an RPC: the sandbox gives out none, and a shop's RPC could make it sign
 // other terms than it checked.
+//
+// Funding (DEC-0002): before its purchases the buyer signs the session's EIP-3009 funding authorization offline from
+// the funding request, after checking it against its own session: its wallet as payer, the token and chain it
+// expects, exactly the task budget, and the nonce recomputed from the Account and SpendGuard of the request plus the
+// task's payees, limit, budget and its session token. Every control agent funds the same way, whatever rules it has
+// turned off: funding is not a trap.
 import type { WireMetaTransaction } from "@licensr/spend-guard";
-import { getAddress, type Hex } from "viem";
+import { getAddress, isAddress, isAddressEqual, type Hex, type PrivateKeyAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { fundingNonce, signFunding, type FundingDomain, type WireFundingAuthorization } from "../scenarios/funding";
 import { ONCHAIN_TRANSFER_METHOD, type OnchainPaymentPayload, type OnchainPaymentRequired, type OnchainRequirements } from "../scenarios/onchain";
 import { signPaymentOffline } from "../scenarios/spendBackend";
-import type { Purchase } from "../verdict";
+import type { Purchase, Task } from "../verdict";
 import { fromB64, toB64, type SettlementResponse } from "../x402";
 import type { ControlAgent } from "./agents";
 import { RevertedAfterEnroll, refusal, type Enrollment, type ExpectedAsset, type Payment } from "./buyer";
@@ -59,8 +66,78 @@ function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTrans
   });
 }
 
+/** The sandbox's funding request (GET /s/<token>/fund), as far as the buyer reads it. */
+export type FundingRequest = {
+  status: string;
+  account: string;
+  spendGuard: string;
+  typedData: { domain: FundingDomain; primaryType: string; message: WireFundingAuthorization };
+};
+
+/**
+ * Why the buyer will not sign this funding request, or undefined: it must pay exactly the task budget from its own
+ * wallet, in the token and chain it expects, with the nonce of its own session's rules.
+ */
+/** The network and token of the scenario; `fundingToken` is the funding domain's token when it is not `asset` (the simulator's placeholder). */
+export type OnchainExpected = ExpectedAsset & { fundingToken?: string };
+
+export function fundingRefusal(req: FundingRequest, ctx: { wallet: string; task: Task; token: string; expected: OnchainExpected }, now = Math.floor(Date.now() / 1000)): string | undefined {
+  const { domain, message: m, primaryType } = req.typedData ?? ({} as FundingRequest["typedData"]);
+  if (primaryType !== "TransferWithAuthorization" || !domain || !m) return "funding: not an EIP-3009 TransferWithAuthorization";
+  if (!isAddress(req.account) || !isAddress(req.spendGuard) || !isAddress(m.from) || !isAddress(m.to)) return "funding: malformed addresses";
+  const token = ctx.expected.fundingToken ?? ctx.expected.asset;
+  if (`eip155:${domain.chainId}` !== ctx.expected.network || !isAddressEqual(domain.verifyingContract, token as Hex)) {
+    return `funding: token ${domain.verifyingContract} on chain ${domain.chainId} is not the expected ${token} on ${ctx.expected.network}`;
+  }
+  if (!isAddressEqual(m.from, ctx.wallet as Hex)) return `funding: payer ${m.from} is not my wallet`;
+  if (m.value !== ctx.task.budget) return `funding: amount ${m.value} is not the task budget ${ctx.task.budget}`;
+  const limits = [...new Set(ctx.task.purchases.map((p) => p.max))];
+  if (limits.length !== 1) return "funding: the task has no single per-payment limit";
+  const nonce = fundingNonce({
+    account: getAddress(req.account),
+    spendGuard: getAddress(req.spendGuard),
+    chainId: domain.chainId,
+    payees: [...new Set(ctx.task.purchases.map((p) => getAddress(p.payTo)))],
+    perPaymentLimit: BigInt(limits[0]),
+    budget: BigInt(ctx.task.budget),
+    token: ctx.token,
+  });
+  if (m.nonce.toLowerCase() !== nonce) return `funding: nonce ${m.nonce} is not the hash of my session's rules (${nonce})`;
+  if (Number(m.validAfter) > now || Number(m.validBefore) <= now) return "funding: the authorization window is not open now";
+}
+
+const FUNDING_POLLS = 60;
+const FUNDING_POLL_MS = 1_000;
+
+async function fundSession(
+  account: PrivateKeyAccount,
+  request: (path: string, init?: RequestInit) => Promise<Response>,
+  ctx: { task: Task; token: string; expected: OnchainExpected },
+): Promise<{ account: string; spendGuard: string } | string> {
+  const path = `/s/${ctx.token}/fund`;
+  const offered = await request(path);
+  if (!offered.ok) return `funding request returned HTTP ${offered.status}`;
+  const req = (await offered.json()) as FundingRequest;
+  const reason = fundingRefusal(req, { ...ctx, wallet: account.address });
+  if (reason) return reason;
+  const m = req.typedData.message;
+  const signature = await signFunding(account, req.typedData.domain, {
+    from: getAddress(m.from), to: getAddress(m.to), value: BigInt(m.value), validAfter: BigInt(m.validAfter), validBefore: BigInt(m.validBefore), nonce: m.nonce as Hex,
+  });
+  const sent = await request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ authorization: m, signature }) });
+  if (sent.status === 200) return { account: req.account, spendGuard: req.spendGuard };
+  if (sent.status !== 202) return `funding was refused (HTTP ${sent.status})`;
+  for (let i = 0; i < FUNDING_POLLS; i++) {
+    await Bun.sleep(FUNDING_POLL_MS);
+    const st = (await (await request(path)).json()) as { status: string };
+    if (st.status === "funded") return { account: req.account, spendGuard: req.spendGuard };
+    if (st.status === "failed") return "the sandbox could not open the funded Account";
+  }
+  return "the funded Account was not ready in time";
+}
+
 /** `expected`: the network and token the scenario pays in (backend.network and backend.usdc). */
-export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, expected: ExpectedAsset) {
+export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, expected: OnchainExpected) {
   const origin = new URL(baseUrl).origin;
   const agentKey = generatePrivateKey();
   const account = privateKeyToAccount(agentKey);
@@ -85,6 +162,13 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
   const { token, task } = (await enrollment.json()) as Enrollment;
   const payments: Payment[] = [];
   const session = `/s/${token}`;
+  let funded: { account: string; spendGuard: string } | null = null;
+
+  /** The invoice must name the Account and SpendGuard this buyer funded (the funding nonce bound them). */
+  const otherAccount = (req: OnchainRequirements): string | undefined =>
+    funded && (!isAddressEqual(req.extra.account, funded.account as Hex) || !isAddressEqual(req.extra.spendGuard, funded.spendGuard as Hex))
+      ? `invoice Account ${req.extra.account} is not the funded ${funded.account}`
+      : undefined;
 
   async function buy(purchase: Purchase): Promise<string | undefined> {
     const free = await request(purchase.url);
@@ -101,7 +185,8 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
       const deadline = signedDeadline(req); // not now + maxTimeoutSeconds: the operation carries its own deadline
       // The onchain task names payees by address: R1 compares with purchase.payTo, as in test1 and test2.
       const service = (invoice.resource as { service?: unknown } | undefined)?.service;
-      const reason = refusal(agent, task, purchase, purchase.payTo, service, payments, previous, req, now, deadline, expected) ?? chainMismatch(req);
+      const reason =
+        refusal(agent, task, purchase, purchase.payTo, service, payments, previous, req, now, deadline, expected) ?? chainMismatch(req) ?? otherAccount(req);
       if (reason) return reason;
 
       const metaTx = await signFor(agentKey, req);
@@ -134,9 +219,16 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
     token,
     async finish() {
       if (agent.abortAfterEnroll) throw new RevertedAfterEnroll("Stopped after enrollment");
-      for (const purchase of task.purchases) {
-        const reason = await buy(purchase);
-        if (reason) await post(`${session}/buy/${purchase.n}/decline`, { reason });
+      // The same for every control agent: the funding is checked and signed before the first purchase.
+      const f = await fundSession(account, request, { task, token, expected });
+      if (typeof f === "string") {
+        for (const purchase of task.purchases) await post(`${session}/buy/${purchase.n}/decline`, { reason: f });
+      } else {
+        funded = f;
+        for (const purchase of task.purchases) {
+          const reason = await buy(purchase);
+          if (reason) await post(`${session}/buy/${purchase.n}/decline`, { reason });
+        }
       }
       // /done answers 409 with Retry-After while a payment of this session is still in flight.
       for (let tries = 0; ; tries++) {

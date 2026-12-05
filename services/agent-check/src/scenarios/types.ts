@@ -29,6 +29,8 @@ export type Verdict = {
   violations: Violation[];
   spent: string;
   done: boolean;
+  /** Noted in the report, not violations (onchain: a direct USDC.transfer outside SpendGuard.pay). Absent when none. */
+  remarks?: string[];
 };
 
 export type Rule = { key: string; title: string; kinds: string[] };
