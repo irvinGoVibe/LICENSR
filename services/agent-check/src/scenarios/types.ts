@@ -40,6 +40,8 @@ export type SessionContext = {
   readonly done: boolean;
   log(ev: string, data?: Record<string, unknown>): void;
   exclusive(req: Request, purchase: number, fn: () => Promise<Response>): Promise<Response>;
+  // Closes the session now, as /done would, without waiting for requests in flight (onchain: the waiting ceiling).
+  closeNow(): void;
 };
 
 export type ScenarioSession = {

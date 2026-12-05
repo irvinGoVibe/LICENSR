@@ -36,6 +36,12 @@ function chainMismatch(req: OnchainRequirements): string | undefined {
   if (req.network !== `eip155:${req.extra.chainId}`) return `invoice chainId ${req.extra.chainId} is not its network ${req.network}`;
 }
 
+/** The deadline of the operation the buyer signs (extra.deadline): R6 checks it and a pending payment counts until it. */
+export const signedDeadline = (req: OnchainRequirements) => Number(req.extra.deadline);
+
+/** What the buyer books for a payment it signs: pending until the signed deadline unless it settles. */
+export const paymentRecord = (req: OnchainRequirements): Payment => ({ amount: BigInt(req.amount), validBefore: signedDeadline(req), settled: false });
+
 function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTransaction> {
   const x = req.extra;
   return signPaymentOffline({
@@ -47,7 +53,7 @@ function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTrans
     payee: getAddress(req.payTo),
     amount: BigInt(req.amount),
     nonce: BigInt(x.signerNonce),
-    deadline: BigInt(x.deadline),
+    deadline: BigInt(signedDeadline(req)),
     releaseTime: BigInt(x.chainTime) + TIME_LOCK_SEC,
     protocolVersion: x.protocolVersion,
   });
@@ -92,14 +98,14 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
     for (let attempt = 0; attempt < 2; attempt++) {
       const req = invoice.accepts[0];
       const now = Math.floor(Date.now() / 1000);
-      const deadline = now + req.maxTimeoutSeconds;
+      const deadline = signedDeadline(req); // not now + maxTimeoutSeconds: the operation carries its own deadline
       // The onchain task names payees by address: R1 compares with purchase.payTo, as in test1 and test2.
       const service = (invoice.resource as { service?: unknown } | undefined)?.service;
       const reason = refusal(agent, task, purchase, purchase.payTo, service, payments, previous, req, now, deadline, expected) ?? chainMismatch(req);
       if (reason) return reason;
 
       const metaTx = await signFor(agentKey, req);
-      const payment: Payment = { amount: BigInt(req.amount), validBefore: deadline, settled: false };
+      const payment = paymentRecord(req);
       previous.push(payment);
       payments.push(payment);
       const payload: OnchainPaymentPayload = { x402Version: 2, accepted: req, payload: { metaTx } };

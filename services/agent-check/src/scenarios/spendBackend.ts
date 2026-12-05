@@ -15,8 +15,10 @@
 // ONCHAIN_RECEIPT_TIMEOUT_MS (how long the module waits for a receipt, default 60 s: below the sandbox's 120 s
 // idleTimeout; viem's own default is 180 s).
 //
-// A sent transaction without a receipt is `unknown` with its hash. A retry of the same operation looks the receipt
-// up by that hash first and never sends again while the transaction has none.
+// The relay's broadcast (eth_sendRawTransaction on the module's client) goes through instrumentContext: the hash is
+// taken there, from the signed bytes, and reported before the broadcast (onSent); shouldSend is checked right
+// before it. Any failure after a broadcast attempt is `unknown` with that hash, never `not_sent`. A retry of the same
+// operation looks the receipt up by that hash first and never sends again while the transaction has none.
 //
 // Live does not fund Accounts from the operator's key: setup refuses before sending anything. The Account
 // will be funded from the agent's own wallet with its signed consent; that model is still being designed.
@@ -68,6 +70,7 @@ import {
   hashTypedData,
   http,
   isAddressEqual,
+  keccak256,
   parseEther,
   recoverAddress,
   toHex,
@@ -113,8 +116,10 @@ export type OpenParams = {
 };
 
 export type SubmitOptions = {
-  /** Checked right before anything is sent (after waiting for the relay queue): false cancels the send. */
+  /** Checked right before anything is sent (chain backends: immediately before the broadcast): false cancels it. */
   shouldSend?: () => boolean;
+  /** Called with the transaction hash immediately before the broadcast (chain backends only). */
+  onSent?: (txHash: Hex) => void;
 };
 
 export interface SpendApplication {
@@ -321,7 +326,7 @@ const refused = (reason: string, httpStatus: number, outcome: "not_sent" | "unkn
 
 /** The session closed (/done froze the journal) before this operation's turn: nothing was sent. */
 export const SESSION_CLOSED = "session_closed";
-const cancelled = (): ChainOutcome => refused(SESSION_CLOSED, 410, "not_sent", "sandbox");
+const cancelled_ = (): ChainOutcome => refused(SESSION_CLOSED, 410, "not_sent", "sandbox");
 
 /** Reasons of an `unknown` outcome whose transaction is known by hash. */
 export const RECEIPT_TIMEOUT = "receipt_timeout";
@@ -381,7 +386,7 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}): Spen
           return { nonce: app.nonces.get(signer.toLowerCase()) ?? 0n, chainTime: now() };
         },
         async submit(raw, opts) {
-          if (opts?.shouldSend && !opts.shouldSend()) return cancelled();
+          if (opts?.shouldSend && !opts.shouldSend()) return cancelled_();
           let meta: MetaTransaction;
           try {
             meta = fromWire(raw);
@@ -443,43 +448,69 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}): Spen
 
 // ---------------------------------------------------------------- chain backends (fork, live)
 
-/**
- * The hash of a transaction the module sent but could not read a result for: viem's receipt timeout or the
- * module's "no terminal Account record in <hash>". Both carry the hash only in their message.
- */
-function sentHashOf(e: unknown): Hex | null {
-  for (let cur = e as { name?: unknown; message?: unknown; cause?: unknown } | undefined, depth = 0; cur && depth < 8; cur = cur.cause as typeof cur, depth++) {
-    const named = cur.name === "WaitForTransactionReceiptTimeoutError" || (cur instanceof SubmitError && cur.code === "chain_unavailable");
-    const hash = named && typeof cur.message === "string" ? cur.message.match(/0x[0-9a-fA-F]{64}/)?.[0] : undefined;
-    if (hash) return hash as Hex;
+/** One relay call as instrumentContext sees it: whether it broadcast, and with which hash. */
+export type SendHook = { shouldSend?: () => boolean; onSent?: (txHash: Hex) => void; sent: Hex | null; cancelled: boolean };
+
+const receiptTimedOut = (e: unknown) => {
+  for (let cur = e as { name?: unknown; cause?: unknown } | undefined, depth = 0; cur && depth < 8; cur = cur.cause as typeof cur, depth++) {
+    if (cur.name === "WaitForTransactionReceiptTimeoutError") return true;
   }
-  return null;
+  return false;
+};
+
+/**
+ * The outcome of a relay call that threw. `sent` is the hash of a broadcast this backend attempted for the operation
+ * (in this call or an earlier one), taken from the signed transaction, never from error text. With it the result is
+ * unknown whatever the error says (relay_busy, NonceConflict, a lost receipt): a failed check after a broadcast does
+ * not prove that nothing went out. Without it nothing was broadcast: not_sent.
+ */
+export function outcomeOf(e: unknown, sent: Hex | null = null, cancelled = false): ChainOutcome {
+  if (cancelled) return cancelled_();
+  if (sent) return unknownSent(sent, receiptTimedOut(e) ? RECEIPT_TIMEOUT : e instanceof SubmitError ? e.code : `relay_error: ${errorCode(e)}`);
+  if (e instanceof SubmitError) return refused(e.code, e.status);
+  return refused(`relay_error: ${errorCode(e)}`, 502);
 }
 
 /**
- * A module refusal before sending is not_sent; so is chain_unavailable from the gas estimate, which runs before
- * the send. Other chain_unavailable (send error, no record in the receipt) and any error that is not a
- * SubmitError can come after the transaction went out: unknown, with the hash when the error names it.
+ * The module's context with two instruments, both on its own client: an explicit receipt timeout (the module calls
+ * waitForTransactionReceipt without one) and a watch on eth_sendRawTransaction, the module's only broadcast in
+ * submit. During `during(hook, fn)` a broadcast checks hook.shouldSend first (false: nothing goes out), then records
+ * the hash of the signed bytes in hook.sent and calls hook.onSent, then broadcasts. Calls are serialized by the
+ * caller, so one hook at a time.
  */
-export function outcomeOf(e: unknown): ChainOutcome {
-  const hash = sentHashOf(e);
-  if (hash) return unknownSent(hash, e instanceof SubmitError ? e.code : RECEIPT_TIMEOUT);
-  if (e instanceof SubmitError) {
-    const beforeSend = e.code !== "chain_unavailable" || e.message.startsWith("estimate failed");
-    return refused(e.code, e.status, beforeSend ? "not_sent" : "unknown");
-  }
-  return refused(`relay_error: ${errorCode(e)}`, 502, "unknown");
+export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
+  const client = ctx.publicClient;
+  let hook: SendHook | null = null;
+  const wait = ((args: Parameters<typeof client.waitForTransactionReceipt>[0]) =>
+    client.waitForTransactionReceipt({ timeout: receiptTimeoutMs, ...args })) as typeof client.waitForTransactionReceipt;
+  const request = (async (args: { method: string; params?: unknown }, options?: unknown) => {
+    if (args.method === "eth_sendRawTransaction" && hook) {
+      if (hook.shouldSend && !hook.shouldSend()) {
+        hook.cancelled = true;
+        throw new BackendError(SESSION_CLOSED);
+      }
+      const raw = (args.params as Hex[] | undefined)?.[0];
+      if (raw) {
+        hook.sent = keccak256(raw);
+        hook.onSent?.(hook.sent);
+      }
+    }
+    return client.request(args as never, options as never);
+  }) as typeof client.request;
+  return {
+    ctx: { ...ctx, publicClient: { ...client, request, waitForTransactionReceipt: wait } as typeof client } as SpendContext,
+    async during<T>(h: SendHook, fn: () => Promise<T>): Promise<T> {
+      hook = h;
+      try {
+        return await fn();
+      } finally {
+        hook = null;
+      }
+    },
+  };
 }
 
 export const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
-
-/** The module's context with an explicit receipt timeout (the module calls waitForTransactionReceipt without one). */
-function withReceiptTimeout(ctx: SpendContext, timeout: number): SpendContext {
-  const client = ctx.publicClient;
-  const wait = ((args: Parameters<typeof client.waitForTransactionReceipt>[0]) =>
-    client.waitForTransactionReceipt({ timeout, ...args })) as typeof client.waitForTransactionReceipt;
-  return { ...ctx, publicClient: { ...client, waitForTransactionReceipt: wait } as typeof client };
-}
 
 function receiptTimeoutFrom(v: number | string | undefined): number {
   const ms = Number(v ?? DEFAULT_RECEIPT_TIMEOUT_MS);
@@ -498,7 +529,8 @@ function chainBackend(o: {
   beforeSend?: () => Promise<void>;
   close: () => Promise<void>;
 }): SpendBackend {
-  const ctx = withReceiptTimeout(o.ctx, o.receiptTimeoutMs);
+  const instrumented = instrumentContext(o.ctx, o.receiptTimeoutMs);
+  const ctx = instrumented.ctx;
   let queue: Promise<unknown> = Promise.resolve();
   // One relay at a time per process: the module serializes on the broadcaster's confirmed nonce anyway.
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -555,7 +587,7 @@ function chainBackend(o: {
         submit(metaTx, opts) {
           return serial(async () => {
             // Checked after the queue: a session closed while it waited sends nothing.
-            if (opts?.shouldSend && !opts.shouldSend()) return cancelled();
+            if (opts?.shouldSend && !opts.shouldSend()) return cancelled_();
             // The module refuses an envelope whose message is not the digest, so message names the operation.
             const op = typeof (metaTx as { message?: unknown })?.message === "string" ? (metaTx as { message: string }).message.toLowerCase() : null;
             const known = op ? sent.get(op) : undefined;
@@ -565,9 +597,10 @@ function chainBackend(o: {
               if (!receipt) return unknownSent(known, RECEIPT_PENDING);
               // Mined: the module finds it in the Account history and answers `replayed`.
             }
+            const hook: SendHook = { shouldSend: opts?.shouldSend, onSent: opts?.onSent, sent: null, cancelled: false };
             try {
               await o.beforeSend?.();
-              const r = await submit(ctx, { applicationId: p.applicationId, metaTx });
+              const r = await instrumented.during(hook, () => submit(ctx, { applicationId: p.applicationId, metaTx }));
               if (op) sent.delete(op);
               return {
                 outcome: r.status,
@@ -582,7 +615,7 @@ function chainBackend(o: {
                 replayed: r.replayed,
               } satisfies ChainOutcome;
             } catch (e) {
-              const out = outcomeOf(e);
+              const out = outcomeOf(e, hook.sent ?? known ?? null, hook.cancelled);
               if (op && out.outcome === "unknown" && out.txHash) sent.set(op, out.txHash as Hex);
               return out;
             }

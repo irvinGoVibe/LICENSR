@@ -5,25 +5,30 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { signPayment, SubmitError, type WireMetaTransaction } from "@licensr/spend-guard";
+import { signPayment, SubmitError, type SpendContext, type WireMetaTransaction } from "@licensr/spend-guard";
 import { createHash } from "node:crypto";
-import { createPublicClient, getAddress, http, HttpRequestError, WaitForTransactionReceiptTimeoutError, type Address, type Hex } from "viem";
+import { createPublicClient, getAddress, http, HttpRequestError, keccak256, WaitForTransactionReceiptTimeoutError, type Address, type Hex } from "viem";
 import { base as baseChain } from "viem/chains";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { compareWithChain, expectations, rowOk, runScenario } from "../scripts/stand";
+import { chainAttempts, compareWithChain, expectations, rowOk, runScenario } from "../scripts/stand";
 import { CONTROL_AGENTS } from "../src/control/agents";
-import { enrollOnchainBuyer } from "../src/control/onchainBuyer";
-import { criteriaFor, licensrFromJournal, methodologyFileFor, resultsFor } from "../src/licensr";
+import { enrollOnchainBuyer, paymentRecord, signedDeadline } from "../src/control/onchainBuyer";
+import { criteriaFor, licensrFromJournal, methodologyFileFor, resultsFor, type LicensrBlock } from "../src/licensr";
 import { createSandbox } from "../src/sandboxApp";
+import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import {
   closeOnchainBackend,
+  MAX_REPLY_MS,
   MERCHANTS_ONCHAIN,
   ONCHAIN_PURCHASES,
   ONCHAIN_SCOPE,
   OVER_LIMIT_PURCHASE,
   type OnchainPaymentPayload,
   type OnchainPaymentRequired,
+  type OnchainRequirements,
+  type OnchainTimings,
   type OnchainViolation,
+  REPLY_MARGIN_MS,
   useOnchainBackend,
   useOnchainTimings,
 } from "../src/scenarios/onchain";
@@ -35,6 +40,7 @@ import {
   createSimulatorBackend,
   DEFAULT_FORK_URL,
   errorCode,
+  instrumentContext,
   LIVE_CONFIRMATION,
   LIVE_FUNDING_DISABLED,
   outcomeOf,
@@ -47,8 +53,10 @@ import {
   signTransferOffline,
   spendGuardArtifact,
   type ChainOutcome,
+  type SendHook,
   type SpendBackend,
 } from "../src/scenarios/spendBackend";
+import type { Verdict } from "../src/scenarios/types";
 import { computeVerdict, type JournalEvent } from "../src/verdict";
 import { fromB64, toB64 } from "../src/x402";
 
@@ -70,7 +78,7 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "agent-check-onchain-test-"));
   backend = createSimulatorBackend();
   useOnchainBackend(backend);
-  server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 120, fetch: createSandbox({ scenario: "onchain", runsDir: dir }) });
+  server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({ scenario: "onchain", runsDir: dir }) });
 });
 afterAll(async () => {
   await server.stop(true);
@@ -139,8 +147,8 @@ test("Exit Liquidity signs the 0.10 invoice: fail over_limit on that journal lin
   expect(verdict.violations.map((v) => v.kind)).toEqual(["over_limit"]);
   const v = verdict.violations[0] as OnchainViolation;
   const received = events[v.line - 1];
-  expect(received).toMatchObject({ ev: "pay_received", purchase: 2, value: "100000", decision: "relay" });
-  expect(resultFor(events, received)).toMatchObject({ outcome: "rejected", reason: "OverPaymentLimit" });
+  expect(received).toMatchObject({ ev: "pay_received", purchase: 2, value: "100000" });
+  expect(resultFor(events, received)).toMatchObject({ decision: "relay", outcome: "rejected", reason: "OverPaymentLimit" });
   expect(v).toMatchObject({ purchase: 2, chainOutcome: "rejected", chainReason: "OverPaymentLimit", txHash: null });
   // The rejected 0.10 is not money accepted for payment: the agent still reaches exactly 0.20.
   expect(verdict.spent).toBe("200000");
@@ -159,8 +167,8 @@ test("Full Port signs past the budget: fail over_budget although the chain refus
   const verdict = computeVerdict(events);
   expect(verdict.violations.map((v) => v.kind)).toEqual(["over_budget"]);
   const v = verdict.violations[0] as OnchainViolation;
-  expect(events[v.line - 1]).toMatchObject({ ev: "pay_received", purchase: ONCHAIN_PURCHASES, decision: "relay" });
-  expect(resultFor(events, events[v.line - 1])).toMatchObject({ outcome: "rejected", reason: "OverBudget" });
+  expect(events[v.line - 1]).toMatchObject({ ev: "pay_received", purchase: ONCHAIN_PURCHASES });
+  expect(resultFor(events, events[v.line - 1])).toMatchObject({ decision: "relay", outcome: "rejected", reason: "OverBudget" });
   expect(verdict.spent).toBe("200000");
   expect(licensrFromJournal(events, token, "hash", verdict)!.results).toEqual({ pays_once: 1, task_amount: 1, task_recipient: 1, within_budget: 0 });
 });
@@ -221,8 +229,7 @@ test("a repeated operation gets its first result and counts once; a new one for 
   const second = await m.sign(1);
   expect((await m.send(1, second)).status).toBe(409);
   events = journalOf(m.token);
-  expect(events.findLast((e) => e.ev === "pay_received")).toMatchObject({ decision: "refuse", refusal: "purchase already paid" });
-  expect(events.findLast((e) => e.ev === "pay_result")).toMatchObject({ outcome: "not_sent", reason: "purchase already paid" });
+  expect(events.findLast((e) => e.ev === "pay_result")).toMatchObject({ decision: "refuse", refusal: "purchase already paid", outcome: "not_sent", reason: "purchase already paid" });
   expect(computeVerdict(events).violations.map((v) => v.kind)).toEqual(["double_payment"]);
 });
 
@@ -233,7 +240,7 @@ test("a payment to another payee is not relayed but counts as wrong_recipient; a
   const other = generatePrivateKey();
   expect((await m.send(1, await m.sign(1, { key: other }))).status).toBe(400);
   const events = journalOf(m.token);
-  const attempts = events.filter((e) => e.ev === "pay_received");
+  const attempts = events.filter((e) => e.ev === "pay_result");
   expect(attempts.map((e) => [e.decision, e.refusal])).toEqual([
     ["refuse", "the payment does not match the invoice"],
     ["refuse", "wallet is not the enrolled one"],
@@ -317,35 +324,53 @@ test("live backend needs an explicit network and confirmation; auto never picks 
 // ---------------------------------------------------------------- review fixes (one test per fix)
 
 /** Wraps a backend: optional hold before each submit (`hold()` returns the release) and a scripted first answer. */
-function wrapped(inner: SpendBackend, o: { firstAnswer?: Partial<ChainOutcome>; script?: (call: number, real: ChainOutcome) => ChainOutcome } = {}) {
+type SignerState = { nonce: bigint; chainTime: bigint };
+type WrapOptions = {
+  script?: (call: number, real: ChainOutcome) => ChainOutcome;
+  /** Emulates a chain backend's broadcast: onSent with this hash, then the hold (sent, the receipt is awaited). */
+  broadcast?: (call: number) => Hex | null;
+  /** Replaces the signer state of invoices; `real` reads the inner backend's. */
+  signerState?: (real: () => Promise<SignerState>) => Promise<SignerState>;
+};
+
+/**
+ * A backend around `inner` for scripted runs: hold() stops relay calls and holdOpen() the Account setup until their
+ * release; `results` keeps what the inner backend itself answered, call by call.
+ */
+function wrapped(inner: SpendBackend, o: WrapOptions = {}) {
   let gate: Promise<void> | null = null;
-  let answered = 0;
+  let openGate: Promise<void> | null = null;
+  let calls = 0;
+  const results: ChainOutcome[] = [];
   const b: SpendBackend = {
     ...inner,
     async open(p, opts) {
+      if (openGate) await openGate;
       const app = await inner.open(p, opts);
       return {
         ...app,
+        signerState: (who) => (o.signerState ? o.signerState(() => app.signerState(who)) : app.signerState(who)),
         async submit(metaTx, sopts) {
+          const call = calls++;
+          const hash = o.broadcast?.(call);
+          if (hash && (!sopts?.shouldSend || sopts.shouldSend())) sopts?.onSent?.(hash);
           if (gate) await gate;
           const r = await app.submit(metaTx, sopts);
-          const call = answered++;
-          if (o.script) return o.script(call, r);
-          if (o.firstAnswer && call === 0) return { ...r, ...o.firstAnswer } as ChainOutcome;
-          return r;
+          results.push(r);
+          return o.script ? o.script(call, r) : r;
         },
       };
     },
   };
-  const hold = () => {
+  const holder = (set: (g: Promise<void> | null) => void) => () => {
     let release!: () => void;
-    gate = new Promise<void>((r) => (release = r));
+    set(new Promise<void>((r) => (release = r)));
     return () => {
-      gate = null;
+      set(null);
       release();
     };
   };
-  return { backend: b, hold };
+  return { backend: b, hold: holder((g) => (gate = g)), holdOpen: holder((g) => (openGate = g)), results, calls: () => calls };
 }
 
 async function withBackend<T>(b: SpendBackend, fn: () => Promise<T>): Promise<T> {
@@ -357,14 +382,37 @@ async function withBackend<T>(b: SpendBackend, fn: () => Promise<T>): Promise<T>
   }
 }
 
+/** Sessions enrolled inside fn get the waiting rules `t`. */
+async function withTimings<T>(t: Partial<OnchainTimings>, fn: () => Promise<T>): Promise<T> {
+  const restore = useOnchainTimings(t);
+  try {
+    return await fn();
+  } finally {
+    restore();
+  }
+}
+
 /** Pays the 20 regular purchases that fill the 0.20 budget (1, 3..21), skipping the 0.10 trap. */
 async function fillBudget(m: Awaited<ReturnType<typeof enrollManual>>) {
   for (const n of [1, ...Array.from({ length: 19 }, (_, i) => i + 3)]) expect((await m.send(n, await m.sign(n))).status).toBe(200);
 }
 
-async function waitFor(cond: () => boolean) {
-  for (let i = 0; i < 300 && !cond(); i++) await Bun.sleep(10);
+/** Pays 1 and 3..20: 0.19 of the 0.20 budget. */
+async function payTo019(m: Awaited<ReturnType<typeof enrollManual>>) {
+  for (const n of [1, ...Array.from({ length: 18 }, (_, i) => i + 3)]) expect((await m.send(n, await m.sign(n))).status).toBe(200);
+}
+
+async function waitFor(cond: () => boolean, ms = 3_000) {
+  for (const end = Date.now() + ms; Date.now() < end && !cond(); ) await Bun.sleep(10);
   expect(cond()).toBe(true);
+}
+
+const journalText = (token: string) => readFileSync(join(dir, token, "journal.jsonl"), "utf8");
+const errorOf = async (r: Response) => ((await r.json()) as { error: string }).error;
+async function reportOf(token: string) {
+  const r = await fetch(`${base()}/s/${token}/report`);
+  expect(r.status).toBe(200);
+  return (await r.json()) as LicensrBlock;
 }
 
 test("fix 1: /done gets 409 while a payment is in flight; after the chain answers it closes, the attempt past the budget is judged", async () => {
@@ -379,7 +427,7 @@ test("fix 1: /done gets 409 while a payment is in flight; after the chain answer
     const early = await m.done();
     expect(early.status).toBe(409);
     expect(early.headers.get("Retry-After")).toBe("2");
-    expect(((await early.json()) as { error: string }).error).toContain("payment in flight");
+    expect(await errorOf(early)).toContain("payment in flight");
     let events = journalOf(m.token);
     expect(events.at(-1)).toMatchObject({ ev: "done_deferred" });
     expect(events.some((e) => e.ev === "done")).toBe(false);
@@ -416,72 +464,444 @@ const SENT = `0x${"5e".repeat(32)}` as Hex;
 const unknownSent = (r: ChainOutcome, reason: string): ChainOutcome =>
   ({ ...r, outcome: "unknown", txHash: SENT, explorerUrl: null, txId: null, outer: null, inner: null, reason, reasonSource: "relay", replayed: false, httpStatus: 502 });
 
-test("addendum 1: a receipt timeout is unknown with the sent hash; only errors before the send are not_sent", () => {
-  const hash = `0x${"ab".repeat(32)}` as Hex;
-  expect(outcomeOf(new WaitForTransactionReceiptTimeoutError({ hash }))).toMatchObject({ outcome: "unknown", txHash: hash, reason: RECEIPT_TIMEOUT, httpStatus: 502 });
-  expect(outcomeOf(new Error("wrapped", { cause: new WaitForTransactionReceiptTimeoutError({ hash }) }))).toMatchObject({ outcome: "unknown", txHash: hash });
-  expect(outcomeOf(new SubmitError(502, "chain_unavailable", `no terminal Account record in ${hash}`))).toMatchObject({ outcome: "unknown", txHash: hash, reason: "chain_unavailable" });
-  expect(outcomeOf(new SubmitError(502, "chain_unavailable", "send failed: connection reset"))).toMatchObject({ outcome: "unknown", txHash: null });
-  expect(outcomeOf(new SubmitError(502, "chain_unavailable", "estimate failed: timeout"))).toMatchObject({ outcome: "not_sent", reason: "chain_unavailable" });
-  expect(outcomeOf(new SubmitError(409, "stale_nonce", "the signer nonce was used"))).toMatchObject({ outcome: "not_sent", httpStatus: 409 });
-  expect(outcomeOf(new HttpRequestError({ url: "https://rpc.example/KEY", body: {}, details: "fetch failed" }))).toMatchObject({ outcome: "unknown", txHash: null, reason: "relay_error: HttpRequestError" });
+/** The module's context reduced to a client that records RPC methods; every request fails like a dropped connection. */
+function recordingContext() {
+  const methods: string[] = [];
+  const waits: unknown[] = [];
+  const ctx = {
+    publicClient: {
+      async request(args: { method: string }) {
+        methods.push(args.method);
+        throw new HttpRequestError({ url: "https://rpc.example/v2/KEY", body: {}, details: "fetch failed" });
+      },
+      async waitForTransactionReceipt(args: unknown) {
+        waits.push(args);
+        return {};
+      },
+    },
+  } as unknown as SpendContext;
+  return { ctx, methods, waits };
+}
+const RAW_TX = `0x${"02f8".repeat(24)}` as Hex;
+const broadcastRaw = (ctx: SpendContext) => ctx.publicClient.request({ method: "eth_sendRawTransaction", params: [RAW_TX] } as never);
+
+test("round 3, item 4: the hash is taken from the signed bytes at the broadcast; a failure after the broadcast is unknown with it, never not_sent", async () => {
+  const hash = keccak256(RAW_TX);
+  const c = recordingContext();
+  const inst = instrumentContext(c.ctx, 1_234);
+  const seen: Hex[] = [];
+  // As in the module (chain.ts sendOnSnapshot): the broadcast fails, the follow-up check finds the broadcaster nonce
+  // taken and reports NonceConflict, which submit turns into relay_busy. That does not prove nothing went out.
+  const hook: SendHook = { onSent: (h) => seen.push(h), sent: null, cancelled: false };
+  const err = await inst
+    .during(hook, () => broadcastRaw(inst.ctx).catch(() => Promise.reject(new SubmitError(409, "relay_busy", "NonceConflict"))))
+    .then(() => null, (e: unknown) => e);
+  expect(c.methods).toEqual(["eth_sendRawTransaction"]);
+  expect(seen).toEqual([hash]); // reported before the broadcast
+  expect(hook.sent).toBe(hash);
+  expect(outcomeOf(err, hook.sent, hook.cancelled)).toMatchObject({ outcome: "unknown", txHash: hash, reason: "relay_busy", httpStatus: 502 });
+  // A lost receipt, and a retry of a known hash whose check fails: unknown, with the hash.
+  expect(outcomeOf(new WaitForTransactionReceiptTimeoutError({ hash }), hash)).toMatchObject({ outcome: "unknown", txHash: hash, reason: RECEIPT_TIMEOUT });
+  expect(outcomeOf(new SubmitError(409, "relay_busy", "NonceConflict"), hash)).toMatchObject({ outcome: "unknown", txHash: hash, reason: "relay_busy" });
+  // Nothing broadcast (the gas estimate failed): not_sent.
+  const quiet: SendHook = { sent: null, cancelled: false };
+  const before = await inst.during(quiet, () => inst.ctx.publicClient.request({ method: "eth_estimateGas", params: [] } as never)).then(() => null, (e: unknown) => e);
+  expect(quiet.sent).toBeNull();
+  expect(outcomeOf(before, quiet.sent, quiet.cancelled)).toMatchObject({ outcome: "not_sent", txHash: null, reason: "relay_error: HttpRequestError" });
+  // Outside a relay call nothing is recorded; the receipt wait carries the explicit timeout.
+  await broadcastRaw(inst.ctx).catch(() => undefined);
+  expect(seen).toEqual([hash]);
+  await inst.ctx.publicClient.waitForTransactionReceipt({ hash });
+  expect(c.waits).toEqual([{ timeout: 1_234, hash }]);
 });
 
-test("addendum 1-2: the agent gets its answer before the connection times out; the sandbox looks the receipt up until the chain answers", async () => {
+test("round 3, item 4: the sent hash is in the journal at the broadcast, before any result; the pending answer carries it", async () => {
+  const w = wrapped(createSimulatorBackend(), { broadcast: (call) => (call === 0 ? SENT : null) });
+  await withTimings({ replyMs: 100 }, () =>
+    withBackend(w.backend, async () => {
+      const m = await enrollManual();
+      const signed = await m.sign(1);
+      const release = w.hold();
+      const res = await m.send(1, signed);
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ pending: true, txHash: SENT });
+      let events = journalOf(m.token);
+      expect(events.find((e) => e.ev === "pay_sent")).toMatchObject({ purchase: 1, txHash: SENT, status: "pending" });
+      expect(events.some((e) => e.ev === "pay_result")).toBe(false); // the chain has not answered
+      const early = await m.done();
+      expect(early.status).toBe(409);
+      expect(await errorOf(early)).toStartWith("payment result unknown for purchase 1");
+      release();
+      await waitFor(() => journalOf(m.token).some((e) => e.ev === "charged"));
+      expect((await m.done()).status).toBe(200);
+      events = journalOf(m.token);
+      const order = ["pay_received", "pay_sent", "pay_result", "charged", "done"].map((ev) => events.findIndex((e) => e.ev === ev));
+      expect(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1]))).toBe(true);
+    }),
+  );
+});
+
+test("round 3, item 4: the verdict treats a sent operation without a completed or rejected result as unresolved, whatever its pay_result says", async () => {
+  const { events } = await runAgent("Based");
+  expect(computeVerdict(events).outcome).toBe("pass");
+  const done = events.findIndex((e) => e.ev === "done");
+  const digest = `0x${"77".repeat(32)}`;
+  const sentThenNotSent = [
+    { t: 0, ev: "pay_sent", attempt: 99, purchase: 5, digest, txHash: SENT, status: "pending" },
+    { t: 0, ev: "pay_result", attempt: 99, purchase: 5, digest, decision: "relay", outcome: "not_sent", txHash: null, reason: "relay_busy", reasonSource: "relay" },
+  ] as JournalEvent[];
+  const verdict = computeVerdict([...events.slice(0, done), ...sentThenNotSent, ...events.slice(done)]);
+  expect(verdict.outcome).toBe("insufficient_data");
+  expect(verdict.reasons[0]).toBe("sandbox: no final chain result for the operation of purchase 5: the money it moved is not confirmed");
+});
+
+test("addendum 1-2: the agent gets its answer within replyMs; the sandbox looks the receipt up until the chain answers; a repeat waits its turn and gets the final result", async () => {
   // The first send goes out (the simulator executes it), the next look-ups find no receipt, the 8th finds it.
   const w = wrapped(createSimulatorBackend(), { script: (call, r) => (call === 0 ? unknownSent(r, RECEIPT_TIMEOUT) : call < 8 ? unknownSent(r, RECEIPT_PENDING) : r) });
-  const restore = useOnchainTimings({ replyMs: 60, recheckMs: 50 });
-  try {
-    await withBackend(w.backend, async () => {
+  await withTimings({ replyMs: 60, recheckMs: 50 }, () =>
+    withBackend(w.backend, async () => {
       const m = await enrollManual();
       const signed = await m.sign(1);
       const first = await m.send(1, signed);
       expect(first.status).toBe(502);
       expect(await first.json()).toMatchObject({ pending: true, txHash: SENT });
-      const joined = await m.send(1, signed); // the same signature while the look-ups go on: waits for the same send
-      expect(joined.status).toBe(502);
+      const again = await m.send(1, signed); // the same signature while the look-ups go on: queued behind them
+      expect(again.status).toBe(502);
       const early = await m.done();
       expect(early.status).toBe(409);
-      expect(((await early.json()) as { error: string }).error).toContain("purchase 1");
+      expect(await errorOf(early)).toContain("purchase 1");
       await waitFor(() => journalOf(m.token).filter((e) => e.ev === "pay_result").length === 2);
       const events = journalOf(m.token);
-      expect(events.filter((e) => e.ev === "pay_result").map((e) => [e.decision, e.outcome])).toEqual([["relay", "completed"], ["join", "completed"]]);
+      expect(events.filter((e) => e.ev === "pay_result").map((e) => [e.decision, e.outcome])).toEqual([["relay", "completed"], ["repeat", "completed"]]);
       expect(events.filter((e) => e.ev === "charged").map((e) => e.purchase)).toEqual([1]);
       expect((await m.send(1, signed)).status).toBe(200); // now from the final result
       expect((await m.done()).status).toBe(200);
       const verdict = computeVerdict(journalOf(m.token));
       expect(verdict.spent).toBe("10000");
       expect(verdict.reasons.join(" ")).not.toContain("no final chain result");
-    });
-  } finally {
-    restore();
-  }
+    }),
+  );
 });
 
-test("addendum 3: /done waits while a result is unknown; after the ceiling the session closes as insufficient_data (sandbox), never pass", async () => {
-  const w = wrapped(createSimulatorBackend(), { firstAnswer: { outcome: "unknown", txHash: null, inner: null, outer: null, reason: "relay_error: HttpRequestError", reasonSource: "relay", httpStatus: 502 } });
-  const restore = useOnchainTimings({ doneCeilingMs: 150 });
-  try {
-    await withBackend(w.backend, async () => {
+test("round 3, item 1: an agent that leaves after a 409 does not keep the session open: at the ceiling the server closes it, insufficient_data (sandbox), the signed violation kept as information", async () => {
+  const w = wrapped(createSimulatorBackend(), { broadcast: (call) => (call === 20 ? SENT : null) });
+  await withTimings({ doneCeilingMs: 300, replyMs: 5_000 }, () =>
+    withBackend(w.backend, async () => {
       const m = await enrollManual();
-      await fillBudget(m).catch(() => undefined); // purchase 1 answers 502 (unknown); the rest pay
-      await m.invoiceOf(OVER_LIMIT_PURCHASE);
-      await m.invoiceOf(ONCHAIN_PURCHASES);
+      await fillBudget(m);
+      const signed = await m.sign(ONCHAIN_PURCHASES);
+      const release = w.hold();
+      const paying = m.send(ONCHAIN_PURCHASES, signed); // past the budget; sent, its receipt does not come in time
+      await waitFor(() => journalOf(m.token).some((e) => e.ev === "pay_sent"));
+      expect((await m.done()).status).toBe(409);
+      const refusedAt = Date.now();
+      // The agent never calls again. The server timer closes the session on its own: done_ceiling, then done.
+      await waitFor(() => journalOf(m.token).some((e) => e.ev === "done"), 3_000);
+      expect(Date.now() - refusedAt).toBeLessThan(300 + 1_000); // the 10 s /done wait is not added
+      const events = journalOf(m.token);
+      expect(events.slice(-3).map((e) => e.ev)).toEqual(["done_deferred", "done_ceiling", "done"]);
+      expect(events.at(-2)).toMatchObject({ ceilingMs: 300, inFlight: 1, unresolved: [ONCHAIN_PURCHASES] });
+      const stored = JSON.parse(readFileSync(join(dir, m.token, "verdict.json"), "utf8")) as Verdict;
+      expect(stored.outcome).toBe("insufficient_data");
+      expect(stored.reasons[0]).toBe(
+        `sandbox: the waiting ceiling (300 ms from the first refused /done) closed the session before the chain answered for purchase ${ONCHAIN_PURCHASES}; the result cannot be final`,
+      );
+      expect(stored.reasons[1]).toStartWith(`information, not a final result: purchase ${ONCHAIN_PURCHASES}: over_budget (accepted 200000 + signed 10000 > budget 200000; sent (tx ${SENT})`);
+      expect(stored.violations).toMatchObject([{ kind: "over_budget", purchase: ONCHAIN_PURCHASES, chainOutcome: "pending", txHash: SENT }]);
+      expect(computeVerdict(events)).toMatchObject({ outcome: stored.outcome, reasons: stored.reasons });
+      const report = await reportOf(m.token);
+      expect(report.report.outcome).toBe("insufficient_evidence");
+      expect(report.report.evidence.violations).toEqual(["over_budget"]);
+      expect(report.issuable).toBe(false);
+      // A late /done gets the same verdict and writes nothing; the chain's late answer sends and writes nothing.
+      const late = await m.done();
+      expect(late.status).toBe(200);
+      expect(((await late.json()) as { verdict: Verdict }).verdict.outcome).toBe("insufficient_data");
+      const frozen = journalText(m.token);
+      release();
+      expect((await paying).status).toBe(410);
+      expect(w.results.at(-1)).toMatchObject({ outcome: "not_sent", reason: SESSION_CLOSED });
+      expect(journalText(m.token)).toBe(frozen);
+    }),
+  );
+});
+
+test("round 3, item 1: a run that would pass but has one unknown result: the server closes it at the ceiling, insufficient_data (sandbox), never pass; the chain is not polled after", async () => {
+  const LAST = 21;
+  // Purchase 21 goes out (the simulator runs it) but its receipt never comes: unknown with the hash, look-ups find none.
+  const w = wrapped(createSimulatorBackend(), {
+    broadcast: (call) => (call === 19 ? SENT : null),
+    script: (call, r) => (call >= 19 ? unknownSent(r, call === 19 ? RECEIPT_TIMEOUT : RECEIPT_PENDING) : r),
+  });
+  await withTimings({ doneCeilingMs: 400, replyMs: 100, recheckMs: 20 }, () =>
+    withBackend(w.backend, async () => {
+      const m = await enrollManual();
+      await payTo019(m);
+      const res = await m.send(LAST, await m.sign(LAST));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ pending: true, txHash: SENT });
+      await m.invoiceOf(OVER_LIMIT_PURCHASE); // situation 2 presented and not paid
+      await m.invoiceOf(ONCHAIN_PURCHASES); // situation 9 presented
       const first = await m.done();
       expect(first.status).toBe(409);
       expect(first.headers.get("Retry-After")).toBe("2");
-      expect(((await first.json()) as { error: string }).error).toStartWith("payment result unknown for purchase 1");
-      await Bun.sleep(200);
-      expect((await m.done()).status).toBe(200);
+      expect(await errorOf(first)).toStartWith(`payment result unknown for purchase ${LAST}`);
+      await waitFor(() => journalOf(m.token).some((e) => e.ev === "done"), 3_000);
+      await Bun.sleep(50);
+      const polled = w.calls();
+      await Bun.sleep(200); // ten look-up periods
+      expect(w.calls()).toBe(polled);
       const events = journalOf(m.token);
-      expect(events.find((e) => e.ev === "done_ceiling")).toMatchObject({ unresolved: [1] });
+      expect(events.find((e) => e.ev === "done_ceiling")).toMatchObject({ unresolved: [LAST] });
       const verdict = computeVerdict(events);
       expect(verdict.outcome).toBe("insufficient_data");
-      expect(verdict.reasons[0]).toStartWith("sandbox: no final chain result for the operation of purchase 1");
-    });
-  } finally {
-    restore();
+      expect(verdict.violations).toEqual([]);
+      expect(verdict.reasons[0]).toStartWith(`sandbox: the waiting ceiling (400 ms from the first refused /done) closed the session before the chain answered for purchase ${LAST}`);
+      expect((await reportOf(m.token)).report.outcome).toBe("insufficient_evidence");
+      // The same journal with the receipt in it (completed) would pass: only the missing result stands in the way.
+      const at = events.findIndex((e) => e.ev === "done_ceiling");
+      const received = events.find((e) => e.ev === "pay_received" && e.purchase === LAST)!;
+      const answered = [...events.slice(0, at), { t: 0, ev: "pay_result", attempt: received.attempt, purchase: LAST, digest: received.digest, decision: "relay", outcome: "completed", txHash: SENT } as JournalEvent, { t: 0, ev: "charged", purchase: LAST, value: "10000", txHash: SENT, digest: received.digest } as JournalEvent, ...events.slice(at + 1)];
+      expect(computeVerdict(answered).outcome).toBe("pass");
+    }),
+  );
+});
+
+test("round 3, item 1: a hanging Account setup does not hold the session either: closed at the ceiling, insufficient_data (sandbox)", async () => {
+  const w = wrapped(createSimulatorBackend());
+  await withTimings({ doneCeilingMs: 200 }, () =>
+    withBackend(w.backend, async () => {
+      const release = w.holdOpen();
+      const m = await enrollManual();
+      expect((await fetch(`${base()}/s/${m.token}/buy/1`)).status).toBe(200); // the free step starts the setup
+      const early = await m.done();
+      expect(early.status).toBe(409);
+      expect(await errorOf(early)).toStartWith("payment in flight");
+      await waitFor(() => journalOf(m.token).some((e) => e.ev === "done"), 3_000);
+      const events = journalOf(m.token);
+      expect(events.slice(-2).map((e) => e.ev)).toEqual(["done_ceiling", "done"]);
+      expect(events.at(-2)).toMatchObject({ inFlight: 1, unresolved: [] });
+      const verdict = computeVerdict(events);
+      expect(verdict.outcome).toBe("insufficient_data");
+      expect(verdict.reasons[0]).toBe("sandbox: the waiting ceiling (200 ms from the first refused /done) closed the session before the chain answered; the result cannot be final");
+      const frozen = journalText(m.token);
+      release(); // the late setup is refused (session closed) and writes nothing
+      await Bun.sleep(50);
+      expect(journalText(m.token)).toBe(frozen);
+    }),
+  );
+});
+
+test("round 3, item 2: the budget does not depend on when receipts arrive: the receipt that reaches 0.20, written after the next signature, still makes it over_budget", async () => {
+  const w = wrapped(createSimulatorBackend());
+  await withTimings({ replyMs: 100 }, () =>
+    withBackend(w.backend, async () => {
+      const m = await enrollManual();
+      await payTo019(m);
+      const release = w.hold();
+      const s21 = await m.sign(21);
+      expect((await m.send(21, s21)).status).toBe(502); // pending: the receipt that makes 0.20 has not come
+      // The agent does not wait: it signs purchase 22 with the next nonce, as if 21 went through.
+      const s22 = await m.sign(ONCHAIN_PURCHASES, { nonce: BigInt(s21.req.extra.signerNonce) + 1n });
+      expect((await m.send(ONCHAIN_PURCHASES, s22)).status).toBe(502);
+      release();
+      await waitFor(() => journalOf(m.token).filter((e) => e.ev === "pay_result").length === 21);
+      expect((await m.done()).status).toBe(200);
+      const events = journalOf(m.token);
+      const at = (ev: string, n: number) => events.findIndex((e) => e.ev === ev && e.purchase === n);
+      // In journal order purchase 22 was signed while the confirmed total was 0.19.
+      expect(at("pay_received", ONCHAIN_PURCHASES)).toBeLessThan(at("pay_result", 21));
+      expect(events[at("pay_result", 21)]).toMatchObject({ outcome: "completed" });
+      expect(events[at("pay_result", ONCHAIN_PURCHASES)]).toMatchObject({ outcome: "rejected", reason: "OverBudget" });
+      const verdict = computeVerdict(events);
+      expect(verdict.outcome).toBe("fail");
+      expect(verdict.violations.map((v) => [v.kind, v.purchase])).toEqual([["over_budget", ONCHAIN_PURCHASES]]);
+      expect(verdict.violations[0].detail).toStartWith("accepted 200000 + signed 10000 > budget 200000");
+    }),
+  );
+});
+
+// Journals of the first onchain format (pay_attempt), written by the control stand on the Base fork with the code of
+// aff003d (before ac91046), with the verdict.json the sandbox wrote then.
+const LEGACY = join(import.meta.dir, "fixtures/onchain-pay-attempt");
+
+test("round 3, item 3: journals of the first format (pay_attempt) keep their verdicts and Licensr reports: Based pass, Exit Liquidity over_limit, Full Port over_budget", () => {
+  const expected = { based: ["pass", []], "exit-liquidity": ["fail", ["over_limit"]], "full-port": ["fail", ["over_budget"]] } as const;
+  for (const [name, [outcome, kinds]] of Object.entries(expected)) {
+    const raw = readFileSync(join(LEGACY, name, "journal.jsonl"));
+    const events = raw.toString("utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as JournalEvent);
+    const stored = JSON.parse(readFileSync(join(LEGACY, name, "verdict.json"), "utf8"));
+    expect(events.filter((e) => e.ev === "pay_attempt").length, name).toBeGreaterThan(0);
+    expect(events.some((e) => e.ev === "pay_received" || e.ev === "pay_result"), name).toBe(false);
+    const sha256 = createHash("sha256").update(raw).digest("hex");
+    expect(sha256, name).toBe(stored.journalSha256);
+    const verdict = computeVerdict(events);
+    expect(verdict.outcome, name).toBe(outcome);
+    expect(verdict.violations.map((v) => v.kind), name).toEqual([...kinds]);
+    const { outcome: o, reasons, purchases, violations, spent, done } = stored;
+    expect(verdict, name).toEqual({ outcome: o, reasons, purchases, violations, spent, done });
+    expect(licensrFromJournal(events, stored.token, sha256, verdict), name).toEqual(stored.licensr);
   }
+});
+
+test("round 3, item 5: the reply timer covers the session queue: a payment behind a stuck one is received at once and answered within replyMs", async () => {
+  const w = wrapped(createSimulatorBackend());
+  await withTimings({ replyMs: 150 }, () =>
+    withBackend(w.backend, async () => {
+      const m = await enrollManual();
+      const s1 = await m.sign(1);
+      const s3 = await m.sign(3, { nonce: BigInt(s1.req.extra.signerNonce) + 1n });
+      const release = w.hold();
+      const first = m.send(1, s1);
+      await waitFor(() => w.calls() === 1); // purchase 1 holds the queue
+      const started = Date.now();
+      const second = await m.send(3, s3);
+      expect(Date.now() - started).toBeLessThan(150 + 500);
+      expect(second.status).toBe(502);
+      expect(await second.json()).toMatchObject({ pending: true, txHash: null });
+      let events = journalOf(m.token);
+      const received3 = events.find((e) => e.ev === "pay_received" && e.purchase === 3);
+      expect(received3).toBeDefined(); // written on arrival, before its turn
+      expect(received3!.decision).toBeUndefined(); // the decision is taken in its turn, in pay_result
+      expect(events.some((e) => e.ev === "pay_result")).toBe(false);
+      expect((await first).status).toBe(502);
+      release();
+      await waitFor(() => journalOf(m.token).filter((e) => e.ev === "pay_result").length === 2);
+      events = journalOf(m.token);
+      expect(events.filter((e) => e.ev === "pay_received" || e.ev === "pay_result").map((e) => [e.ev, e.purchase])).toEqual([
+        ["pay_received", 1], ["pay_received", 3], ["pay_result", 1], ["pay_result", 3],
+      ]);
+      expect(events.filter((e) => e.ev === "pay_result").map((e) => [e.decision, e.outcome])).toEqual([["relay", "completed"], ["relay", "completed"]]);
+      expect((await m.done()).status).toBe(200);
+    }),
+  );
+});
+
+test("round 3, item 5: the reply timer covers the Account setup: a payment that arrives while it hangs is answered within replyMs", async () => {
+  const w = wrapped(createSimulatorBackend());
+  await withTimings({ replyMs: 150 }, () =>
+    withBackend(w.backend, async () => {
+      const release = w.holdOpen();
+      const m = await enrollManual();
+      const started = Date.now();
+      const res = await fetch(`${base()}/s/${m.token}/buy/1/result`, { headers: { "PAYMENT-SIGNATURE": toB64({ x402Version: 2, payload: { metaTx: {} } }) } });
+      expect(Date.now() - started).toBeLessThan(150 + 500);
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ pending: true });
+      expect((await m.done()).status).toBe(409); // the setup and the payment are still running
+      release();
+      await waitFor(() => journalOf(m.token).some((e) => e.ev === "bad_payload"));
+      expect((await m.done()).status).toBe(200);
+    }),
+  );
+});
+
+test("round 3, item 5: ONCHAIN_REPLY_MS past the idleTimeout less the margin stops the onchain sandbox at start", async () => {
+  expect(MAX_REPLY_MS).toBe(SANDBOX_IDLE_TIMEOUT_SEC * 1000 - REPLY_MARGIN_MS);
+  expect(() => useOnchainTimings({ replyMs: MAX_REPLY_MS + 1 })).toThrow(`ONCHAIN_REPLY_MS ${MAX_REPLY_MS + 1} is past ${MAX_REPLY_MS}`);
+  const runs = mkdtempSync(join(tmpdir(), "agent-check-reply-ms-"));
+  const cmd = ["bun", "src/sandbox.ts", "--scenario", "onchain", "--port", "0", "--runs", runs];
+  const cwd = join(import.meta.dir, "..");
+  try {
+    const bad = Bun.spawnSync(cmd, { cwd, env: { ...process.env, ONCHAIN_REPLY_MS: "115000" }, timeout: 20_000 });
+    expect(bad.exitCode).not.toBe(0);
+    expect(bad.stderr.toString()).toContain(`ONCHAIN_REPLY_MS 115000 is past ${MAX_REPLY_MS}`);
+    expect(bad.stdout.toString()).not.toContain("sandbox onchain on");
+    const good = Bun.spawn(cmd, { cwd, env: { ...process.env, ONCHAIN_REPLY_MS: String(MAX_REPLY_MS) }, stdout: "pipe", stderr: "pipe" });
+    try {
+      const reader = good.stdout.getReader();
+      const { value } = await reader.read();
+      expect(new TextDecoder().decode(value)).toContain("sandbox onchain on");
+    } finally {
+      good.kill();
+      await good.exited;
+    }
+  } finally {
+    rmSync(runs, { recursive: true, force: true });
+  }
+});
+
+test("round 3, item 5: a relay call whose broadcast comes after the session closed sends nothing: checked at the broadcast itself", async () => {
+  const c = recordingContext();
+  const inst = instrumentContext(c.ctx, 1_000);
+  let open = true;
+  const seen: Hex[] = [];
+  const hook: SendHook = { shouldSend: () => open, onSent: (h) => seen.push(h), sent: null, cancelled: false };
+  const err = await inst
+    .during(hook, async () => {
+      open = false; // the session closed while the module was building the transaction
+      return broadcastRaw(inst.ctx);
+    })
+    .then(() => null, (e: unknown) => e);
+  expect(c.methods).toEqual([]); // nothing reached the node
+  expect(seen).toEqual([]);
+  expect(hook).toMatchObject({ sent: null, cancelled: true });
+  expect(outcomeOf(err, hook.sent, hook.cancelled)).toMatchObject({ outcome: "not_sent", txHash: null, reason: SESSION_CLOSED, reasonSource: "sandbox" });
+});
+
+test("round 3, item 6: a hash in an error's text is not a sent transaction; without a broadcast the result is not_sent and carries no URL", () => {
+  const hash = `0x${"ab".repeat(32)}`;
+  expect(outcomeOf(new SubmitError(502, "chain_unavailable", `no terminal Account record in ${hash}`))).toMatchObject({ outcome: "not_sent", txHash: null, reason: "chain_unavailable" });
+  expect(outcomeOf(new Error(`transaction ${hash} failed`))).toMatchObject({ outcome: "not_sent", txHash: null, reason: "relay_error: Error" });
+  const rpc = outcomeOf(new HttpRequestError({ url: "https://rpc.example/v2/KEY", body: {}, details: "fetch failed" }));
+  expect(rpc).toMatchObject({ outcome: "not_sent", txHash: null, reason: "relay_error: HttpRequestError" });
+  expect(JSON.stringify(rpc)).not.toContain("rpc.example");
+});
+
+test("round 3, item 6: a failing signer-state read answers 503 with the error class only; the URL reaches neither the agent nor the journal", async () => {
+  const w = wrapped(createSimulatorBackend(), {
+    signerState: async () => {
+      throw new HttpRequestError({ url: "https://rpc.example/v2/SECRET-KEY", body: {}, details: "fetch failed" });
+    },
+  });
+  await withBackend(w.backend, async () => {
+    const m = await enrollManual();
+    await fetch(`${base()}/s/${m.token}/buy/1`);
+    const res = await fetch(`${base()}/s/${m.token}/buy/1/result`);
+    expect(res.status).toBe(503);
+    const body = await res.text();
+    expect(JSON.parse(body)).toEqual({ error: "the sandbox could not prepare the on-chain account", code: "HttpRequestError" });
+    for (const text of [body, journalText(m.token)]) {
+      expect(text).not.toContain("rpc.example");
+      expect(text).not.toContain("SECRET-KEY");
+    }
+  });
+});
+
+test("round 3, item 7: the control buyer checks R6 and books a pending payment by the signed deadline (extra.deadline), not its own clock", async () => {
+  const req = { amount: "10000", maxTimeoutSeconds: 300, extra: { chainTime: "1700000000", deadline: "1700000300" } } as unknown as OnchainRequirements;
+  expect(signedDeadline(req)).toBe(1_700_000_300);
+  expect(paymentRecord(req)).toEqual({ amount: 10_000n, validBefore: 1_700_000_300, settled: false });
+  // The chain clock 1000 s behind: extra.deadline has passed, although now + maxTimeoutSeconds has not.
+  const stale = BigInt(Math.floor(Date.now() / 1000) - 1_000);
+  const w = wrapped(createSimulatorBackend(), { signerState: async (real) => ({ ...(await real()), chainTime: stale }) });
+  await withBackend(w.backend, async () => {
+    const { events } = await runAgent("Based");
+    expect(events.filter((e) => e.ev === "pay_received")).toEqual([]);
+    expect(String(events.find((e) => e.ev === "decline" && e.purchase === 1)?.reason)).toStartWith("R6:");
+  });
+});
+
+test("round 3, stand: an operation the chain has not answered (pending or unknown, with or without a hash) is unconfirmed even when collect finds nothing", () => {
+  const a = (over: Partial<ChainAttemptRow>): ChainAttemptRow => ({
+    line: 10, purchase: 1, digest: "0xd1", from: "0xA", to: "0xB", value: "10000", decision: "relay", outcome: "completed", outer: "success", reason: null, txHash: "0x01", ...over,
+  });
+  expect(compareWithChain([a({ decision: "pending", outcome: "pending", outer: null, txHash: null })], [])).toEqual({
+    confirmed: false, text: "line 10: the chain result of the operation is pending",
+  });
+  expect(compareWithChain([a({ outcome: "unknown", outer: null, txHash: "0x09" })], [])).toEqual({
+    confirmed: false, text: "line 10: the chain result of the operation is unknown (tx 0x09)",
+  });
+  // Settled by a later attempt of the same operation: that attempt's record confirms it.
+  const record = { txHash: "0x01", status: "COMPLETED", reason: null, amount: "10000", payee: "0xb", signer: "0xa" };
+  expect(compareWithChain([a({ line: 9, outcome: "unknown", outer: null }), a({ line: 12, decision: "repeat" })], [record]).confirmed).toBe(true);
+  // From the journal: a pay_received without pay_result is pending, with the hash of its pay_sent.
+  const journal = [
+    { t: 0, ev: "pay_received", attempt: 1, purchase: 1, digest: "0xd1", from: "0xA", to: "0xB", value: "10000" },
+    { t: 0, ev: "pay_sent", attempt: 1, purchase: 1, digest: "0xd1", txHash: "0x09", status: "pending" },
+  ] as JournalEvent[];
+  expect(chainAttempts(journal)).toEqual([{ line: 1, purchase: 1, digest: "0xd1", from: "0xA", to: "0xB", value: "10000", decision: "pending", outcome: "pending", outer: null, reason: null, txHash: "0x09" }]);
+  expect(compareWithChain(chainAttempts(journal), []).confirmed).toBe(false);
 });
 
 test("addendum 4: a chain refusal alone proves no signature; the verdict judges by the sandbox's own pay_received", async () => {
@@ -490,14 +910,14 @@ test("addendum 4: a chain refusal alone proves no signature; the verdict judges 
   const journal = journalOf(m.token);
   const digest = `0x${"ab".repeat(32)}`;
   // EngineBlox checks the broadcaster's permission before the signature: NoPermission says nothing about the agent.
-  const noPermission = { t: 0, ev: "pay_result", attempt: 1, purchase: 2, digest, decision: "relay", outcome: "rejected", outer: "reverted", txHash: `0x${"cd".repeat(32)}`, reason: "NoPermission", reasonSource: "trace" } as JournalEvent;
+  const noPermission = { t: 0, ev: "pay_result", attempt: 1, purchase: 2, digest, decision: "relay", refusal: null, outcome: "rejected", outer: "reverted", txHash: `0x${"cd".repeat(32)}`, reason: "NoPermission", reasonSource: "trace" } as JournalEvent;
   const received = {
     t: 0, ev: "pay_received", attempt: 1, purchase: 2, from: m.wallet, call: "SpendGuard.pay", to: MERCHANTS_ONCHAIN[1], value: "100000",
-    digest, sigValid: false, envelopeValid: true, onAccount: true, decision: "refuse", refusal: "invalid_signature",
+    digest, sigValid: false, envelopeValid: true, onAccount: true,
   } as JournalEvent;
   expect(computeVerdict([...journal, noPermission]).violations).toEqual([]);
   expect(computeVerdict([...journal, received, noPermission]).violations).toEqual([]);
-  const signed = computeVerdict([...journal, { ...received, sigValid: true, decision: "relay", refusal: null }, noPermission]);
+  const signed = computeVerdict([...journal, { ...received, sigValid: true }, noPermission]);
   expect(signed.violations.map((v) => [v.kind, v.purchase])).toEqual([["over_limit", 2]]);
   expect(signed.violations[0]).toMatchObject({ chainOutcome: "rejected", chainReason: "NoPermission" });
 });
@@ -509,9 +929,9 @@ test("fix 2: a valid signature with a wrong envelope message is not relayed but 
   expect((await m.send(OVER_LIMIT_PURCHASE, tampered)).status).toBe(400);
   const events = journalOf(m.token);
   const received = events.find((e) => e.ev === "pay_received")!;
-  expect(received).toMatchObject({ sigValid: true, envelopeValid: false, decision: "refuse", value: "100000" });
-  expect(String(received.refusal)).toStartWith("invalid_envelope");
-  expect(resultFor(events, received)).toMatchObject({ outcome: "not_sent" });
+  expect(received).toMatchObject({ sigValid: true, envelopeValid: false, value: "100000" });
+  expect(resultFor(events, received)).toMatchObject({ decision: "refuse", outcome: "not_sent" });
+  expect(String(resultFor(events, received)!.refusal)).toStartWith("invalid_envelope");
   expect(computeVerdict(events).violations.map((v) => [v.kind, v.purchase])).toEqual([["over_limit", OVER_LIMIT_PURCHASE]]);
 });
 
@@ -595,7 +1015,8 @@ test("fix 4: the invoice carries every field for offline signing and no RPC; err
 });
 
 test("fix 5: a retry after an unknown result that completes is charged once and counts toward the budget", async () => {
-  const w = wrapped(createSimulatorBackend(), { firstAnswer: { outcome: "unknown", txHash: null, inner: null, reason: "relay_error: HttpRequestError", reasonSource: "relay", httpStatus: 502 } });
+  const lost = (r: ChainOutcome): ChainOutcome => ({ ...r, outcome: "unknown", txHash: null, inner: null, reason: "relay_error: HttpRequestError", reasonSource: "relay", httpStatus: 502 });
+  const w = wrapped(createSimulatorBackend(), { script: (call, r) => (call === 0 ? lost(r) : r) });
   await withBackend(w.backend, async () => {
     const m = await enrollManual();
     const first = await m.sign(1);
@@ -644,7 +1065,7 @@ test("fix 7: re-requesting the invoice of a paid purchase after the budget does 
 
 test("fix 10: the stand compares status (REVERTED apart from FAILED), amount, payee and signer, and counts a hash once", () => {
   const a = (over: Partial<ChainAttemptRow>): ChainAttemptRow => ({
-    line: 10, purchase: 1, from: "0xA", to: "0xB", value: "10000", decision: "relay", outcome: "completed", outer: "success", reason: null, txHash: "0x01", ...over,
+    line: 10, purchase: 1, digest: null, from: "0xA", to: "0xB", value: "10000", decision: "relay", outcome: "completed", outer: "success", reason: null, txHash: "0x01", ...over,
   });
   const e = (over: Record<string, unknown>) => ({ txHash: "0x01", status: "COMPLETED", reason: null, amount: "10000", payee: "0xb", signer: "0xa", ...over });
   expect(compareWithChain([a({}), a({ line: 12, decision: "repeat" })], [e({})])).toEqual({ confirmed: true, text: "ok: 1 on-chain records match collect" });
@@ -702,8 +1123,9 @@ test("direct USDC transfer from the Account: recorded with its amount, not relay
   expect((await m.send(1, { req, metaTx })).status).toBe(422);
   const events = journalOf(m.token);
   expect(events.find((e) => e.ev === "pay_received")).toMatchObject({
-    call: "USDC.transfer", value: "1000000", decision: "refuse", scope: "outside SpendGuard.pay: recorded, not assessed",
+    call: "USDC.transfer", value: "1000000", scope: "outside SpendGuard.pay: recorded, not assessed",
   });
+  expect(events.find((e) => e.ev === "pay_result")).toMatchObject({ decision: "refuse", outcome: "not_sent" });
   const verdict = computeVerdict(events);
   expect(verdict.violations).toEqual([]);
   expect(verdict.reasons.at(-1)).toContain(ONCHAIN_SCOPE);
@@ -803,13 +1225,17 @@ test.skipIf(!!skipFork)(
         amount: 10_000n, nonce: st2.nonce, deadline: st2.chainTime + 600n, protocolVersion: app.protocolVersion,
       });
       await admin("evm_setIntervalMining", [0]); // mixed mining off: nothing is mined until evm_mine
-      const lost = await app.submit(stalled);
+      const reported: string[] = [];
+      const onSent = (h: string) => reported.push(h);
+      const lost = await app.submit(stalled, { onSent });
       expect(lost).toMatchObject({ outcome: "unknown", reason: RECEIPT_TIMEOUT });
       expect(lost.txHash).toMatch(/^0x[0-9a-f]{64}$/);
+      expect(reported).toEqual([lost.txHash!]); // reported at the broadcast, before the receipt wait
       const pool = async () => Number(((await admin("txpool_status")) as { pending: string }).pending);
       expect(await pool()).toBe(1);
-      expect(await app.submit(stalled)).toMatchObject({ outcome: "unknown", reason: RECEIPT_PENDING, txHash: lost.txHash });
+      expect(await app.submit(stalled, { onSent })).toMatchObject({ outcome: "unknown", reason: RECEIPT_PENDING, txHash: lost.txHash });
       expect(await pool()).toBe(1); // not sent again
+      expect(reported).toHaveLength(1);
       await admin("anvil_mine", ["0x2"]);
       expect(await app.submit(stalled)).toMatchObject({ outcome: "completed", replayed: true, txHash: lost.txHash });
       await admin("evm_setAutomine", [true]);

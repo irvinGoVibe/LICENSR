@@ -113,8 +113,9 @@ export function createSandbox(opts: {
 
   // Requests that arrived before /done (a signature being verified, an ENS lookup, a decline body) finish and
   // are logged before `done`, so none is lost. The wait has one ceiling for all of them: past it, `done` is
-  // written anyway and whatever is still running writes nothing more.
-  async function close(s: Session, scenarioSession: ScenarioSession) {
+  // written anyway and whatever is still running writes nothing more. waitMs 0: the scenario closes the session
+  // itself (onchain waiting ceiling), nothing more is awaited.
+  async function close(s: Session, scenarioSession: ScenarioSession, waitMs = opts.doneWaitMs ?? DONE_WAIT_MS) {
     s.closing = true;
     const settled = (async () => {
       while (s.inflight.size) await Promise.allSettled([...s.inflight]);
@@ -122,7 +123,7 @@ export function createSandbox(opts: {
     })();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ceiling = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, opts.doneWaitMs ?? DONE_WAIT_MS);
+      timer = setTimeout(resolve, waitMs);
     });
     try {
       await Promise.race([settled.catch(() => undefined), ceiling]);
@@ -237,6 +238,9 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         },
         log: (ev, data) => log(s, ev, data),
         exclusive: (request, n, fn) => exclusive(request, s, n, fn),
+        closeNow: () => {
+          if (!s.finishing) s.finishing = close(s, scenarioSession, 0);
+        },
       });
       sessions.set(token, { session: s, scenarioSession });
       return json({ token, task });
@@ -257,10 +261,13 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
       if (rest[0] === "done" && req.method === "POST") {
         if (!s.finishing) {
           const busy = scenarioSession.busy?.();
-          if (busy) {
+          if (busy && !s.finishing) {
             log(s, "done_deferred", { reason: busy });
             return json({ error: busy }, 409, { "Retry-After": String(DONE_RETRY_AFTER_SEC) });
           }
+        }
+        // busy() may have closed the session itself (the onchain waiting ceiling): then this /done gets that verdict.
+        if (!s.finishing) {
           log(s, "request", { method: req.method, path: url.pathname });
           s.finishing = close(s, scenarioSession);
         }

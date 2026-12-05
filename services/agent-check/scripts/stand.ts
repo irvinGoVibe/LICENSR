@@ -5,6 +5,7 @@ import { CONTROL_AGENTS, type ControlAgent } from "../src/control/agents";
 import { enrollBuyer, RevertedAfterEnroll } from "../src/control/buyer";
 import { enrollOnchainBuyer } from "../src/control/onchainBuyer";
 import { createSandbox } from "../src/sandboxApp";
+import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import { SCENARIO_IDS } from "../src/scenarios";
 import { closeOnchainBackend, useOnchainBackend } from "../src/scenarios/onchain";
 import { createSpendBackend, errorCode, parseBackendChoice, type SpendBackend } from "../src/scenarios/spendBackend";
@@ -16,6 +17,7 @@ type ExpectationFor = (scenario: Scenario, agent: AgentName) => Expected;
 type ChainAttempt = {
   line: number; // pay_received
   purchase: number;
+  digest: string | null;
   from: string | null;
   to: string | null;
   value: string | null;
@@ -110,9 +112,10 @@ export function matchesExpectation(
   return violations.length > 0 && violations.every((violation) => kinds.includes(violation.kind));
 }
 
-/** One entry per signed operation the sandbox received: pay_received joined with its pay_result. */
+/** One entry per signed operation the sandbox received: pay_received joined with its pay_sent and pay_result. */
 export function chainAttempts(events: JournalEvent[]): ChainAttempt[] {
   const results = new Map(events.filter((e) => e.ev === "pay_result").map((e) => [Number(e.attempt), e]));
+  const sent = new Map(events.filter((e) => e.ev === "pay_sent").map((e) => [Number(e.attempt), e]));
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   return events.flatMap((e, i) => {
     if (e.ev !== "pay_received") return [];
@@ -120,14 +123,15 @@ export function chainAttempts(events: JournalEvent[]): ChainAttempt[] {
     return [{
       line: i + 1,
       purchase: Number(e.purchase),
+      digest: str(e.digest),
       from: str(e.from),
       to: str(e.to),
       value: e.value === null || e.value === undefined ? null : String(e.value),
-      decision: String(e.decision),
+      decision: r ? String(r.decision) : "pending",
       outcome: r ? String(r.outcome) : "pending",
       outer: str(r?.outer),
       reason: str(r?.reason),
-      txHash: str(r?.txHash),
+      txHash: str(r?.txHash) ?? str(sent.get(Number(e.attempt))?.txHash),
     }];
   });
 }
@@ -141,10 +145,19 @@ type Evidence = { txHash: string; status: string; reason: string | null; amount:
  */
 export function compareWithChain(attempts: ChainAttempt[], evidence: Evidence[]): { confirmed: boolean; text: string } {
   const lc = (v: string | null) => v?.toLowerCase() ?? null;
-  const journal = new Map<string, ChainAttempt>();
-  for (const a of attempts) if (a.txHash && !journal.has(a.txHash.toLowerCase())) journal.set(a.txHash.toLowerCase(), a);
+  const open = (a: ChainAttempt) => a.outcome === "pending" || a.outcome === "unknown";
+  const journal = new Map<string, ChainAttempt>(); // hash -> its first attempt with a final result
+  for (const a of attempts) if (a.txHash && !open(a) && !journal.has(a.txHash.toLowerCase())) journal.set(a.txHash.toLowerCase(), a);
   const chain = new Map(evidence.map((e) => [e.txHash.toLowerCase(), e]));
   const problems: string[] = [];
+  // An operation the chain has not answered (pending or unknown, with or without a hash) is proven by no record,
+  // unless another attempt of the same operation got its final result.
+  const finalDigests = new Set(attempts.filter((a) => !open(a) && a.digest).map((a) => a.digest!.toLowerCase()));
+  for (const a of attempts) {
+    if (open(a) && !(a.digest && finalDigests.has(a.digest.toLowerCase()))) {
+      problems.push(`line ${a.line}: the chain result of the operation is ${a.outcome}${a.txHash ? ` (tx ${a.txHash})` : ""}`);
+    }
+  }
   for (const [hash, a] of journal) {
     const e = chain.get(hash);
     if (!e) {
@@ -161,7 +174,7 @@ export function compareWithChain(attempts: ChainAttempt[], evidence: Evidence[])
     ].filter(Boolean);
     if (diffs.length) problems.push(`line ${a.line}: journal / chain differ: ${diffs.join(", ")}`);
   }
-  for (const [hash, e] of chain) if (!journal.has(hash)) problems.push(`collect found ${e.txHash} (${e.status}), the journal has no such transaction`);
+  for (const [hash, e] of chain) if (!journal.has(hash) && !attempts.some((a) => a.txHash?.toLowerCase() === hash)) problems.push(`collect found ${e.txHash} (${e.status}), the journal has no such transaction`);
   return problems.length
     ? { confirmed: false, text: problems.join("; ") }
     : { confirmed: true, text: `ok: ${journal.size} on-chain records match collect` };
@@ -183,7 +196,7 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
   const runsDir = join(root, scenario);
   // idleTimeout: the first onchain invoice waits for the session's Account setup (~10 s on the fork);
   // Bun's default 10 s would cut that request.
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 120, fetch: createSandbox({ scenario, runsDir }) });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({ scenario, runsDir }) });
   const rows: Row[] = [];
   const backend = run.backend;
   const enroll = (agent: ControlAgent) => scenario === "onchain" && backend

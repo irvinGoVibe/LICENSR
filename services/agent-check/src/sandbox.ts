@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createSandbox } from "./sandboxApp";
+import { SANDBOX_IDLE_TIMEOUT_SEC } from "./scenarios/http";
 import { parseScenario, SCENARIO_IDS } from "./scenarios";
 
 const { values } = parseArgs({
@@ -18,7 +19,7 @@ if (values.help) {
 }
 const scenario = parseScenario(values.scenario);
 // idleTimeout: an onchain invoice can wait for the session's Account setup on a chain (~10 s on a fork).
-const server = Bun.serve({ port: Number(values.port), idleTimeout: 120, fetch: createSandbox({
+const server = Bun.serve({ port: Number(values.port), idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({
     runsDir: values.runs!,
     scenario,
     subject: values.subject ? JSON.parse(readFileSync(values.subject, "utf8")) : undefined,

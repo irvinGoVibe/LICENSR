@@ -6,6 +6,11 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
     headers: { "content-type": "application/json", ...headers },
   });
 
+// Bun's idleTimeout of every sandbox server (sandbox, stand, tests), in seconds: a request that stays silent this
+// long is cut. An onchain invoice can wait for the session's Account setup (~10 s on a fork); onchain answers a
+// payment within ONCHAIN_REPLY_MS, which must stay below this.
+export const SANDBOX_IDLE_TIMEOUT_SEC = 120;
+
 // A request body has this long to arrive: a client that sends headers and stalls must not hold /done.
 export const BODY_TIMEOUT_MS = 5_000;
 
