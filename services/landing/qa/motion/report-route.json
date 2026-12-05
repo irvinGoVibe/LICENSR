@@ -1,0 +1,57 @@
+{
+  "vtActive": true,
+  "routeUrl": "/proof",
+  "hdrSame": true,
+  "routeAnims": [
+    {
+      "name": "m-fade-in",
+      "type": "CSSAnimation",
+      "duration": 240,
+      "delay": 60,
+      "easing": "linear",
+      "props": ""
+    },
+    {
+      "name": "m-fade-out",
+      "type": "CSSAnimation",
+      "duration": 160,
+      "delay": 0,
+      "easing": "linear",
+      "props": ""
+    },
+    {
+      "name": "-ua-view-transition-group-anim-root",
+      "type": "CSSAnimation",
+      "duration": 250,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    }
+  ],
+  "animations": [
+    {
+      "name": "m-fade-in",
+      "type": "CSSAnimation",
+      "duration": 240,
+      "delay": 60,
+      "easing": "linear",
+      "props": ""
+    },
+    {
+      "name": "m-fade-out",
+      "type": "CSSAnimation",
+      "duration": 160,
+      "delay": 0,
+      "easing": "linear",
+      "props": ""
+    },
+    {
+      "name": "-ua-view-transition-group-anim-root",
+      "type": "CSSAnimation",
+      "duration": 250,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    }
+  ]
+}

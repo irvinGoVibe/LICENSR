@@ -1,0 +1,9 @@
+# Imagery production report
+
+All 17 WebP exports and their 13 original PNG masters were generated from the approved concrete plate direction. See `contact-sheet.png` for every export alongside references 15, 19 and 20. One candidate per new slot was selected; no alternatives were rejected. The earlier upscaled, quality-20 dark hero export was replaced with a native 1536px, quality-68 export.
+
+The two heroes are 220506 and 190884 bytes, above the original 180 KB budget but under the explicitly accepted 240 KB. All other images are below 120000 bytes; textures are below 60000 bytes. The palette report samples pixels with HSV saturation at least 0.4 and value at least 0.25: no yellow pixels (40–75°) were found. Median hero orange is RGB (250,96,3), hue 22.5° dark, and (211,68,1), hue 19.3° light, near the brand target hues of 21.5° and 17.2° respectively; these are photographic approximations, not exact flat RGB matches. Twelve pixels in the square concrete-04 crop and one in stage-assessment are classified as other saturated hues at thumbnail sampling, consistent with compression on edges; inspect when using at full size.
+
+Texture opposite-edge mean absolute grayscale differences: dark 3.09 horizontal and 2.86 vertical, light 2.43 horizontal and 3.31 vertical on a 0–255 scale. These are low but do not prove mathematically exact seamlessness; inspect tiled in the final UI. Masters are ignored by `qa/imagery/.gitignore` and must be retained separately if needed after checkout. No integration, deployment or user-facing browser test was performed.
+
+Validation: `python3 scripts/docs_check.py check` returned `ok: true`, with 27 pre-existing owner warnings; `python3 services/landing/qa/imagery/palette-check.py` produced `palette-report.txt`; Pillow verified all 17 WebPs and size limits.
