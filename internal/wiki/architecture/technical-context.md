@@ -3,15 +3,15 @@ schema_version: 2
 project: "licensr"
 status: "draft"
 authored_by: "agent"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
-sources: ["https://docs.google.com/document/d/1MGaDyyB4eQnWcsbQqPJztCWQDHLrKc-WUuhCrpsnanE/edit?tab=t.0", "internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
+sources: ["https://docs.google.com/document/d/1MGaDyyB4eQnWcsbQqPJztCWQDHLrKc-WUuhCrpsnanE/edit?tab=t.0", "internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md", "internal/wiki/stories/story-0010-acceptor-receipts/index.md"]
 id: "DOC-0002"
 kind: "reference"
 title: "Технический контекст и открытые решения LICENSR"
 owner: "IrvinJang"
 feature_ids: ["FEAT-0001","FEAT-0002","FEAT-0003","FEAT-0004"]
-related_ids: ["DOC-0004", "DEC-0001", "DOC-0008", "FEAT-0005", "STORY-0006"]
+related_ids: ["DOC-0004", "DEC-0001", "DOC-0008", "FEAT-0005", "STORY-0006", "STORY-0010", "DOC-0015"]
 ---
 
 # Технический контекст и открытые решения LICENSR
@@ -87,10 +87,12 @@ UID записи.
 [контракт предъявления](contracts/presentation-signatures.md). [EAS SDK](https://docs.attest.org/docs/developer-tools/eas-sdk) ·
 [HTTP Message Signatures](https://www.rfc-editor.org/rfc/rfc9421.html).
 
-**История работы.** Акцептор может подписать запись `Access Granted` после
-допуска со ссылкой на Agent Certificate и запись `Work Completed` после
-подтверждения результата со ссылкой на допуск к той же задаче. Предъявление и
-записи о работе остаются черновиком технического контракта.
+**История работы.** Вместо записи EAS на каждую задачу акцептор подписывает
+off-chain квитанции о допуске и итоге; Licensr публикует в Base корни эпох квитанций
+и накопительные счётчики и оплачивает газ. Решение и правила —
+[STORY-0010](../stories/story-0010-acceptor-receipts/index.md), форматы —
+[контракт SDK](contracts/acceptor-sdk.md). В коде есть формат квитанции, эпохи,
+клиент SDK и схемы; сервисная часть реализуется, поведение не выпущено.
 
 Предыдущий [глоссарий v5](https://github.com/irvinGoVibe/LICENSR/blob/197b9d2f840b9f9c48a6b7bf25c1b6f91d436161/internal/wiki/product/glossary.md) описывал кошелёк и ENS-имя
 агента с опциональным ERC-8004 ID. В обсуждении предъявления также предложен

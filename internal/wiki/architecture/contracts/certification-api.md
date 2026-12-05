@@ -7,13 +7,13 @@ title: "Контракт API сервиса сертификации"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md"]
+sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/acceptor-receipts.ts"]
 approved_by: null
 approval_ref: null
-feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "STORY-0009", "DOC-0006", "DOC-0007"]
+feature_ids: ["FEAT-0003", "FEAT-0006"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "STORY-0009", "DOC-0006", "DOC-0007", "STORY-0010", "DOC-0015"]
 ---
 
 # Контракт API сервиса сертификации
@@ -254,6 +254,66 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 Порядок статусов при нескольких нарушениях: `invalid_chain` → `revoked` → `expired` → `out_of_scope`.
 При `invalid_chain` поля отсутствующих или чужих звеньев — `null`. `out_of_scope` из-за `?scope=` даёт `failedLink: null`,
 из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
+
+## Квитанции акцептора
+
+> **Целевое поведение, не выпущено.** Реализация
+> [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#api) в работе.
+> На `676d676` этих маршрутов в сервисе нет; есть только клиент `POST /receipts`
+> ([SDK](acceptor-sdk.md#sdk-акцептора)).
+
+Формат квитанции, дерева и файла эпохи — в [DOC-0015](acceptor-sdk.md#квитанция),
+записи EAS — в [DOC-0006](eas-schemas.md#схемы-квитанций-и-счётчиков). Из общих
+правил выше к `POST /receipts` не относится ожидание транзакции: приём квитанций
+в сеть не пишет.
+
+### `POST /receipts` — акцептор
+
+Полномочие даёт подпись каждой квитанции и allowlist акцепторов.
+
+```json
+{ "receipts": [ { "certificateUid": "0x…", "acceptor": "0x…", "kind": 1,
+  "jobIdHash": "0x…", "requestHash": "0x…", "agentSigHash": "0x…",
+  "receiptId": "0x…", "timestamp": 1796562000, "acceptorSig": "0x…" } ] }
+```
+
+Успешный (2xx) ответ:
+
+```json
+{ "results": [ { "receiptId": "0x…", "status": "accepted" },
+  { "receiptId": "0x…", "status": "invalid", "reason": "string" } ] }
+```
+
+- **[receipts-post]** Тело — до 100 [подписанных квитанций](acceptor-sdk.md#квитанция).
+  По каждой ответ содержит `receiptId` из пакета, `status` `accepted`,
+  `duplicate` или `invalid` и необязательную строку `reason` (для `invalid` —
+  причина). Основания `invalid` и идемпотентность — `STORY-0010/receipt-intake`.
+
+Эту форму тела и ответа ожидает клиент SDK; как он ведёт себя при HTTP 4xx и 5xx —
+`DOC-0015/sdk-retry`.
+
+### `GET /certificates/:uid/receipts?epoch=` — публичный
+
+- **[receipts-by-epoch]** Возвращает квитанции сертификата в указанной эпохе с
+  подписями акцепторов и доказательствами Меркла и UID записи `Receipt Batch`.
+
+### `GET /receipts/:receiptId/proof` — публичный
+
+- **[proof-query]** После публикации эпохи возвращает `epochId`, UID
+  `Receipt Batch`, `root` и доказательство; до публикации — `pending`
+  (`STORY-0010/receipt-proof`).
+
+### `GET /internal/receipts/epoch`, `GET /internal/receipts/stats` — cron
+
+- **[receipts-cron]** Внутренние маршруты запуска публикации эпохи и суточных
+  Stats; требуют `Authorization: Bearer <CRON_SECRET>`, как существующий
+  `/internal/manifest-publication/retry`. Действия — `STORY-0010/epoch-batch` и
+  `STORY-0010/daily-stats`.
+
+Not decided: [receipts-api-details] Какие точные JSON-формы ответов двух GET и
+cron-маршрутов (в том числе `pending`), формат параметра `epoch`, ответы на
+неизвестные UID, `receiptId` и эпоху, коды ошибок пакета целиком и лимиты
+запросов? Story их не задаёт; зафиксировать по реализации.
 
 ## Входные данные
 

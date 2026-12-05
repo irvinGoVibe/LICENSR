@@ -7,7 +7,7 @@ title: "Развёртывание и эксплуатация сервиса с
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
 sources: ["internal/wiki/stories/story-0001-certification-module.md"]
 approved_by: null
@@ -59,24 +59,35 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 
 | Переменная | Секрет | Значение |
 |---|---|---|
-| `RPC_URL` | Нет | RPC Base mainnet |
+| `CHAIN_ID` | Нет | Сеть EAS: `8453` Base mainnet (по умолчанию) или `84532` Base Sepolia |
+| `RPC_URL` | Нет | RPC сети `CHAIN_ID` |
 | `PUBLIC_URL` | Нет | Внешний адрес в ссылках карточки и записи репутации ERC-8004. По умолчанию `https://licensr-certification.vercel.app` |
 | `EAS_ADDRESS` | Нет | Адрес контракта EAS |
 | `SCHEMA_UID_ACCREDITATION` | Нет | UID схемы |
 | `SCHEMA_UID_MASTER` | Нет | UID схемы |
 | `SCHEMA_UID_AGENT` | Нет | UID схемы |
+| `SCHEMA_UID_RECEIPT_BATCH` | Нет | UID [схемы](contracts/eas-schemas.md#схемы-квитанций-и-счётчиков) Receipt Batch; необязательна, сервис стартует без неё |
+| `SCHEMA_UID_CERTIFICATE_STATS` | Нет | UID схемы Certificate Stats; необязательна |
+| `SCHEMA_UID_ISSUER_STATS` | Нет | UID схемы Issuer Stats; необязательна |
+| `BUILDER_CODE` | Нет | [Builder code ERC-8021](contracts/eas-schemas.md#builder-code-erc-8021); пусто — транзакции без суффикса |
+| `RECEIPT_ACCEPTORS` | Нет | Allowlist адресов акцепторов квитанций через запятую |
+| `RECEIPT_EPOCH_SECONDS` | Нет | Длина эпохи квитанций в секундах, по умолчанию `3600` |
 | `LICENSR_PRIVATE_KEY` | **Да** | Ключ Licensr: подписывает аккредитации, платит газ |
 | `ADMIN_TOKEN` | **Да** | Доступ к admin-методам |
 | `STAND_ISSUER_KEY` | **Да** | Демо-ключ эмитента для стенда `/stand`; без него стенд выключен |
 | `STAND_HOLDER_KEY` | **Да** | Демо-ключ сертификанта для стенда; его адрес — ключ предъявления |
 
-`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base mainnet. `PORT` — только для локального
+`RPC_URL` и `EAS_ADDRESS` по умолчанию берутся по `CHAIN_ID` (без него — Base mainnet). `PORT` — только для локального
 сервера. `ISSUER_PRIVATE_KEY` и `API_URL` читают только скрипты эмитента и e2e, сервису они не нужны.
 Шаблон — [`services/certification/.env.example`](../../../services/certification/.env.example).
 
 Доверенный адрес Licensr выводится из `LICENSR_PRIVATE_KEY`. Локально значения
 лежат в `.env`, в Vercel — в Environment Variables проекта. В Git — только
 `.env.example` без значений.
+
+`CHAIN_ID`, `BUILDER_CODE`, `RECEIPT_*` и три новые `SCHEMA_UID_*` читает код
+[STORY-0010](../stories/story-0010-acceptor-receipts/index.md) (`676d676`); их
+настройка в средах Vercel не выполнялась в рамках этой сверки и не подтверждена.
 
 ### Ретранслятор STORY-0003
 
