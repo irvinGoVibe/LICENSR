@@ -1,7 +1,10 @@
 import type { Signature } from '@ethereum-attestation-service/eas-sdk';
 import { Delegated, ZERO_BYTES32 } from '../src/sdk.js';
-import { keccak256, toBeHex } from 'ethers';
-import type { AttestationProgress, AttestParams, Attestation, Chain, PreparedAttestation } from '../src/eas.js';
+import { concat, keccak256, toBeHex } from 'ethers';
+import {
+  assertMultiAttest, type AttestationProgress, type AttestParams, type Attestation, type Chain,
+  type MultiAttestRequest, type PreparedAttestation,
+} from '../src/eas.js';
 import { attestMessage, revokeMessage, verifyAttestSignature, verifyRevokeSignature } from '../src/requests.js';
 
 export const EAS_ADDRESS = '0x4200000000000000000000000000000000000021';
@@ -56,6 +59,18 @@ export class FakeChain implements Chain {
   }
   async revoke(_schema: string, uid: string) {
     return this.doRevoke(uid);
+  }
+  /** One "transaction" for all items; attester — Licensr; UIDs in request/item order. */
+  async multiAttest(requests: MultiAttestRequest[]) {
+    assertMultiAttest(requests);
+    const txHash = this.tx();
+    const items = requests.flatMap(({ schema, items }) => items.map((p) => ({ ...p, schema: schema.toLowerCase() })));
+    const uids = items.map((p, i) => {
+      const uid = keccak256(concat([txHash, toBeHex(i, 32)]));
+      this.store.set(uid, { uid, attester: this.licensrAddress, revocationTime: 0n, ...p });
+      return uid;
+    });
+    return { uids, txHash };
   }
   private doRevoke(uid: string) {
     const a = this.store.get(uid.toLowerCase());

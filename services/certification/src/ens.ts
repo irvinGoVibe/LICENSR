@@ -5,6 +5,8 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { mainnet } from 'viem/chains';
 import { namehash, normalize, packetToBytes } from 'viem/ens';
+import { builderCodeSuffix } from './builder-code.js';
+import { BASE } from './config.js';
 
 export const ETH_REGISTRY: Address = '0xf60aba43e1f7f3dab1186ff03b561401c9df85e2';
 const UNIVERSAL_RESOLVER: Address = '0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe';
@@ -44,6 +46,17 @@ export interface EnsNames {
   publish?: (name: string, records: { address: string; texts: Record<string, string> }) => Promise<string>;
 }
 
+/**
+ * ENS records carry Base mainnet data (coin type 8453 address, accreditation and certificate UIDs).
+ * Writes are allowed only when the service's EAS network is Base mainnet; a Sepolia UID must never reach mainnet ENS.
+ */
+export const ensWritesAllowed = (baseChainId: bigint) => baseChainId === BASE.chainId;
+
+export function assertEnsWritesAllowed(baseChainId: bigint): void {
+  if (!ensWritesAllowed(baseChainId))
+    throw new Error(`ENS records point to Base mainnet; publishing is disabled for CHAIN_ID=${baseChainId}`);
+}
+
 export function normalizeParent(value: string): string {
   const name = normalize(value);
   if (!/^[^.]+\.eth$/u.test(name)) throw new Error('ENS_PARENT_NAME must be a second-level .eth name');
@@ -66,8 +79,12 @@ export function ensTransport(rpcUrl: string) {
   return http(rpcUrl, { timeout: 5000, retryCount: 1 });
 }
 
-export function createEnsNames({ rpcUrl, parent: root, owner, privateKey }: {
+export function createEnsNames({ rpcUrl, parent: root, owner, privateKey, builderCode, baseChainId }: {
   rpcUrl: string; parent: string; owner: string; privateKey?: string;
+  /** ERC-8021 builder code appended to the ENS write; unset → calldata unchanged. */
+  builderCode?: string;
+  /** EAS network of the service (CHAIN_ID). Anything but Base mainnet → read-only names, no `publish`. */
+  baseChainId: bigint;
 }): EnsNames {
   const parent = normalizeParent(root);
   const rootLabel = parent.slice(0, -4);
@@ -97,11 +114,12 @@ export function createEnsNames({ rpcUrl, parent: root, owner, privateKey }: {
     }
   };
 
-  if (!privateKey) return { parent, read };
+  if (!privateKey || !ensWritesAllowed(baseChainId)) return { parent, read };
   if (!isHex(privateKey) || size(privateKey) !== 32) throw new Error('Expected a 32-byte ENS signing key');
   const account = privateKeyToAccount(privateKey);
   if (account.address.toLowerCase() !== owner.toLowerCase()) throw new Error('ENS signing key does not match the parent owner');
-  const wallet = createWalletClient({ account, chain: mainnet, transport: ensTransport(rpcUrl) });
+  const dataSuffix = builderCodeSuffix(builderCode);
+  const wallet = createWalletClient({ account, chain: mainnet, transport: ensTransport(rpcUrl), dataSuffix });
   return {
     parent, read,
     async publish(name, records) {
@@ -134,8 +152,9 @@ export function createEnsNames({ rpcUrl, parent: root, owner, privateKey }: {
           ...Object.entries(records.texts).map(([key, value]) =>
             encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [wireName, key, value] })),
         ];
+        // The request carries dataSuffix into writeContract, which appends it once.
         const { request } = await client.simulateContract({
-          account, address: resolver, abi: resolverAbi, functionName: 'multicall', args: [calls], blockNumber,
+          account, address: resolver, abi: resolverAbi, functionName: 'multicall', args: [calls], blockNumber, dataSuffix,
         });
         // Pin the signer nonce to the block where the name was free. Concurrent requests
         // from any instance using this signer cannot both publish against the same snapshot.

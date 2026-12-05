@@ -1,7 +1,9 @@
 import {
   Contract, JsonRpcProvider, Signature, Wallet, ZeroHash, getAddress, isError,
-  keccak256, toUtf8Bytes, verifyTypedData, type BaseWallet, type ContractTransactionResponse,
+  keccak256, toUtf8Bytes, verifyTypedData, type BaseWallet, type ContractTransaction, type TransactionResponse,
 } from 'ethers';
+import type { Hex } from 'viem';
+import { withBuilderCode } from './builder-code.js';
 import { BASE, type EnvConfig } from './config.js';
 import { ChainError } from './eas.js';
 import { canonicalJson } from './schemas.js';
@@ -161,17 +163,28 @@ async function registryCall<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function confirm(tx: ContractTransactionResponse) {
+async function confirm(tx: TransactionResponse) {
   const receipt = await tx.wait(CONFIRMATIONS);
   if (!receipt) throw new Error('ERC-8004 transaction receipt unavailable');
   return receipt;
 }
 
-export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: Pick<EnvConfig, 'rpcUrl' | 'licensrPrivateKey'>): AgentRegistry {
+/**
+ * ERC-8004 registries exist only on Base mainnet. For another CHAIN_ID there is no registry (undefined, before any
+ * provider or RPC call), so a mainnet RPC_URL cannot be used with a Sepolia configuration. On Base mainnet an RPC of
+ * another chain fails the provider's network check.
+ */
+export function createAgentRegistry({ chainId, rpcUrl, licensrPrivateKey, builderCode }: Pick<EnvConfig, 'chainId' | 'rpcUrl' | 'licensrPrivateKey' | 'builderCode'>): AgentRegistry | undefined {
+  if (chainId !== BASE.chainId) return undefined;
   const provider = new JsonRpcProvider(rpcUrl, Number(BASE.chainId));
   const wallet = new Wallet(licensrPrivateKey, provider);
   const identity = new Contract(IDENTITY_REGISTRY, IDENTITY_ABI, wallet);
   const reputation = new Contract(REPUTATION_REGISTRY, REPUTATION_ABI, wallet);
+  /** Sends a Licensr write with the ERC-8021 builder code appended and waits for confirmations. */
+  const send = async (request: Promise<ContractTransaction>) => {
+    const tx = await request;
+    return confirm(await wallet.sendTransaction({ ...tx, data: withBuilderCode(tx.data as Hex, builderCode) }));
+  };
 
   return {
     balanceOf: (owner) => registryCall(() => identity.balanceOf(getAddress(owner.toLowerCase()))),
@@ -185,7 +198,7 @@ export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: Pick<EnvConfi
     }),
     tokenURI: (tokenId) => registryCall(() => identity.tokenURI(tokenId)),
     register: () => registryCall(async () => {
-      const receipt = await confirm(await identity.register());
+      const receipt = await send(identity.register.populateTransaction());
       for (const log of receipt.logs) {
         if (log.address.toLowerCase() !== IDENTITY_REGISTRY.toLowerCase()) continue;
         const event = identity.interface.parseLog(log);
@@ -193,18 +206,18 @@ export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: Pick<EnvConfi
       }
       throw new Error('Registered event unavailable');
     }),
-    setAgentURI: (tokenId, uri) => registryCall(async () => (await confirm(await identity.setAgentURI(tokenId, uri))).hash),
+    setAgentURI: (tokenId, uri) => registryCall(async () => (await send(identity.setAgentURI.populateTransaction(tokenId, uri))).hash),
     transfer: (tokenId, to) => registryCall(async () => (
-      await confirm(await identity.transferFrom(wallet.address, getAddress(to.toLowerCase()), tokenId))
+      await send(identity.transferFrom.populateTransaction(wallet.address, getAddress(to.toLowerCase()), tokenId))
     ).hash),
     certify: (tokenId, uid, verifyUrl) => registryCall(async () => (
-      await confirm(await reputation.giveFeedback(tokenId, 100, 0, CERTIFICATION_TAG, uid, '', verifyUrl, ZeroHash))
+      await send(reputation.giveFeedback.populateTransaction(tokenId, 100, 0, CERTIFICATION_TAG, uid, '', verifyUrl, ZeroHash))
     ).hash),
     revokeCertification: (tokenId, uid) => registryCall(async () => {
       const { feedbackIndexes } = await reputation.readAllFeedback(tokenId, [wallet.address], CERTIFICATION_TAG, uid, false);
       let txHash: string | null = null;
       for (const index of feedbackIndexes) {
-        txHash = (await confirm(await reputation.revokeFeedback(tokenId, index))).hash;
+        txHash = (await send(reputation.revokeFeedback.populateTransaction(tokenId, index))).hash;
       }
       return txHash;
     }),

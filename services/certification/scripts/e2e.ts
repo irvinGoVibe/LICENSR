@@ -18,8 +18,12 @@ import { CERTIFICATION_TAG, REPUTATION_ABI, REPUTATION_REGISTRY, createAgentRegi
 import { readCardMetadata } from '../src/card-metadata.js';
 
 const config = loadConfig();
-const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey });
+const chain = createEasChain({
+  rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey,
+  chainId: config.chainId, builderCode: config.builderCode,
+});
 const agentRegistry = createAgentRegistry(config);
+if (!agentRegistry) throw new Error('e2e runs on Base mainnet: set CHAIN_ID=8453 (ERC-8004 is mainnet-only)');
 const app = createApp({
   config, chain, agentRegistry,
   manifestStores: {
