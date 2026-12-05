@@ -101,6 +101,8 @@ const runColumns = `id, revision, request_hash AS requestHash, input_hash AS inp
 const packageColumns = "digest, revision, manifest, receipt, created_at AS createdAt";
 
 const now = () => new Date().toISOString();
+/** How long an issuer can confirm a proposal after it was created. */
+export const CONFIRMATION_TTL_MS = 10 * 60_000;
 const parse = <T>(value: string): T => JSON.parse(value);
 
 function missing(what: string): never {
@@ -432,7 +434,7 @@ export class Workspace {
     return proposalView(this.proposalRow(projectId, id));
   }
 
-  propose(projectId: string, revision: number, change: ProposalChange, reason: string, proposedBy: string) {
+  propose(projectId: string, revision: number, change: ProposalChange, reason: string, proposedBy: string, grantId: string | null = null) {
     return this.write(() => {
       assertRevision(this.state(projectId), revision);
       let diff;
@@ -449,18 +451,42 @@ export class Workspace {
       if (diff.every(part => part.kind === "equal")) invalid("Proposal must change the target");
       const id = crypto.randomUUID();
       this.execute(`INSERT INTO change_proposal (id, project_id, base_revision, change, diff, sensitive_fields,
-        reason, proposed_by, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-        id, projectId, revision, JSON.stringify(change), JSON.stringify(diff), JSON.stringify(sensitiveFields), reason, proposedBy, now());
+        reason, proposed_by, status, created_at, grant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        id, projectId, revision, JSON.stringify(change), JSON.stringify(diff), JSON.stringify(sensitiveFields), reason, proposedBy,
+        now(), grantId);
       return this.proposal(projectId, id);
     });
   }
 
-  review(projectId: string, id: string, decision: "accepted" | "rejected", confirmed: string[]) {
+  /**
+   * Records the issuer's decision. Acceptance is a confirmation bound to the issuer, project, proposal and base revision:
+   * it must happen within CONFIRMATION_TTL_MS of the proposal, and an MCP proposal also needs its authorization to be live.
+   * A repeated decision returns the stored result.
+   */
+  review(projectId: string, id: string, decision: "accepted" | "rejected", confirmed: string[], reviewer: string) {
     return this.write(() => {
       const row = this.proposalRow(projectId, id);
       if (row.status === decision) return proposalView(row);
       if (row.status !== "pending") conflict("proposal_already_reviewed", "The proposal has already been reviewed");
       if (decision === "accepted") {
+        if (Date.now() - Date.parse(row.createdAt) > CONFIRMATION_TTL_MS) {
+          conflict("confirmation_expired", "The confirmation window has expired; ask for a new proposal");
+        }
+        const project = this.get<{ issuerAddress: string }>("SELECT issuer_address AS issuerAddress FROM project WHERE id = ?", projectId);
+        if (project?.issuerAddress !== reviewer.toLowerCase()) {
+          throw new WorkspaceError(403, "confirmation_forbidden", "Only the issuer who owns the project can confirm it");
+        }
+        const grantId = this.get<{ grantId: string | null }>("SELECT grant_id AS grantId FROM change_proposal WHERE id = ?", id)?.grantId;
+        if (grantId) {
+          const grant = this.get<{ issuerAddress: string; projectId: string; revokedAt: number | null }>(`SELECT issuer_address AS issuerAddress,
+            project_id AS projectId, revoked_at AS revokedAt FROM oauth_grant WHERE id = ?`, grantId);
+          if (!grant || grant.revokedAt !== null) {
+            throw new WorkspaceError(403, "authorization_revoked", "The MCP authorization behind this proposal was revoked");
+          }
+          if (grant.issuerAddress !== project.issuerAddress || grant.projectId !== projectId) {
+            throw new WorkspaceError(403, "confirmation_forbidden", "The proposal was made for another issuer or project");
+          }
+        }
         assertRevision(this.state(projectId), row.baseRevision);
         const change = parse<ProposalChange>(row.change);
         confirmFields(parse<string[]>(row.sensitiveFields), confirmed);

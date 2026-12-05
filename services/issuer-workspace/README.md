@@ -5,12 +5,24 @@ Bun service for issuer applications, versioned x402 methodologies, practice matr
 ```sh
 cd services/issuer-workspace
 bun install --frozen-lockfile
-DEV_AUTH=1 ADMIN_TOKEN=local-admin bun run start
+ADMIN_ADDRESSES=0xYourAdminEoa bun run start
 bunx tsc --noEmit && bun test
 ```
 
 The service binds to `127.0.0.1:3001` by default. Set `HOST` and `PORT` to override.
 `DATA_DIR` defaults to `data` and contains `issuer-workspace.sqlite`. Tests use `:memory:`.
+`bun run start` runs [src/main.ts](src/main.ts), which composes wallet sign-in, OAuth, MCP and the workspace routes
+([src/service.ts](src/service.ts)).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Bind address. |
+| `PORT` | `3001` | Bind port. |
+| `DATA_DIR` | `data` | SQLite directory. Sessions, nonces, OAuth clients, codes and tokens live in the same database. |
+| `PUBLIC_URL` | `http://HOST:PORT` | Public origin without a path. It is the sign-in domain and URI, the OAuth issuer, and `PUBLIC_URL/mcp` is the MCP resource. Must be HTTPS unless loopback. |
+| `ADMIN_ADDRESSES` | empty | Comma-separated Licensr admin EOAs. Admins sign in with the same wallet flow. |
+| `TRUST_PROXY` | off | `1` takes the client IP for rate limits from the last `X-Forwarded-For` entry. Enable only behind a proxy that sets it. |
+| `DEV_AUTH` | off | `1` accepts the `x-issuer-address` header without a session and allows stub packages. Requires loopback `HOST` and `PUBLIC_URL`. Never set it on a public deployment. |
 
 ## API
 
@@ -18,9 +30,9 @@ JSON writes require `Content-Type: application/json`. Responses use UTF-8 JSON. 
 `{ error: { code, message } }`. Routes use opaque IDs and 1-based version numbers.
 All project routes require an approved issuer who owns the project.
 
-For local development, `DEV_AUTH=1` enables the `x-issuer-address` header with a 20-byte hex EOA
-when no identity resolver is configured. The built-in server restricts this mode to loopback.
-Admin routes use `Authorization: Bearer <ADMIN_TOKEN>`.
+Issuer routes use the wallet session cookie (see Sign-in). Admin routes require a session of an address listed in
+`ADMIN_ADDRESSES`. `DEV_AUTH=1` additionally accepts the `x-issuer-address` header on loopback.
+`AuthOptions.adminToken` remains a test-only credential and is not read from the environment.
 
 ### Issuers and projects
 
@@ -40,7 +52,7 @@ Admin routes use `Authorization: Bearer <ADMIN_TOKEN>`.
 
 Application statuses are `draft`, `submitted`, `needs_info`, `approved` and `rejected`.
 Application history includes all recorded admin decisions, their comments and timestamps.
-The default credential identity is `admin-token`. The integration can set `AuthOptions.adminId`.
+Decisions record the admin as `admin:<address>`.
 
 ### Project routes
 
@@ -63,7 +75,7 @@ The paths below are relative to `/studio/projects/:id`.
 | `GET /proposals` | Proposal history, diff, reason, author, and sensitive field paths. |
 | `POST /proposals` | `{ revision, reason, change }`. The change is `{ kind: "methodology", parameters }` or `{ kind: "document", documentId, text }`. |
 | `GET /proposals/:proposal` | One proposal and its diff. |
-| `POST /proposals/:proposal/review` | `{ decision: "accepted" \| "rejected", confirmSensitiveFields?: string[] }`. Requires a human session. Accepted proposals must match the current revision. |
+| `POST /proposals/:proposal/review` | `{ decision: "accepted" \| "rejected", confirmSensitiveFields?: string[] }`. Requires a human session of the project owner. Acceptance works within 10 minutes of the proposal, at the current revision, and while the proposing MCP authorization is live. |
 | `GET /get_step` | Current `StepCheck`. |
 | `POST /check_step` | Current gate and available stand lint issues. |
 | `POST /advance_step` | `{ step, revision }` for the current state. Returns a `StepCheck` for the resulting state or the blocking reason. |
@@ -81,6 +93,80 @@ Source uploads accept MD and TXT with no file-count cap and a 4,000,000-byte per
 For large files, stream `text/markdown` or `text/plain` as the request body and pass `name`
 and `reason` in the query string. For a new version, pass `baseVersion` and `reason`.
 Browser requests for raw uploads must be same-origin. JSON uploads have a separate 4,256,000-byte envelope limit.
+
+## Sign-in
+
+The issuer or admin connects an EOA wallet and signs an EIP-4361 style message issued by the server.
+
+1. `POST /auth/nonce` with `{ address }` returns `{ nonce, message, expiresAt, chainId: 8453 }`. The message names the
+   `PUBLIC_URL` host as domain and URI, the checksummed address, `Chain ID: 8453`, a one-time nonce and a 5-minute expiry.
+2. The wallet signs the exact message (`personal_sign`). `POST /auth/verify` with `{ message, signature }` checks that
+   the server issued this message, that the nonce is unused and unexpired, and verifies the signature with viem
+   `verifyMessage`. It then consumes the nonce and sets the session cookie.
+3. The cookie is `licensr_session` (`__Host-licensr_session` on HTTPS): random token, stored hashed, `HttpOnly`,
+   `SameSite=Lax`, `Secure` on HTTPS, 8 hours. `GET /auth/session` returns `{ address, admin, expiresAt }`,
+   `POST /auth/logout` revokes it.
+4. The page checks that the wallet is on Base (`eth_chainId` `0x2105`) before signing and offers to switch.
+
+`POST /auth/nonce` is limited to 20 requests per minute per client IP (HTTP 429 with `Retry-After`).
+
+A signature from another key, an edited message (for example another chain ID or domain), a replayed or expired nonce
+return HTTP 401 and create no session. The signature authorizes sign-in only, never issuance or a transaction.
+Before approval an issuer reaches only `GET/PUT /issuer` and `POST /issuer/submit`; project routes and MCP return 403
+`issuer_not_approved`. `GET /login` is a minimal sign-in page.
+
+## Admin
+
+Admins are the addresses in `ADMIN_ADDRESSES`. They sign in with the same wallet flow. `GET /admin` is a minimal queue page
+for `GET /admin/applications?status=...` and `POST /admin/applications/:id/approve|needs_info|reject` with `{ comment }`.
+Any other session or no session gets HTTP 401. Application statuses: `draft` → `submitted` → `needs_info` (the issuer
+edits the profile and resubmits the same application) / `approved` / `rejected` (a new submission gets a new ID).
+
+## MCP: connect in Claude
+
+The MCP server is Streamable HTTP at `PUBLIC_URL/mcp` (stateless, JSON responses, `POST` only). It requires an OAuth 2.1
+access token for that resource.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | Protected Resource Metadata: resource `PUBLIC_URL/mcp`, authorization server `PUBLIC_URL`. |
+| `GET /.well-known/oauth-authorization-server` | Authorization Server Metadata. |
+| `POST /oauth/register` | Dynamic client registration, 5 per minute per client IP (HTTP 429 with `Retry-After`). HTTPS or loopback HTTP redirect URIs. Public clients (`none`) by default, `client_secret_post` and `client_secret_basic` are supported. `grant_types` must include `authorization_code`; refresh tokens are issued only if it also lists `refresh_token` (the default is `authorization_code` only). |
+| `GET /oauth/authorize` | Consent page. Requires `response_type=code`, a registered `redirect_uri` (exact match), `code_challenge` with `S256`, and `resource=PUBLIC_URL/mcp` if present. Errors are shown on this page and never redirect to the client callback. |
+| `POST /oauth/authorize` | Consent decision from the page: wallet session, one project, scopes. Returns `{ redirect }` with `code`, `state` and `iss`. |
+| `POST /oauth/token` | `authorization_code` with `code_verifier`, or `refresh_token` (rotated, a `scope` other than the granted one returns `invalid_scope`). The client, redirect URI and PKCE are checked before the code is spent; a replay of a spent code by the same client revokes the authorization. Access tokens live 15 minutes, refresh tokens 7 days, codes 2 minutes. |
+| `GET /oauth/grants`, `POST /oauth/grants/:id/revoke` | The issuer lists and revokes MCP authorizations. Revocation stops every token at once. |
+
+`/mcp` rejects a request whose `Origin` header is present and differs from `PUBLIC_URL` with HTTP 403 and offers no CORS;
+server-side clients send no `Origin`. Every `/mcp` request checks the token hash, expiry, issuer, audience (`PUBLIC_URL/mcp`)
+and revocation, then the issuer's approval and project ownership. Each tool call goes through the workspace routes, which recheck the scope and project.
+Tokens, codes, client secrets and sessions are stored as SHA-256 hashes and never logged.
+
+| Tool | Scope | Result |
+|---|---|---|
+| `get_step` | `project:read` | Step, revision, next question, blocking reason, object reference, `tools` to call next and the human action. |
+| `read_object` | `project:read` | `project`, `methodology`, `documents`, `document` (optional `version`, `startLine`, `endLine`), `proposals`, `proposal`, `runs`, `run`. Document text is labelled as untrusted source data. |
+| `propose_change` | `project:propose` | `id`, `status`, `baseRevision`, `sensitiveFields` and `diffRef` of a pending proposal. The diff is not returned: read it with `read_object` and `project:read`. |
+| `check_step` | `project:check` | Gate result and lint issues for the current step. |
+
+`tools/list` returns only the tools the token's scopes allow.
+
+Accepting a proposal (`POST /studio/projects/:id/proposals/:proposal/review`) is the human confirmation. It succeeds only
+within 10 minutes of the proposal, for the issuer who owns the project, at the same base revision, and, for an MCP proposal,
+while the MCP authorization that created it is not revoked. These checks run in the same transaction as the change.
+Repeating an accepted decision returns the stored result; rejecting has no time limit.
+
+To connect Claude:
+
+1. Run the service with a public HTTPS origin, for example a tunnel to `127.0.0.1:3001`:
+   `PUBLIC_URL=https://<tunnel-host> ADMIN_ADDRESSES=0x... bun run start`. The issuer must be approved and own a project.
+2. Claude (web or desktop): Settings → Connectors → Add custom connector, URL `https://<tunnel-host>/mcp`.
+   Leave the OAuth client ID and secret empty: Claude registers itself through DCR
+   (redirect URI `https://claude.ai/api/mcp/auth_callback`).
+   Claude Code: `claude mcp add --transport http licensr https://<tunnel-host>/mcp`, then `/mcp` → Authenticate.
+   For Claude Code on the same machine `http://127.0.0.1:3001/mcp` with the default `PUBLIC_URL` also works.
+3. On the consent page, sign in with the issuer wallet, pick the project and scopes, and press Allow.
+4. Ask Claude to call `get_step`.
 
 ## Workflow and data types
 
@@ -122,14 +208,13 @@ Original documents are available by their pinned versions. Receipt and digest si
 
 ## Integration interfaces
 
-- Wallet login supplies a trusted `AuthOptions.resolveIssuer(req)` in [src/auth.ts](src/auth.ts). Return
-  `{ kind: "human", address }` after validating the signed session. `createApp(workspace, options)`
-  in [src/server.ts](src/server.ts) builds the HTTP handler. Wallet nonce, signature checks and session lifecycle belong to that integration.
-- MCP supplies `{ kind: "mcp", address, projectId, scopes }` after checking the OAuth token, project and
-  revocation. `get_step` uses `GET /get_step`; `read_object` uses the project, document fragment or methodology reads
-  with `project:read`; `propose_change` uses `POST /proposals` with `project:propose`; `check_step` uses
-  `POST /check_step` with `project:check`. Call these routes through `createApp`, which enforces
-  the scopes and human-only actions. The `Workspace` methods are trusted server-side operations.
+- Wallet login ([src/wallet.ts](src/wallet.ts)) implements `AuthOptions.resolveIssuer(req)` and `resolveAdmin(req)`
+  in [src/auth.ts](src/auth.ts) from the session cookie. `createService(workspace, config)` in
+  [src/service.ts](src/service.ts) wires it into `createApp`. The web UI should call `/auth/*` and then the JSON routes
+  with `credentials: "same-origin"`; cross-origin writes are rejected.
+- MCP ([src/mcp.ts](src/mcp.ts)) builds `{ kind: "mcp", address, projectId, scopes }` from a verified OAuth token
+  ([src/oauth.ts](src/oauth.ts)) and calls the project routes through `createApp`, which enforces scopes,
+  project ownership, approval and human-only actions. The `Workspace` methods are trusted server-side operations.
 - The web interface uses the same JSON routes as MCP for reads. Use `revision` to bind changes to
   the displayed revision, `Idempotency-Key` for each launch, and the displayed digest for submission.
   The project response provides the current step. The proposal response exposes the diff and the sensitive fields.
