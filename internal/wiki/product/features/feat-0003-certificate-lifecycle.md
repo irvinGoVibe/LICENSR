@@ -5,12 +5,12 @@ status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
-verified_at: null
+verified_at: "2026-12-05"
 sources: ["internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
 lifecycle: "proposed"
-availability: "unknown"
-environment: null
-release_ids: []
+availability: "beta"
+environment: "staging"
+release_ids: ["REL-0001"]
 id: "FEAT-0003"
 kind: "feature"
 title: "Выпуск, проверка и отзыв сертификата"
@@ -74,6 +74,8 @@ ID агента в ERC-8004 и проверка владельца записи 
 манифеста и предупреждение о версии описаны в черновике
 [STORY-0005](../../stories/story-0005-manifest-publication.md).
 Объём модуля сертификации описан в [техническом контексте](../../architecture/technical-context.md).
+В демо-среде подтверждены выпуск Agent Certificate, публикация манифеста после
+подтверждения и сверка хеша по Base EAS. [REL-0001](../../releases/rel-0001-manifest-publication.md)
 
 Вопросы после MVP:
 

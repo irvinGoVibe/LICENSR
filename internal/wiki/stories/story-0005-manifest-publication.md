@@ -18,7 +18,7 @@ feature_exemption: null
 delivery_status: "in_review"
 linear_issues: []
 execution_synced_at: null
-release_ids: []
+release_ids: ["REL-0001"]
 related_ids: ["STORY-0002", "DEC-0001", "DOC-0005", "DOC-0006", "DOC-0007"]
 ---
 
@@ -149,16 +149,16 @@ Linear не подключён. Задачи не создаются; tracking �
 `npm run typecheck` и `npm test` прошли, в Vitest 47 тестов. Сквозной
 сценарий на локальном Anvil использовал настоящие контракты EAS и Schema Registry,
 а Blob был заменён хранилищем в памяти. Интерфейс проверен в обычном Chrome на
-локальном тестовом стенде. Base mainnet и подключённый Vercel Blob остаются
-отдельным этапом проверки.
+локальном тестовом стенде. Прогон публикации на Base mainnet и Vercel Blob
+записан в [REL-0001](../releases/rel-0001-manifest-publication.md).
 
 | AC | Локально | Base mainnet | Evidence |
 |---|---|---|---|
 | STORY-0005/ac-assessment-manifest-format | pass | — | API выдаёт неизменяемый профиль эмитента, принимает JSON по нему и отклоняет лишнее поле. Генератор выдаёт те же байты для той же сборки |
-| STORY-0005/ac-manifest-stored | pass | not_run | Vitest и локальный Anvil подтвердили хеш байтов публичной копии |
+| STORY-0005/ac-manifest-stored | pass | pass | Хеш файла в Licensr API и напрямую из Vercel Blob совпал с `codeDigest` в Base EAS |
 | STORY-0005/ac-private-until-issued | pass | — | Vitest проверил `404` до подтверждения и при отказе EAS |
 | STORY-0005/ac-publication-retry | pass | — | Vitest и локальный Anvil подтвердили возобновление с прежним UID без новой транзакции |
-| STORY-0005/ac-verify-returns-manifest | pass | not_run | Vitest, локальный Anvil и Chrome подтвердили успешную сверку |
+| STORY-0005/ac-verify-returns-manifest | pass | pass | Для Agent Certificate в Base mainnet `/verify` вернул `status: valid` и `agent.manifestMatches: true` |
 | STORY-0005/ac-verify-mismatch | pass | — | Vitest вернул `manifestMatches: false` при действующем сертификате |
 | STORY-0005/ac-verify-no-manifest | pass | — | Vitest вернул оба значения `null` для отсутствующей копии и при отказе чтения |
 | STORY-0005/ac-store-unavailable | pass | — | Vitest подтвердил `502` до транзакции при сбое закрытого хранилища |
@@ -177,7 +177,8 @@ Linear не подключён. Задачи не создаются; tracking �
 `HolderConsent`. Эмитент описывает свои публичные настройки схемой `config`
 и может разрешить `model: null` и `systemPromptHash: null` в профиле без модели.
 Восстановление публикации использует закрытый Blob и периодический вызов
-сервиса. Работу этого вызова и обоих Blob в целевой среде нужно подтвердить при выпуске.
+сервиса. На Vercel проверены оба хранилища, маршрут повтора и регистрация
+Cron. Сценарий сбоя в Vercel не воспроизводился.
 
 Not decided: [ipfs-after-mvp] Нужен ли перенос публичных копий в IPFS или другое контентно-адресуемое хранилище после MVP?
 
