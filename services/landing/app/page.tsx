@@ -1,4 +1,5 @@
 import {HomeRoles} from "@/components/HomeRoles";
+import {OnchainActivity} from "@/components/OnchainActivity";
 import {SandboxResults} from "@/components/SandboxResults";
 import {LockupIntro} from "@/components/LockupIntro";
 import {LogoConcreteBand} from "@/components/LogoConcreteBand";
@@ -66,6 +67,7 @@ export default function Home(){return <>
   <p className="section-note">The hash identifies the version its owner declared.</p>
   <div className="link-row"><a href={certificate.links.eas}>View issuance in EAS ↗</a><a href={certificate.links.tx}>View issuance transaction ↗</a><a href={certificate.links.manifest}>Read the published manifest ↗</a></div>
   <div className="actions"><Button href={liveUrls.verifyPage.publicUrl} secondary>Check another certificate</Button></div>
+  <OnchainActivity/>
  </Section></Band>
 
  <ConcreteBand image="concrete-01-wide.webp"/>

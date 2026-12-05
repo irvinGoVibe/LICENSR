@@ -407,3 +407,37 @@ main .section.home-hero{padding-top:40px}
 .doc-steps li{counter-increment:doc-step;display:flex;gap:8px;min-width:0}
 .doc-steps li::before{flex:none;content:counter(doc-step,decimal-leading-zero);font-family:var(--font-mono);font-weight:400;letter-spacing:0}
 .doc-steps li.is-current{color:var(--accent-text)}
+
+/* On-chain activity counter on home #live (W20). Data: content/onchain-activity.json, static build, no RPC. */
+.onchain{margin-top:96px;padding-top:48px;border-top:1px solid var(--line)}
+.onchain__title{margin:0 0 var(--gap-content)}
+.onchain__figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+.onchain__figure{padding:0 24px;border-left:1px solid var(--line)}
+.onchain__figure:first-child{padding-left:0;border-left:0}
+.onchain__figure dd{margin:0;order:-1}
+.onchain__figure .stat__num{font-size:clamp(48px,5vw,72px)}
+.onchain__note{margin:32px 0 0;max-width:64ch;color:var(--ink-2)}
+.onchain__nowrap{white-space:nowrap}
+.onchain__feed{list-style:none;margin:48px 0 0;padding:0;border-top:1px solid var(--line-strong)}
+.onchain__row{display:grid;grid-template-columns:minmax(0,1fr) 96px 132px 200px max-content;align-items:center;gap:8px 24px;padding:16px 0;border-bottom:1px solid var(--line)}
+.onchain__action{font-weight:600;min-width:0}
+.onchain__chain{justify-self:start;font-family:var(--font-mono);letter-spacing:.04em}
+.onchain__tx,.onchain__time,.onchain__updated{font:400 13px/1.4 var(--font-mono);font-variant-numeric:tabular-nums}
+.onchain__tx,.onchain__time{color:var(--ink-2)}
+.onchain__link{font-weight:500;white-space:nowrap}
+.onchain__updated{margin:16px 0 0;color:var(--ink-2)}
+@media(max-width:1023px){
+ .onchain__row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"action chain" "tx time" "link link"}
+ .onchain__action{grid-area:action}.onchain__chain{grid-area:chain;justify-self:end}.onchain__tx{grid-area:tx}.onchain__time{grid-area:time;justify-self:end}.onchain__link{grid-area:link}
+}
+@media(max-width:767px){
+ .onchain{margin-top:72px;padding-top:32px}
+ .onchain__figures{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:32px}
+ .onchain__figure:nth-child(odd){padding-left:0;border-left:0}
+ .onchain__figure:nth-child(even){padding-left:16px;padding-right:0}
+}
+@media(max-width:560px){
+ .onchain{margin-top:48px}
+ .onchain__feed{margin-top:32px}
+ .onchain__row{gap:6px 16px}
+}
