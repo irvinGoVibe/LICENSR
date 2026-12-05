@@ -1,6 +1,8 @@
 # agent-check: what stays local and never goes to git.
-# Goes to git from runs/: journal.jsonl, verdict.json, row.json, meta.json,
-# pay-log.jsonl, pay-state.json, summary*, workdir-after/ (invoices the agent saw), stats.ts.
+# Run logs (runs/) stay local for research and never go to git.
+
+# Run logs: everything under runs/
+runs/
 
 # Dependencies and system files
 node_modules/
