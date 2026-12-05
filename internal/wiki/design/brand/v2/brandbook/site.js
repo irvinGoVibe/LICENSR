@@ -180,50 +180,10 @@ document.querySelectorAll('.copy-btn[data-copy]').forEach((btn) => {
   });
 });
 
-// Chapter 10: logo intro videos. Theme picks light or dark files; silent version may start in view.
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-document.querySelectorAll('.motion-clip').forEach((clip) => {
-  const video = clip.querySelector('video');
-  let variant = 'silent';
-  const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-  const fileFor = (v) => `${clip.dataset.clip}-${theme()}-1080p${v === 'sound' ? '-sound' : ''}.mp4`;
-  const apply = (play) => {
-    const src = fileFor(variant);
-    if (video.getAttribute('src') !== src) {
-      video.src = src;
-      video.poster = `${clip.dataset.poster}-${theme()}-poster.jpg`;
-    }
-    const sound = variant === 'sound';
-    video.muted = !sound;
-    video.loop = !sound;
-    clip.querySelectorAll('[data-variant]').forEach((el) => {
-      if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', String(el.dataset.variant === variant));
-      else el.href = fileFor(el.dataset.variant);
-    });
-    if (play) video.play().catch(() => {});
-  };
-  clip.querySelectorAll('button[data-variant]').forEach((button) => {
-    button.addEventListener('click', () => {
-      variant = button.dataset.variant;
-      apply(variant === 'sound');
-    });
-  });
-  new MutationObserver(() => apply(false)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  if ('IntersectionObserver' in window) {
-    new IntersectionObserver((entries) => entries.forEach((entry) => {
-      if (!entry.isIntersecting) { if (variant === 'silent') video.pause(); return; }
-      if (variant === 'silent' && !reduceMotion.matches) video.play().catch(() => {});
-    }), { threshold: 0.5 }).observe(video);
-  }
-  apply(false);
-});
-
 // Archive sizes: one table for HTML, print and file:// (bytes from the files in logobook/, `stat -f%z`).
 // Decimal megabytes (÷ 1 000 000), one decimal; comma in RU, point in EN. The logobook uses the same table.
 const ZIP_BYTES = {
-  'licensr-logo-pack-v1.0-2026-12-05.zip': 11384027,
-  'licensr-mark-intro-masters-v1.0-2026-12-05.zip': 34461879,
-  'licensr-logo-intro-masters-v1.0-2026-12-05.zip': 64521021,
+  'licensr-logo-pack-v1.0-2026-12-05.zip': 6494042,
 };
 const zipLabel = (bytes, lang) => {
   const value = (bytes / 1e6).toFixed(1);

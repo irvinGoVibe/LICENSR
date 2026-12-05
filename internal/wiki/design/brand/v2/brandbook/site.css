@@ -76,8 +76,8 @@ blockquote{padding-left:14px;border-left:2px solid var(--line);margin-left:0}
 .demos button{padding:7px 11px;border:1px solid var(--ink);background:var(--lr-color-white);color:var(--ink)}
 .motion-run{display:flex;align-items:center;gap:3px;padding:4px 10px;background:var(--surface,var(--lr-color-surface))}
 .motion-run .route-icon{margin:0}
-:root[data-theme="dark"] .motion-run .start{content:url("../pitch/design/icons/start-dark.svg")}
-:root[data-theme="dark"] .motion-run .seal{content:url("../pitch/design/icons/certificate-dark.svg")}
+:root[data-theme="dark"] .motion-run .start{content:url("img/ext/start-dark.svg")}
+:root[data-theme="dark"] .motion-run .seal{content:url("img/ext/certificate-dark.svg")}
 :root[data-theme="dark"] .motion-line{background:var(--lr-color-dark-accent)}
 .motion-line{display:block;width:clamp(28px,14vw,125px);height:3px;background:var(--lr-color-accent);transform-origin:left center}
 .motion-run.play .start{animation:brand-in 240ms cubic-bezier(.2,0,0,1) both}

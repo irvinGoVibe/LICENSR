@@ -96,24 +96,10 @@ Statuses are in the last column. `endorsement/evallens-logo-*.svg` are EvalLens 
 | `derivatives/favicon/favicon-48.png` | 2.3 KB | Favicon 48×48, light mark on a dark tile (main mark). | proposal, not approved yet |
 | `derivatives/favicon/favicon.ico` | 4.2 KB | Favicon ICO with 16, 32 and 48 px. | proposal, not approved yet |
 | `derivatives/favicon/favicon.svg` | 608 B | Favicon, SVG, 16 px drawing, switches colour with the browser theme. | approved |
-| `derivatives/motion/licensr-logo-intro-color-dark-1080p-master.mov` | 44268.5 KB | Intro of the logo with the word Licensr, on #111318, master for editing: ProRes 4444, 1920×1080, 60 fps, 6.8 s, no sound (sound is in the WAV). Not in the main pack: in licensr-logo-intro-masters-v1.0-2026-12-05.zip. | approved |
-| `derivatives/motion/licensr-logo-intro-color-dark-1080p-sound.mp4` | 721.0 KB | Intro of the logo with the word Licensr, on #111318, MP4 (H.264 + AAC), 1920×1080, 60 fps, 6.8 s, with sound. | approved |
-| `derivatives/motion/licensr-logo-intro-color-dark-1080p.mp4` | 584.4 KB | Intro of the logo with the word Licensr, on #111318, MP4 (H.264), 1920×1080, 60 fps, 6.8 s, no sound. For the web and slides. | approved |
-| `derivatives/motion/licensr-logo-intro-color-light-1080p-master.mov` | 42272.7 KB | Intro of the logo with the word Licensr, on white, master for editing: ProRes 4444, 1920×1080, 60 fps, 6.8 s, no sound (sound is in the WAV). Not in the main pack: in licensr-logo-intro-masters-v1.0-2026-12-05.zip. | approved |
-| `derivatives/motion/licensr-logo-intro-color-light-1080p-sound.mp4` | 454.9 KB | Intro of the logo with the word Licensr, on white, MP4 (H.264 + AAC), 1920×1080, 60 fps, 6.8 s, with sound. | approved |
-| `derivatives/motion/licensr-logo-intro-color-light-1080p.mp4` | 318.3 KB | Intro of the logo with the word Licensr, on white, MP4 (H.264), 1920×1080, 60 fps, 6.8 s, no sound. For the web and slides. | approved |
-| `derivatives/motion/licensr-logo-intro-sound.wav` | 1912.6 KB | Sound of the logo with the word Licensr intro, WAV 48 kHz 24-bit stereo, 6.8 s. | approved |
-| `derivatives/motion/licensr-mark-intro-color-dark-1080p-master.mov` | 24331.8 KB | Intro of the mark, on #111318, master for editing: ProRes 4444, 1920×1080, 60 fps, 4.3 s, no sound (sound is in the WAV). Not in the main pack: in licensr-mark-intro-masters-v1.0-2026-12-05.zip. | approved |
-| `derivatives/motion/licensr-mark-intro-color-dark-1080p-sound.mp4` | 471.4 KB | Intro of the mark, on #111318, MP4 (H.264 + AAC), 1920×1080, 60 fps, 4.3 s, with sound. | approved |
-| `derivatives/motion/licensr-mark-intro-color-dark-1080p.mp4` | 371.1 KB | Intro of the mark, on #111318, MP4 (H.264), 1920×1080, 60 fps, 4.3 s, no sound. For the web and slides. | approved |
 | `derivatives/motion/licensr-mark-intro-color-dark-last-frame.svg` | 1.0 KB | Last frame of the intro, identical to the primary mark for dark backgrounds. | approved |
 | `derivatives/motion/licensr-mark-intro-color-dark.svg` | 5.7 KB | Intro animation of the mark for dark backgrounds: standalone SVG with CSS animation (3.0 s, plays once, timing of the intro video), shows the static mark with prefers-reduced-motion. | approved |
-| `derivatives/motion/licensr-mark-intro-color-light-1080p-master.mov` | 24315.5 KB | Intro of the mark, on white, master for editing: ProRes 4444, 1920×1080, 60 fps, 4.3 s, no sound (sound is in the WAV). Not in the main pack: in licensr-mark-intro-masters-v1.0-2026-12-05.zip. | approved |
-| `derivatives/motion/licensr-mark-intro-color-light-1080p-sound.mp4` | 255.3 KB | Intro of the mark, on white, MP4 (H.264 + AAC), 1920×1080, 60 fps, 4.3 s, with sound. | approved |
-| `derivatives/motion/licensr-mark-intro-color-light-1080p.mp4` | 154.9 KB | Intro of the mark, on white, MP4 (H.264), 1920×1080, 60 fps, 4.3 s, no sound. For the web and slides. | approved |
 | `derivatives/motion/licensr-mark-intro-color-light-last-frame.svg` | 1.0 KB | Last frame of the intro, identical to the primary mark for light backgrounds. | approved |
 | `derivatives/motion/licensr-mark-intro-color-light.svg` | 5.7 KB | Intro animation of the mark for light backgrounds: standalone SVG with CSS animation (3.0 s, plays once, timing of the intro video), shows the static mark with prefers-reduced-motion. | approved |
-| `derivatives/motion/licensr-mark-intro-sound.wav` | 1209.5 KB | Sound of the mark intro, WAV 48 kHz 24-bit stereo, 4.3 s. | approved |
 | `derivatives/social/licensr-og-1200x630.png` | 20.5 KB | Open Graph / social preview 1200×630. | approved |
 | `derivatives/watermark/licensr-watermark-black.png` | 17.4 KB | Watermark PNG 960 px wide, black, 40 % opacity. | approved |
 | `derivatives/watermark/licensr-watermark-black.svg` | 3.1 KB | Watermark, one colour black, 40 % opacity baked in. | approved |
@@ -267,7 +253,7 @@ Statuses are in the last column. `endorsement/evallens-logo-*.svg` are EvalLens 
 | `png/licensr-wordmark-mono-white@1x.png` | 5.9 KB | Wordmark without the mark (proposal), one colour, white. PNG 400×89, transparent. | proposal, not approved yet |
 | `png/licensr-wordmark-mono-white@2x.png` | 12.2 KB | Wordmark without the mark (proposal), one colour, white. PNG 800×178, transparent. | proposal, not approved yet |
 | `png/licensr-wordmark-mono-white@3x.png` | 18.0 KB | Wordmark without the mark (proposal), one colour, white. PNG 1200×267, transparent. | proposal, not approved yet |
-| `README.md` | 1.6 KB | What to take first, in short. | approved |
+| `README.md` | 1.2 KB | What to take first, in short. | approved |
 | `svg/licensr-accredited-by-color-dark-rgb.svg` | 7.0 KB | “Accredited by Licensr” badge for an accredited issuer, colour, for dark backgrounds. Web. | approved |
 | `svg/licensr-accredited-by-color-light-rgb.svg` | 7.0 KB | “Accredited by Licensr” badge for an accredited issuer, colour, for light backgrounds. Web. | approved |
 | `svg/licensr-accredited-by-mono-black.svg` | 6.9 KB | “Accredited by Licensr” badge for an accredited issuer, one colour, black. Web. | approved |
@@ -311,4 +297,4 @@ Statuses are in the last column. `endorsement/evallens-logo-*.svg` are EvalLens 
 | `svg/licensr-wordmark-mono-black.svg` | 2.2 KB | Wordmark without the mark (proposal), one colour, black. Web. | proposal, not approved yet |
 | `svg/licensr-wordmark-mono-white.svg` | 2.2 KB | Wordmark without the mark (proposal), one colour, white. Web. | proposal, not approved yet |
 
-280 files in the main pack licensr-logo-pack-v1.0-2026-12-05.zip, plus this MANIFEST.md. The 4 ProRes masters (*-master.mov) are in separate archives: licensr-mark-intro-masters-v1.0-2026-12-05.zip and licensr-logo-intro-masters-v1.0-2026-12-05.zip.
+270 files in the pack licensr-logo-pack-v1.0-2026-12-05.zip, plus this MANIFEST.md. Intro video files are available on request.

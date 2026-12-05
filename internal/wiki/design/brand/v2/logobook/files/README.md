@@ -17,5 +17,3 @@ Most used files / Чаще всего нужны:
 Minimum size: horizontal logo 192 px wide (50.8 mm in print), mark 48 px.
 Минимальный размер: горизонтальный логотип 192 px по ширине (50,8 мм в печати), знак 48 px.
 
-ProRes masters for editing (derivatives/motion/*-master.mov) are not in this pack: licensr-mark-intro-masters-v1.0-2026-12-05.zip and licensr-logo-intro-masters-v1.0-2026-12-05.zip.
-Мастер-файлы ProRes для монтажа (derivatives/motion/*-master.mov) в этот пакет не входят: licensr-mark-intro-masters-v1.0-2026-12-05.zip и licensr-logo-intro-masters-v1.0-2026-12-05.zip.
