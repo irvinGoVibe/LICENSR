@@ -80,7 +80,8 @@ export const verifyPage = String.raw`<!doctype html>
   .certificate:not([data-state="valid"]) .status { color: #5d201c; background: #ffd3cd; }
   .certificate:not([data-state="valid"]) .status svg { display: none; }
   .certificate:not([data-state="valid"]) .credential-art { filter: saturate(.5); }
-  .identity { position: relative; min-width: 0; }
+  .identity { position: relative; min-width: 0; container-type: inline-size; }
+  .agent.agent-id { font: 620 min(26px, calc(100cqw / 44)) / 1.2 var(--mono); letter-spacing: -.02em; white-space: nowrap; overflow-wrap: normal; }
   .agent { max-width: 100%; font-size: clamp(31px, 5.5vw, 67px); line-height: 1.01; font-weight: 620; letter-spacing: -.067em; overflow-wrap: anywhere; }
   .wallet { display: block; margin-top: 8px; max-width: 100%; color: #e4e0d3; font: 12px/1.55 var(--mono); overflow-wrap: anywhere; }
   .status-note { margin-top: 9px; color: #ffd3c8; font-size: 13px; }
@@ -575,6 +576,7 @@ export const verifyPage = String.raw`<!doctype html>
     certificate.hidden = false;
     certificate.dataset.state = record.status;
     byId("agent-name").textContent = identity;
+    byId("agent-name").classList.toggle("agent-id", !record.name && Boolean(record.agent?.agentId));
     byId("agent-wallet").textContent = record.agent?.presentationKey ?? "";
     byId("certificate-status").textContent = status;
     statusNote.hidden = !record.reason;
