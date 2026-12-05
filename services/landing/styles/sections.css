@@ -63,6 +63,13 @@ h1,.methodology-hero h1,.hero h1{font:800 var(--h1-size)/.98 Mona,sans-serif;let
 .accent-band .section:not(.section--split){display:block}
 
 
+/* Text section (.section--text): only text, so everything stays on axis 1. Label, H2, intro, then the body 24 px under the intro, body up to 64ch. */
+.section.section--text{display:block}
+.section--text>.section-head{margin-bottom:var(--gap-intro)}
+.section-text{max-width:64ch;margin:0}
+.section--text>.section-text+.section-text{margin-top:16px}
+
+
 /* ---------- 5. Split section: heading block on axis 1, content on axis 2 ---------- */
 .section.section--split{display:block}
 .section.section--split>.section-head,.section-aside>.section-head{margin:0}
@@ -209,31 +216,54 @@ p.data{font-size:14px}
 .step>.card__text{margin-bottom:0}
 
 
-/* ---------- 11. Home hero: mark, H1, subheading, lead, buttons; passport on the right ---------- */
+/* ---------- 11. Home hero: lockup, H1, subheading, lead, buttons; passport on the right ----------
+   W15b: the whole hero fits the first screen under the sticky header from 900 px wide (checked at 1440x900, 1280x800,
+   1078x880, 1024x768) and fills it to the last pixel (minus the 1 px band border), so the next band never shows at the bottom.
+   Sizes depend on the viewport height too. */
 main .section.home-hero{padding-top:40px}
 .home-hero{display:grid;grid-template-columns:minmax(0,1fr);row-gap:0}
 .home-hero>*{min-width:0}
-.home-hero-mark .hero-mark.hero-mark--small{width:112px;max-width:none;margin:0 0 24px}
-.home-hero h1{font-size:var(--h1-home-size);line-height:.94;letter-spacing:-.02em}
+/* Logo with wordmark (3:1). The drawing starts 5% into the frame, so the box shifts left by that much to line up with the H1. */
+.home-hero-mark{--lockup-h:clamp(40px,7.1svh,64px)}
+.home-hero-mark .lockup-intro{width:calc(var(--lockup-h)*3);max-width:none;margin:0 0 24px calc(var(--lockup-h)*-.15)}
+.home-hero h1{font-size:min(var(--h1-home-size),11.5svh);line-height:.94;letter-spacing:-.02em}
 .home-hero-sub{margin:24px 0 0;max-width:36ch;text-wrap:balance;font:600 clamp(20px,calc(17px + .6vw),24px)/1.35 Inter,sans-serif;letter-spacing:-.01em}
 .home-hero .lead{margin:12px 0 0;max-width:46ch;font-size:clamp(17px,calc(15.5px + .35vw),20px);line-height:1.5;color:var(--ink-2)}
 .home-hero .actions{margin-top:32px}
 .home-hero-passport{margin-top:40px;max-width:560px}
 .home-hero-passport .passport.card.card--featured{margin:10px}
-@media(min-width:1024px){
-  .home-hero{grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter)}
+@media(min-width:900px){
+  .home-hero{--hero-pad:clamp(24px,4.5svh,56px);grid-template-columns:minmax(0,1fr) clamp(380px,46%,500px);column-gap:clamp(32px,4vw,64px);align-content:center;min-height:calc(100svh - var(--site-header-height) - 2*var(--hero-pad) - 1px)}
+  main .section.home-hero{padding-top:var(--hero-pad);padding-bottom:var(--hero-pad)}
   .home-hero-mark{grid-column:1/-1;grid-row:1}
-  .home-hero-copy{grid-column:1/8;grid-row:2}
-  .home-hero-passport{grid-column:8/-1;grid-row:2;margin-top:0;max-width:none;align-self:start}
+  .home-hero-copy{grid-column:1;grid-row:2}
+  .home-hero-passport{grid-column:2;grid-row:2;margin-top:0;max-width:none;align-self:start}
+  .home-hero .passport-head{flex-wrap:wrap}
+}
+@media(min-width:1280px){
+  .home-hero{grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter)}
+  .home-hero-copy{grid-column:1/8}
+  .home-hero-passport{grid-column:8/-1}
 }
 @media(min-width:1024px) and (max-width:1279px){
-  .home-hero-copy{grid-column:1/7}
-  .home-hero-passport{grid-column:7/-1}
   .section.stub-hero{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+}
+/* Short screens: tighter gaps and a shorter passport (status, agent, issuer, outcome, expires, UID and links stay). */
+@media(min-width:900px) and (max-height:820px){
+  .home-hero-mark .lockup-intro{margin-bottom:16px}
+  .home-hero-sub{margin-top:16px;font-size:clamp(19px,calc(16px + .6vw),22px)}
+  .home-hero .lead{font-size:clamp(16px,calc(14.5px + .35vw),18px)}
+  .home-hero .actions{margin-top:24px}
+  .home-hero .passport-head{padding:12px 16px}
+  .home-hero .passport-fields>div{padding:7px 16px}
+}
+@media(min-width:900px) and (max-height:799px){
+  .home-hero .passport-foot>span,.home-hero .passport-foot>small{display:none}
+  .home-hero .passport-foot>div{margin-top:0}
 }
 @media(max-width:560px){
   main .section.home-hero{padding-top:24px}
-  .home-hero-mark .hero-mark.hero-mark--small{width:88px;margin-bottom:16px}
+  .home-hero-mark .lockup-intro{width:min(240px,52vw);margin:0 0 16px calc(min(240px,52vw)*-.05)}
   .home-hero-sub{margin-top:16px}
   .home-hero .actions{margin-top:24px}
   .home-hero-passport{margin-top:32px}
@@ -282,5 +312,5 @@ main .section.home-hero{padding-top:40px}
 .result-text{margin:0 0 24px;max-width:56ch;font-size:15px;line-height:1.5;color:var(--ink-2)}
 .sandbox-results{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:stretch}
 @media(max-width:1023px){.sandbox-results{grid-template-columns:minmax(0,1fr)}}
-@media(min-width:1024px) and (max-width:1279px){.home-hero h1{font-size:6.6vw}}
+@media(min-width:900px) and (max-width:1279px){.home-hero h1{font-size:min(6.4vw,11.5svh)}}
 .ink-band .result-group{background:transparent}

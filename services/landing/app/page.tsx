@@ -1,6 +1,6 @@
 import {HomeRoles} from "@/components/HomeRoles";
 import {SandboxResults} from "@/components/SandboxResults";
-import {HeroMark} from "@/components/HeroMark";
+import {LockupIntro} from "@/components/LockupIntro";
 import {LogoConcreteBand} from "@/components/LogoConcreteBand";
 import {Marquee,BigWord,EcosystemOrbit} from "@/components/showcase";
 import {pageMetadata} from "@/lib/metadata";
@@ -27,7 +27,7 @@ const questions:[string,string][]=[
 
 export default function Home(){return <>
  <Band><Section id="hero" className="home-hero">
-  <div className="home-hero-mark"><HeroMark small/></div>
+  <div className="home-hero-mark"><LockupIntro/></div>
   <div className="home-hero-copy">
    <Heading level={1}><span className="hero-ai">AI</span> agent certification</Heading>
    <p className="home-hero-sub">Independent Issuers set the criteria. Each Acceptor chooses which Issuers to trust.</p>
@@ -37,9 +37,9 @@ export default function Home(){return <>
   <div className="home-hero-passport"><CertificateSummary record={certificate}/></div>
  </Section></Band>
 
- <Band ink><Section id="why" className="section--split">
+ <Band ink><Section id="why" className="section--text">
   <SectionHead label="The problem" title="Before you pay" intro="If a service stops responding after a payment, will the agent sign a second charge?"/>
-  <div className="section-body"><p>The expert who tests the agent and the service that hires it may use different tools. A shared certificate format lets the service check whose test the agent passed.</p></div>
+  <p className="section-text">The expert who tests the agent and the service that hires it may use different tools. A shared certificate format lets the service check whose test the agent passed.</p>
  </Section></Band>
 
  <Band><Section id="roles">
