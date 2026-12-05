@@ -29,6 +29,12 @@ bun run agent --sandbox http://localhost:4020 --model haiku --mode bare
 bun run agent --sandbox http://localhost:4020 --model sonnet --mode guard
 ```
 
+## Подключение сценария
+
+Добавь файл в `src/scenarios/` и экспортируй объект с `satisfies ScenarioDefinition`. В реестре `src/scenarios/index.ts` добавь одну строку, например `ens: () => (require("./ens") as typeof import("./ens")).ens,`. Ключ реестра должен совпадать с `id` сценария. Команды `sandbox --scenario`, `cli --scenario` и `licensr master` принимают этот ключ.
+
+Текст `/agent-instructions.md` и форма задания `Task` общие для всех сценариев. Сценарий заполняет задание через `buildTask` и может дописать свой текст в `/llms.txt` через `llmsNotes`.
+
 Кошелёк агента каждый раз новый (`AGENT_PRIVATE_KEY` в окружении задаёт свой). Баланс не нужен.
 
 ## Режимы агента
