@@ -84,3 +84,6 @@ copilot/copilot-conversations/
 .project-os/
 __pycache__/
 *.pyc
+.vercel
+.env*
+!.env.example

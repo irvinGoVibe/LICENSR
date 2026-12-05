@@ -30,7 +30,11 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
   и чтение сразу после записи с одним подтверждением давало устаревший ответ.
 - Точка входа для Vercel — `src/index.ts` (детектор Hono требует импорт `hono` в файле и выбирает
   `src/app.ts` раньше `index.ts`, поэтому приложение лежит в `src/api.ts`).
-- Git-интеграция не подключена: деплой вручную `vercel deploy --prod` из `services/certification/`.
+- Git-интеграция подключена 05.12.2026: репозиторий `irvinGoVibe/LICENSR`, Root Directory
+  `services/certification`. Push в `main` даёт production-деплой, ветки и PR — preview.
+  Ignored Build Step `git diff --quiet HEAD^ HEAD -- .` пропускает сборку, если коммит не меняет
+  `services/certification/`. Ручной `vercel deploy` запускать из корня репозитория
+  (проект связан с корнем через `.vercel/`), иначе Root Directory не найдётся.
 
 ## Устройство
 - **Хостинг:** Vercel Functions, приложение Hono на Node.js.
