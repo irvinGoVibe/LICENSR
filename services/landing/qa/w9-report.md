@@ -49,3 +49,22 @@ The engraved hero slab is stronger than the previous generic plate in both theme
 - Fresh profile with forced dark OS preference still initialized light. Header lockup measured 168px at 320/390/768 and 252px at 900/1440. Menu Escape, focus return, navigation close, and theme persistence were checked.
 - At simulated 2026-12-06 02:39 UTC the proof registry showed Expired; with reduced motion the proof stamp and lines were in their final state. This test did not independently confirm the home summary under the simulated clock.
 - `rg '—|–|\.source\b|\.sourceRelease\b|\.verdictSource\b' app components`: no matches. `git diff --check`: passed.
+
+## R5 review disposition (2dd7285)
+
+1. Major, footer: fixed the late CSS override with two columns at phone widths; only email may break within a word. The 390px screenshot is `qa/screenshots/w9/r5-footer-390.png`.
+2. Major, proof stamp: fixed. The proof summary has no stamp motion; the single stamp is inside `#certificate`.
+3. Major, home live status: fixed with a client status component using `certificateStampAt`, including expiry timer and a neutral checked-at server render.
+4. Icon downloads: fixed brand signs using one light SVG as a CSS mask colored by the theme accent; no dark sign variants are fetched on the tested light home page. The pre-existing header logo images are outside this sign-component fix and the owner asked not to restyle the lockup.
+5. FAQ and narrow text: fixed the stub grid below 900px, and allowed long CTA headings and endpoint code to wrap.
+6. Connector gap: fixed straight arrowheads to end 10px before the next card, with 10px on phones; row-turn geometry remains rounded.
+7. Motion scope and direction: fixed by disabling frame motion on the certificate and founders and adding breakpoint-specific vertical clip origins for down connectors, without changing motion-owned files.
+8. Stamp element: fixed the home summary animation on an inner span, preserving strong emphasis.
+9. Duplicate company link: fixed by excluding EvalLens links already present in Contact.
+10. FAQ markers: fixed with decorative generated-content alternative text.
+11. Engraved sign cropping: fixed with contain sizing on stage and role images.
+12. Uneven row icons: fixed by removing isolated ENS and revocation row icons; section headings retain their signs.
+
+Verification after R5: `npm run typecheck` and `npm run build` passed, with 20/20 static pages generated. A fresh production server on port 3199 and Chrome CDP found no document overflow across all 16 routes at 320, 390, 768, and 1440 (`/tmp/licensr-r5-final-overflow.log`, `OVERFLOW []`). At simulated 2026-12-06 02:39 UTC the home hero, home live cell, proof summary and full proof plate each showed `Expired`; home and proof each had one stamp target, and proof's target was inside `#certificate` (`/tmp/licensr-r5-final-check.log`). Chrome measured two 169px footer columns at 390px, and the screenshot shows legible links. The current source diff passes `git diff --check`.
+
+The two-theme styleguide also retains just one stamp motion target.

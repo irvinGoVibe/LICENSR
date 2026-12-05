@@ -1,1 +1,1 @@
-export function FrameWithGaps(){return <span data-motion="line" data-motion-dir="center" className="frame brand-frame" aria-hidden="true"><span/><span/></span>}
+export function FrameWithGaps({motion=true}:{motion?:boolean}){return <span data-motion={motion?"line":undefined} data-motion-dir={motion?"center":undefined} className="frame brand-frame" aria-hidden="true"><span/><span/></span>}
