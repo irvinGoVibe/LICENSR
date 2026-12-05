@@ -30,8 +30,9 @@ import {
   type Results,
 } from './schemas.js';
 import { eq, verifyChain, type ChainLinks } from './verify.js';
+import { assessmentProgramme } from './assessment-programmes.js';
 import { holderConsentSigner } from './consent.js';
-import { easGraphqlIndexer, easTransactionLookup, IndexerError, type HolderIndexer } from './holders.js';
+import { easGraphqlIndexer, easIssuerIndexer, easTransactionLookup, IndexerError, type HolderIndexer, type IssuerIndexer } from './holders.js';
 import { digestManifestText, manifestText, type Manifest } from './manifest.js';
 import {
   DEFAULT_MANIFEST_PROFILE, MANIFEST_GENERATOR, manifestProfileError, manifestProfileSigner,
@@ -42,9 +43,10 @@ import { ManifestStoreError, publishedManifestPath, type ManifestStores } from '
 import { ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, type EnsNames, type NameRecords } from './ens.js';
 import { verifyPage } from './verify-page.js';
 import {
-  agentCardSigner, agentCardURI, formatAgentId, isAgentCard, parseAgentId, parseTokenId, type AgentRegistry,
+  agentCardError, agentCardSigner, agentCardURI, formatAgentId, parseAgentId, parseTokenId, type AgentCard, type AgentRegistry,
 } from './erc8004.js';
 import { readCardMetadata } from './card-metadata.js';
+import { reportError } from './report.js';
 import {
   gradeReassessment, isReassessmentProgram, reassessmentId, reassessmentSignature, reassessmentStore,
 } from './reassessment.js';
@@ -125,6 +127,7 @@ export interface AppDeps {
   now?: () => bigint;
   /** Lists agent certificates by presentation key; default — EAS GraphQL indexer of Base. */
   holderIndexer?: HolderIndexer;
+  issuerIndexer?: IssuerIndexer;
   manifestStores: ManifestStores;
   cronSecret?: string;
   ens?: EnsNames;
@@ -137,6 +140,7 @@ export function createApp({
   chain,
   now = () => BigInt(Math.floor(Date.now() / 1000)),
   holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
+  issuerIndexer = easIssuerIndexer([config.schemaUids.master, config.schemaUids.agent]),
   manifestStores,
   cronSecret,
   ens,
@@ -483,9 +487,9 @@ export function createApp({
   app.post('/agent-cards', async (c) => {
     const b = await readJson(c);
     const agent = addr(b, 'agent');
-    const card = b.card;
-    if (!isAgentCard(card))
-      throw new ApiError(400, 'card_invalid', 'card needs a name, description and 1–20 services, including MCP, A2A or web');
+    const cardError = agentCardError(b.card);
+    if (cardError) throw new ApiError(400, 'card_invalid', cardError);
+    const card = b.card as AgentCard;
 
     const deadline = time(b, 'deadline');
     const signature = safe(() => sig(b));
@@ -510,8 +514,9 @@ export function createApp({
   // POST /agent-certificates — issuer
   app.post('/agent-certificates', async (c) => {
     const b = await readJson(c);
-    const report = b.report as Report | undefined;
-    if (!report || typeof report !== 'object' || Array.isArray(report)) throw bad('report must be an object');
+    const report = b.report as Report;
+    const reportProblem = reportError(report);
+    if (reportProblem) throw new ApiError(400, 'report_invalid', reportProblem);
     const f: AgentFields = {
       masterCertificateUid: b32(b, 'masterCertificateUid'),
       report,
@@ -543,6 +548,9 @@ export function createApp({
       throw new ApiError(422, 'report_mismatch', 'report agentId, codeDigest or assessment differ from the certificate');
     const re = resultsError(parseJson<Criterion[]>(m.criteria) ?? [], f.results);
     if (re) throw new ApiError(422, 'results_invalid', re);
+    // A reassessment report is matched to its stored run below (reassessment_report_invalid).
+    if (!Object.hasOwn(report, 'reassessmentId') && canonicalJson(report.results) !== canonicalJson(f.results))
+      throw new ApiError(422, 'report_mismatch', 'results must equal report.results');
     const p = agentAttestParams(f, uids);
     const signature = sig(b);
     const deadline = time(b, 'deadline');
@@ -747,7 +755,10 @@ export function createApp({
         presentationKey: agent.recipient,
         results: ag ? parseJson<Results>(ag.results) : null,
       },
-      assessment: m && { id: m.assessmentId, version: m.assessmentVersion, hash: m.assessmentHash, criteria: parseJson<Criterion[]>(m.criteria) },
+      assessment: m && {
+        id: m.assessmentId, version: m.assessmentVersion, hash: m.assessmentHash,
+        criteria: parseJson<Criterion[]>(m.criteria), programme: assessmentProgramme(m),
+      },
       chain: {
         accreditation: link(accreditation),
         master: link(master),
@@ -863,6 +874,78 @@ export function createApp({
     if (!issuerName || !issuerMatches(await ens.read(issuerName, [ensKeys.accreditation]), certificate))
       return mismatch('ENS issuer does not match the certificate and accreditation');
     return c.json(result);
+  });
+
+  app.get('/names/:name/issuer', async (c) => {
+    const ens = ensReader();
+    const name = normalizeSubname(c.req.param('name'), ens.parent);
+    if (!name) throw bad('name must be a Licensr subname');
+    const records = await ens.read(name, [ensKeys.accreditation]);
+    const uid = records.texts[ensKeys.accreditation];
+    if (!uid) throw new ApiError(404, 'issuer_name_not_found', 'ENS name has no issuer accreditation');
+
+    const verify = { licensrAddress: config.licensrAddress, schemaUids: uids, now: now() };
+    const accreditation = BYTES32.test(uid) ? await chain.getAttestation(uid) : null;
+    const accreditationCheck = verifyChain({ accreditation }, verify);
+    if (!accreditation || !records.address || !eq(accreditation.recipient, records.address) ||
+        accreditationCheck.status === 'invalid_chain')
+      throw new ApiError(422, 'issuer_name_mismatch', 'ENS name does not match a trusted issuer accreditation');
+
+    const issuer = accreditation.recipient;
+    async function readAll(ids: Iterable<string>) {
+      const unique = [...new Set([...ids].filter((uid) => BYTES32.test(uid)).map((uid) => uid.toLowerCase()))];
+      const items: Attestation[] = [];
+      for (let offset = 0; offset < unique.length; offset += 10) {
+        const batch = await Promise.all(unique.slice(offset, offset + 10).map((id) => chain.getAttestation(id)));
+        items.push(...batch.filter((item) => item !== null));
+      }
+      return items;
+    }
+    const issued = (await readAll((await issuerIndexer(issuer)).map(({ uid }) => uid)))
+      .filter((item) => eq(item.attester, issuer));
+    const masters = issued.filter((item) => eq(item.schema, uids.master));
+    const linkedAccreditations = await readAll(masters.map((item) => item.refUID).filter((id) => !eq(id, accreditation.uid)));
+    const accreditations = new Map([accreditation, ...linkedAccreditations].map((item) => [item.uid.toLowerCase(), item]));
+    const history = (item: Attestation) => ({
+      uid: item.uid,
+      issuedAt: item.time === undefined ? null : Number(item.time),
+      expiresAt: Number(item.expirationTime),
+      revokedAt: Number(item.revocationTime),
+    });
+    const programmes = new Map<string, {
+      master: Attestation;
+      accreditation: Attestation;
+      certificates: Array<ReturnType<typeof history> & { agentId: string | null; tokenId: string | null; holder: string; status: string }>;
+    }>();
+    for (const master of masters) {
+      const parent = accreditations.get(master.refUID.toLowerCase());
+      if (!parent || verifyChain({ accreditation: parent, master }, verify).status === 'invalid_chain') continue;
+      programmes.set(master.uid.toLowerCase(), { master, accreditation: parent, certificates: [] });
+    }
+    for (const agent of issued.filter((item) => eq(item.schema, uids.agent))) {
+      const programme = programmes.get(agent.refUID.toLowerCase());
+      if (!programme) continue;
+      const { master, accreditation } = programme;
+      const { status } = verifyChain({ accreditation, master, agent }, verify);
+      const agentId = safe(() => decodeAgent(agent.data))?.agentId ?? null;
+      programme.certificates.push({
+        ...history(agent), agentId, tokenId: agentId ? parseAgentId(agentId)?.toString() ?? null : null,
+        holder: agent.recipient, status,
+      });
+    }
+    return c.json({
+      name, issuer,
+      accreditation: { ...history(accreditation), ...decodeAccreditation(accreditation.data), status: accreditationCheck.status },
+      masterCertificates: [...programmes.values()].map(({ master, accreditation, certificates }) => {
+        const data = decodeMaster(master.data);
+        const { assessmentId, assessmentVersion, assessmentHash, scope, criteria } = data;
+        return {
+          ...history(master), assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
+          criteria: parseJson<Criterion[]>(criteria), programme: assessmentProgramme(data),
+          status: verifyChain({ accreditation, master }, verify).status, certificates,
+        };
+      }),
+    });
   });
 
   return app;

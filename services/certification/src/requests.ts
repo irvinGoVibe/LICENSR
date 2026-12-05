@@ -10,13 +10,18 @@ import { canonicalJson, encodeAgent, encodeMaster, reportHash, type Criterion, t
  * the fields the service sends to EAS (certification-api.md, "Общие правила").
  */
 
+/** Assessment report protocol v1; validated by reportError in report.ts. */
 export interface Report {
   assessmentId: string;
   assessmentVersion: string;
   agentId: string;
   codeDigest: string;
+  /** passed | failed | insufficient_evidence */
   outcome: string;
-  [k: string]: unknown;
+  /** Scores per master criterion; the certificate carries exactly these. */
+  results: Results;
+  /** spend-guard evidence (spend-module.md). */
+  spend?: object;
 }
 
 export interface MasterFields {

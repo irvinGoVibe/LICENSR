@@ -84,7 +84,7 @@ const manifest: Manifest = {
   knowledge: [], orchestrationHash: hexlify(randomBytes(32)), config: {}, permissions: [],
 };
 const digest = manifestDigest(manifest);
-const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId, codeDigest: digest, outcome });
+const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId, codeDigest: digest, outcome, results: { quality: 8 } });
 const masterFields = (accreditationUid: string, expiresAt = 0): MasterFields => ({
   accreditationUid, assessmentId: 'e2e-assessment', assessmentVersion: '1.0', assessmentHash: h('9'), scope: 'e2e-scope-A', criteria: [{ key: 'quality', min: 5, max: 10 }], expiresAt,
 });

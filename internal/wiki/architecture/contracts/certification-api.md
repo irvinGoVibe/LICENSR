@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "DOC-0006", "DOC-0007"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "STORY-0009", "DOC-0006", "DOC-0007"]
 ---
 
 # Контракт API сервиса сертификации
@@ -43,7 +43,8 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 |---|---|---|
 | 400 | `invalid_request` | Нет поля или неверный формат |
 | 400 | `manifest_invalid` | Манифест агента не проходит проверку формы |
-| 400 | `card_invalid` | Описание или сервисы карточки ERC-8004 не проходят проверку формы |
+| 400 | `card_invalid` | Карточка ERC-8004 не соответствует [протоколу v1](#входные-данные): лишнее поле, неверный тип, лимит или endpoint не `https` |
+| 400 | `report_invalid` | Отчёт ассессмента не соответствует [протоколу v1](#входные-данные): лишнее поле, нет `results`, неверный `outcome` или хеш |
 | 401 | `unauthorized` | Нет или неверный admin-токен |
 | 403 | `invalid_signature` | Подпись не сходится с данными или адресом подписанта либо истекла |
 | 403 | `holder_consent_invalid` | Нет согласия держателя, оно просрочено, подписано не `presentationKey` или на другие данные |
@@ -53,7 +54,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 | 404 | `agent_not_found` | Запись ERC-8004 отсутствует или сеть не Base mainnet |
 | 409 | `card_exists` | Адрес уже владеет записью в Identity Registry |
 | 422 | `report_not_passed` | Исход отчёта не `passed` |
-| 422 | `report_mismatch` | Данные отчёта не совпадают с данными сертификата |
+| 422 | `report_mismatch` | Данные отчёта не совпадают с данными сертификата, в том числе `results` ≠ `report.results` |
 | 422 | `results_invalid` | Оценки не совпадают с полями Master Certificate или вне `min`/`max` |
 | 422 | `parent_invalid` | Родительская запись отозвана, истекла или вне области |
 | 502 | `chain_unavailable` | Ошибка RPC, EAS или реестра ERC-8004 |
@@ -104,8 +105,8 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 Тип EIP-712 `AgentCardRequest { address agent, bytes32 cardHash, uint64 deadline }` использует
 домен `{ name: "Licensr", version: "0", chainId: 8453 }`. Поле `cardHash` равно
 `keccak256` UTF-8 канонического JSON карточки. Помощник подписи — `signAgentCard` в
-`src/erc8004.ts`. Карточка имеет от 1 до 20 сервисов с именем и endpoint. Среди имён
-должно быть `MCP`, `A2A` или `web`. Необязательные поля карточки — `image`, `x402Support` и `tags`.
+`src/erc8004.ts`. Поля карточки и лимиты — [протокол карточки v1](#карточка-агента-v1);
+другие поля дают `400 card_invalid` до любой транзакции.
 
 После подтверждения регистрации, записи `tokenURI` и передачи записи агенту сервис возвращает
 `201 { agentId, tokenId, txHashes }`. `tokenId` — десятичная строка, `txHashes` содержит
@@ -147,7 +148,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 ```json
 {
   "masterCertificateUid": "0x…",
-  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed" },
+  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed", "results": { "security": 8 } },
   "agentId": "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:123", "presentationKey": "0x…", "expiresAt": 0,
   "manifest": {
     "model": { "provider": "anthropic", "snapshot": "claude-sonnet-5-5-20261101" },
@@ -177,12 +178,13 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 иначе `403 holder_consent_invalid`. Помощник подписи — `signHolderConsent` в `src/consent.ts`.
 Согласие проверяется до отправки транзакции и нигде не хранится.
 
-Сервис проверяет: форма манифеста; `report.outcome = passed`; `agentId`, `codeDigest` из манифеста и версия аттестации
+Сервис проверяет: отчёт по [протоколу отчёта v1](#отчёт-ассессмента-v1) (иначе `400 report_invalid`); форма манифеста; `report.outcome = passed`; `agentId`, `codeDigest` из манифеста и версия аттестации
 совпадают с отчётом и Master Certificate (иначе `422 report_mismatch`); Master Certificate действителен и подписан `issuer`;
 `results` содержит число по каждому `key` из `criteria` Master Certificate, без лишних ключей,
-в пределах `min`/`max`, иначе `422 results_invalid`; согласие держателя. В EAS пишется канонический JSON оценок.
+в пределах `min`/`max`, иначе `422 results_invalid`; `results` побайтно (канонический JSON) равен
+`report.results`, иначе `422 report_mismatch`; согласие держателя. В EAS пишется канонический JSON оценок.
 `reportHash` = `keccak256` канонического JSON отчёта (ключи по алфавиту, без пробелов).
-Отчёт в MVP — тестовый JSON; сервис его не хранит.
+Сервис отчёт не хранит.
 В локальной реализации [STORY-0006](../../stories/story-0006-erc8004-agent-card.md) `agentId`
 должен быть ID в Identity Registry на Base, а владелец записи — совпадать с `presentationKey`.
 Когда EAS подтверждает выпуск, включая возобновление после `202`, Licensr публикует запись
@@ -253,6 +255,53 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 При `invalid_chain` поля отсутствующих или чужих звеньев — `null`. `out_of_scope` из-за `?scope=` даёт `failedLink: null`,
 из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
 
+## Входные данные
+
+Два входа заполняют записи о агенте: карточку присылает сам агент, отчёт присылает эмитент по итогам
+ассессмента. Принимаются только поля ниже. Лишнее поле, неверный тип или превышение лимита дают
+`400` до любой транзакции. Сервис не отбрасывает лишнее молча, а отклоняет запрос: подписанные данные
+остаются ровно такими, какими их подписали. Манифест агента описан в
+[разделе `POST /agent-certificates`](#post-agent-certificates--эмитент) и тоже не принимает лишних полей.
+
+### Карточка агента v1
+
+Источник — агент, `POST /agent-cards`. Сервис записывает её в `tokenURI` ERC-8004 и добавляет только
+служебные поля `type`, `active`, `supportedTrust`, `registrations` и сервис `Licensr`.
+Проверка — `agentCardError` в [`src/erc8004.ts`](../../../../services/certification/src/erc8004.ts).
+
+| Поле | Обязательно | Формат |
+|---|---|---|
+| `name` | да | Непустая строка, до 64 символов. Из неё строится ENS-метка агента |
+| `description` | да | Непустая строка, до 1000 символов |
+| `services` | да | 1–20 объектов `{ name, endpoint, version? }`; хотя бы один `name` из `MCP`, `A2A`, `web` |
+| `services[].name` | да | Непустая строка, до 32 символов |
+| `services[].endpoint` | да | URL `https://`, до 2048 символов |
+| `services[].version` | нет | Непустая строка, до 32 символов |
+| `image` | нет | URL `https://`, до 2048 символов |
+| `x402Support` | нет | `boolean`, по умолчанию `false` |
+| `tags` | нет | До 10 непустых строк, до 32 символов каждая |
+
+### Отчёт ассессмента v1
+
+Источник — ассессмент эмитента, поле `report` в `POST /agent-certificates`. В EAS попадает
+`reportHash` всего отчёта и `results` из него. Проверка — `reportError` в
+[`src/report.ts`](../../../../services/certification/src/report.ts).
+
+| Поле | Обязательно | Формат |
+|---|---|---|
+| `assessmentId` | да | Строка до 256 символов; равна `assessmentId` Master Certificate |
+| `assessmentVersion` | да | Строка до 256 символов; равна `assessmentVersion` Master Certificate |
+| `agentId` | да | Строка до 256 символов; равна `agentId` запроса |
+| `codeDigest` | да | `bytes32`; равен хешу манифеста запроса |
+| `outcome` | да | `passed`, `failed` или `insufficient_evidence`; выпуск только при `passed` |
+| `results` | да | `{ ключ критерия: число }` по `criteria` Master Certificate; поле `results` запроса должно совпадать |
+| `spend` | нет | Объект доказательств модуля spend-guard; форма — [контракт модуля](spend-module.md) |
+| `reassessmentId`, `previousCertificateUid`, `masterCertificateUid`, `assessmentHash`, `programHash` | нет | `bytes32`; добавляет стенд повторной аттестации |
+| `evidence` | нет | Объект статусов доказательств; добавляет стенд повторной аттестации |
+
+Отчёт повторной аттестации берётся целиком из сохранённого прогона и сверяется с ним
+(`422 reassessment_report_invalid`).
+
 ## Расширение ENS
 
 Контракт [STORY-0004](../../stories/story-0004-ens-names.md) реализован локально. `licensr.eth` зарегистрировано в Ethereum mainnet на кошелёк Licensr. Основной путь выдачи имён — выпуск сертификата (см. «ENS-имена при выпуске» выше); `POST /names` нужен для ручной выдачи и повтора. Проверка по имени использует Ethereum mainnet и принимает записи только под именем, которое принадлежит доверенному кошельку Licensr.
@@ -274,6 +323,25 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 Для нормализованного подимени Licensr возвращает ответ [проверки по UID](#get-certificatesuidverifyscope--публичный) с полями `name` и `issuerName`. Параметр `scope` применяется по тем же правилам. Несовпадение связей ENS и EAS возвращается как `200` со статусом `name_mismatch`. Если само имя не содержит UID сертификата, ответ — `404 name_not_found`. Некорректное имя или имя вне пространства Licensr — `400 invalid_request`.
 
 Для обоих методов сбой чтения ENS или EAS возвращает `502 chain_unavailable`. При отключённом ENS соответствующий метод возвращает `503 ens_unavailable`. При неподтверждённой записи клиент может сначала проверить опубликованное имя тем же GET-запросом, затем при необходимости повторить выдачу.
+
+### `GET /names/:name/issuer` — публичный профиль эмитента
+
+Сверяет Base-адрес из ENS с получателем аккредитации `io.licensr.accreditation`
+и проверяет аккредитацию в Base EAS. Возвращает `name`, `issuer`,
+`accreditation` и `masterCertificates` с вложенными `certificates`. Индексатор
+EAS перечисляет выпущенные записи по адресу эмитента, а сервис сверяет UID,
+подписи, схемы и связи с доверенными аккредитациями в Base. Отозванные и
+истёкшие сертификаты остаются в истории с актуальным статусом. Индексатор
+может отставать от сети. Отсутствие привязки возвращает `404 issuer_name_not_found`,
+несовпадение имени и доверенной аккредитации — `422 issuer_name_mismatch`.
+
+Для каждого Master Certificate ответ включает `assessmentHash` и `criteria`.
+Поле `programme` в списке эмитента и в `assessment` сертификата агента
+содержит название, условия прохождения и правила оценки, если в каталоге
+Licensr есть соответствующая методика. Сервис сверяет Keccak-256 канонического
+JSON с `assessmentHash`, а также идентификатор, версию, область и критерии
+с записью Master Certificate. В отсутствие совпадения интерфейс использует
+только критерии из Base.
 
 ### Данные карточки `/verify`
 
