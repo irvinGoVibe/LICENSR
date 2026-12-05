@@ -1,3 +1,4 @@
+import { Certification, certificationOptionsFromEnv } from "./certification";
 import { openDatabase } from "./db";
 import { DOCUMENT_JSON_LIMIT } from "./server";
 import { createService } from "./service";
@@ -19,6 +20,11 @@ const adminAddresses = (Bun.env.ADMIN_ADDRESSES ?? "").split(",").map(address =>
 if (!adminAddresses.length) console.warn("ADMIN_ADDRESSES is empty: nobody can review issuer applications");
 
 const workspace = new Workspace(openDatabase(), undefined, { allowStubPackages: devAuth });
-const service = createService(workspace, { publicUrl: publicUrl.origin, adminAddresses, devAuth, trustProxy: Bun.env.TRUST_PROXY === "1" });
+const certification = new Certification(workspace, certificationOptionsFromEnv());
+if (!certification.client) console.warn("CERTIFICATION_API_URL is empty: accreditation and Master Certificate issuance are disabled");
+else if (!certification.client.canAccredit) console.warn("ADMIN_TOKEN is empty: package approval cannot write accreditations");
+const service = createService(workspace, {
+  publicUrl: publicUrl.origin, adminAddresses, devAuth, trustProxy: Bun.env.TRUST_PROXY === "1", certification,
+});
 const server = Bun.serve({ hostname, port, maxRequestBodySize: DOCUMENT_JSON_LIMIT, fetch: service.fetch });
 console.log(`Issuer workspace listening on ${server.url} (public ${publicUrl.origin}, MCP ${service.oauth.resource})`);
