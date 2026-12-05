@@ -1,0 +1,443 @@
+/* W15 · 06.12.2026 · SITE-RULES §8 "Стандарт секции".
+   Loaded last (app/layout.tsx). One section pattern for the whole site:
+   .section-head = optional .section-label (mono caps, orange dot) + one H2 + optional .section-intro.
+   Stacked section: heading block, 48 px (32 on phones), content.
+   Split section (.section--split): heading block on axis 1 (columns 1 to 4), content on axis 2 (columns 5 to 12), stacked below 1280
+   (at 1024 the four-column heading would take four lines).
+   Intro always sits under the H2 with a fixed 24 px gap. Every H2 is one size; inner H1 is one size; only the home H1 is large. */
+
+:root{
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  /* 390 → 32, 768 → 40, 1440 → 56 */
+  --h2-size:clamp(32px,calc(21.7px + 2.381vw),56px);
+  /* 390 → 48, 768 → 58, 1440 → 76 */
+  --h1-size:clamp(48px,calc(37.6px + 2.667vw),76px);
+  /* home only: 320 → 46, 390 → 50, 768 → 70, 1440 → 104 */
+  --h1-home-size:clamp(44px,calc(30px + 5.15vw),104px);
+  --sec-pad:96px;
+  --gap-label:16px;
+  --gap-intro:24px;
+  --gap-content:48px;
+}
+@media(max-width:1023px){:root{--sec-pad:72px}}
+@media(max-width:560px){:root{--sec-pad:48px;--gap-content:32px}}
+
+
+/* ---------- 1. Section padding: identical on every section ---------- */
+main .section.section{padding-top:var(--sec-pad);padding-bottom:var(--sec-pad)}
+
+
+/* ---------- 2. Type: one H2 size, one inner H1 size, never break inside a word ---------- */
+h1,h2{max-width:none;overflow-wrap:normal;word-break:normal;hyphens:manual;text-wrap:balance}
+h2,.accent-band h2,.proof-grid h2{font:800 var(--h2-size)/1.04 Mona,sans-serif;letter-spacing:.01em;max-width:none}
+h1,.methodology-hero h1,.hero h1{font:800 var(--h1-size)/.98 Mona,sans-serif;letter-spacing:0;max-width:none}
+.accent-band h2{overflow-wrap:normal}
+/* Card titles: two lines at most, whole words. */
+.card :is(h3,.card__title),.step h3,.role h3,.home-role-name h3{overflow-wrap:normal;word-break:normal;hyphens:manual}
+
+
+/* ---------- 3. Section label: mono caps with a small orange dot (one style site-wide) ---------- */
+.section-label,.eyebrow{display:flex;align-items:center;gap:10px;margin:0;font:500 12px/16px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.section-label::before,.eyebrow::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.accent-band :is(.section-label,.eyebrow)::before{background:var(--on-accent)}
+@media(min-width:1280px){.section-label,.eyebrow{font-size:13px}}
+
+
+/* ---------- 4. Heading block ---------- */
+.section-head{display:block;margin:0 0 var(--gap-content);max-width:none}
+.section-head>*{margin:0}
+.section-head>.section-label+h2{margin-top:var(--gap-label)}
+.section-head>h2{max-width:15.5em}
+.section-head>h2+.section-intro{margin-top:var(--gap-intro)}
+.section-head>.section-intro+.section-intro{margin-top:16px}
+.section-intro{max-width:60ch;font-size:clamp(17px,calc(15.5px + .35vw),20px);line-height:1.5;color:var(--ink-2)}
+.accent-band .section-intro{color:var(--on-accent)}
+
+/* The first content block owns no top margin: the heading block sets the 48 / 32 gap. */
+.section>.section-head+*{margin-top:0}
+/* Trailing notes, links and buttons after content: one gap. */
+.section>:is(.section-note,.section-more,.actions),.section-body>:is(.section-note,.section-more){margin:32px 0 0}
+.section-note{max-width:64ch;color:var(--ink-2)}
+.section-more{font-weight:500}
+.accent-band .section .actions{margin:32px 0 0}
+.accent-band .section:not(.section--split){display:block}
+
+
+/* Text section (.section--text): only text, so everything stays on axis 1. Label, H2, intro, then the body 24 px under the intro, body up to 64ch. */
+.section.section--text{display:block}
+.section--text>.section-head{margin-bottom:var(--gap-intro)}
+.section-text{max-width:64ch;margin:0}
+.section--text>.section-text+.section-text{margin-top:16px}
+
+
+/* ---------- 5. Split section: heading block on axis 1, content on axis 2 ---------- */
+.section.section--split{display:block}
+.section.section--split>.section-head,.section-aside>.section-head{margin:0}
+.section-aside>*{margin-top:0;margin-bottom:0}
+.section-aside>*+*{margin-top:16px}
+.section-aside>.section-head+*{margin-top:var(--gap-intro)}
+.section.section--split>.section-body{margin-top:var(--gap-content);min-width:0;grid-row:auto}
+.section-body>:first-child{margin-top:0}
+.section-body>:last-child{margin-bottom:0}
+
+@media(min-width:1280px){
+  .section.section--split{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter);row-gap:0;align-items:start}
+  .section.section--split>:first-child{grid-column:1/5;grid-row:1;min-width:0}
+  .section.section--split>.section-body{grid-column:5/-1;grid-row:1;margin-top:0}
+  .section--split .section-head>h2{max-width:none}
+  /* Content starts level with the H2, not with the label above it. */
+  .section.section--split:has(>:first-child .section-label)>.section-body{padding-top:calc(16px + var(--gap-label))}
+  /* W15d (owner): the heading block stays pinned under the sticky header while the content column scrolls, and releases
+     at the end of the section (sticky inside the section grid). StickySplitGuard adds .no-sticky to a block taller than
+     the room under the header. Only where the split has two columns (from 1280 px); stacked layouts never stick. */
+  .section.section--split>:first-child{position:sticky;top:calc(var(--site-header-height,88px) + 24px);align-self:start}
+  .section.section--split>:first-child.no-sticky{position:static}
+}
+
+
+/* ---------- 6. Numbered list rows (list section) ---------- */
+.num-list{list-style:none;margin:0;padding:0;border-bottom:1px solid var(--line)}
+.num-list>li{margin:0;border-top:1px solid var(--line)}
+.num-list__row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;column-gap:16px;align-items:baseline;padding:20px 0;color:inherit}
+.num-list__n{font:500 13px/1 var(--font-mono);letter-spacing:.04em;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.num-list__main{min-width:0}
+.num-list__title{display:block;font:600 clamp(18px,calc(16.5px + .35vw),20px)/1.35 Inter,sans-serif;letter-spacing:-.01em;color:var(--ink)}
+.num-list__body{display:block;margin-top:6px;font-size:16px;line-height:1.5;color:var(--ink-2)}
+.num-list__aside{justify-self:end}
+.num-list__go{font-size:18px;line-height:1;color:var(--ink)}
+a.num-list__row--link{text-decoration:none;background:none}
+a.num-list__row--link:hover,a.num-list__row--link:focus-visible{background:none}
+a.num-list__row--link:focus-visible{outline-offset:4px}
+.num-list__row--link:is(:hover,:focus-visible) .num-list__title,.num-list__row--link:is(:hover,:focus-visible) .num-list__go{color:var(--accent-text)}
+.num-list--links .num-list__row{padding:24px 0}
+/* Plain text rows (limits, checks): no title weight. */
+.methodology-limits .num-list__title,#check .num-list__title{font-weight:500;font-size:17px;line-height:1.45}
+@media(max-width:560px){.num-list__row{grid-template-columns:36px minmax(0,1fr) auto;column-gap:12px;padding:16px 0}}
+
+/* Seven requirements: mono number replaces the circle; tag column stays. */
+.methodology-reqs li{grid-template-columns:48px minmax(0,1fr) 96px;align-items:baseline}
+.methodology-reqs .num-list__n{grid-area:n}
+@media(max-width:560px){.methodology-reqs li{grid-template-columns:36px minmax(0,1fr)}}
+
+/* FAQ index on the home page: numbered rows. */
+.questions--numbered details{display:block;border-top:1px solid var(--line);padding:20px 0}
+.questions--numbered details:last-child{border-bottom:1px solid var(--line)}
+.questions--numbered summary{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:16px;align-items:baseline;padding-right:32px;font:600 clamp(18px,calc(16.5px + .35vw),20px)/1.35 Inter,sans-serif}
+.questions--numbered details>p{margin:12px 0 0 64px;max-width:64ch;color:var(--ink-2)}
+@media(max-width:560px){.questions--numbered summary{grid-template-columns:36px minmax(0,1fr);column-gap:12px}.questions--numbered details>p{margin-left:48px}}
+
+
+/* ---------- 7. Buttons: orange primary, ink secondary, outline tertiary ---------- */
+.button.secondary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.button.secondary::before{display:none}
+html .button.secondary.secondary:hover{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.accent-band .button.secondary,html .accent-band .button.secondary.secondary:hover{background:#0A0A0A;color:#F3F3F2;border-color:#0A0A0A}
+[data-theme=dark] .accent-band .button.secondary,html[data-theme=dark] .accent-band .button.secondary.secondary:hover{background:#F3F3F2;color:#0A0A0A;border-color:#F3F3F2}
+#live .button.secondary:not(:hover) .button-arrow{color:inherit}
+.button.tertiary{background:transparent;color:var(--ink);border-color:var(--ink)}
+@media(hover:hover) and (pointer:fine){.button.tertiary:hover .button-arrow{color:var(--accent-text)}}
+
+
+/* ---------- 8. Data in brand mono ---------- */
+.data,code{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:0}
+.data{font-size:13px;font-weight:400}
+p.data{font-size:14px}
+.row-list--data>div>span{font:400 14px/1.6 var(--font-mono);font-variant-numeric:tabular-nums}
+.row-list--data :is(.chip,a){font-family:Inter,sans-serif}
+.passport-fields dd{font-family:var(--font-mono);font-weight:400;font-size:12.5px;letter-spacing:0}
+.passport-fields dd.passport-accent{font-weight:600}
+.passport-foot>small{font-family:var(--font-mono);font-size:11.5px}
+
+/* Stats row with a thin divider between figures. */
+.stat-pair{gap:0}
+.stat-pair>div{padding-right:32px}
+.stat-pair>div+div{padding-left:32px;border-left:1px solid var(--line)}
+
+/* Base facts on the home page: cells with thin dividers, values in mono, the display figure stays Mona. */
+#live .fact-grid.card-grid{gap:0;margin:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#live .fact-grid.card-grid>.card{background:transparent;border:0;border-radius:0;padding:24px;gap:10px;corner-shape:round}
+#live .fact-grid.card-grid>.card+.card{border-left:1px solid var(--line)}
+#live .fact-grid .card__eyebrow{font:500 12px/1.35 var(--font-mono);letter-spacing:.06em;min-height:3em}
+#live .fact-grid>div>strong{font:400 clamp(16px,calc(13px + .4vw),19px)/1.35 var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:0}
+#live .fact-grid .stat__num{font-size:clamp(44px,4vw,60px)}
+@media(min-width:1101px){
+  #live .fact-grid.card-grid>.card:nth-child(4n+1){border-left:0;padding-left:0}
+  #live .fact-grid.card-grid>.card:nth-child(n+5){border-top:1px solid var(--line)}
+}
+@media(min-width:561px) and (max-width:1100px){
+  #live .fact-grid.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #live .fact-grid.card-grid>.card:nth-child(2n+1){border-left:0;padding-left:0}
+  #live .fact-grid.card-grid>.card:nth-child(n+3){border-top:1px solid var(--line)}
+}
+@media(max-width:560px){
+  #live .fact-grid.card-grid{grid-template-columns:minmax(0,1fr)}
+  #live .fact-grid.card-grid>.card{border-left:0!important;padding:20px 0}
+  #live .fact-grid.card-grid>.card+.card{border-top:1px solid var(--line)}
+  #live .fact-grid .card__eyebrow{min-height:0}
+}
+
+
+/* ---------- 9. Terminal block: the assessment journal ---------- */
+.terminal-log>h3{margin:0;font:600 clamp(20px,calc(18px + .3vw),22px)/1.25 Inter,sans-serif;letter-spacing:-.01em}
+.terminal-log>p{margin:8px 0 0;color:var(--ink-2);font-size:16px}
+.terminal{--t-bg:#0A0A0A;--t-ink:#ECECEA;--t-ink-2:#9A9A98;--t-line:#2B2B2B;--t-mark:#8A8A8A;--t-accent:#FF650F;
+  position:relative;margin-top:24px;padding:20px 24px;background:var(--t-bg);color:var(--t-ink);border:1px solid var(--t-line);border-radius:0;
+  font:400 13px/1.6 var(--font-mono);font-variant-numeric:tabular-nums;color-scheme:dark}
+[data-theme=dark] .terminal{--t-bg:#121212}
+.terminal-plus{position:absolute;width:11px;height:11px;pointer-events:none}
+.terminal-plus::before,.terminal-plus::after{content:"";position:absolute;background:var(--t-mark)}
+.terminal-plus::before{left:5px;top:0;width:1px;height:11px}
+.terminal-plus::after{left:0;top:5px;width:11px;height:1px}
+.terminal-plus--tl{left:-6px;top:-6px}
+.terminal-plus--tr{right:-6px;top:-6px}
+.terminal-plus--bl{left:-6px;bottom:-6px}
+.terminal-plus--br{right:-6px;bottom:-6px}
+.terminal-head,.terminal .assessment li{display:grid;grid-template-columns:108px minmax(0,1.4fr) minmax(0,1fr);column-gap:20px}
+.terminal-head{padding-bottom:10px;border-bottom:1px solid var(--t-line);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--t-ink-2)}
+.terminal .assessment{list-style:none;margin:0;padding:0}
+.terminal .assessment li{padding:9px 0;border-bottom:1px dashed var(--t-line)}
+.terminal .assessment li:last-child{border-bottom:0;padding-bottom:0}
+.terminal .assessment li>span{min-width:0;overflow-wrap:anywhere}
+.terminal .assessment li>span:first-child{font-size:12px;color:var(--t-ink-2);white-space:nowrap}
+.terminal .assessment .data{font-size:12px}
+.terminal .assessment li.is-outcome{border-top:1px solid var(--t-line);margin-top:-1px}
+.terminal .assessment li.is-outcome>span:first-child{color:var(--t-accent);text-transform:uppercase;letter-spacing:.06em}
+.terminal .assessment li.is-outcome>span:last-child{color:var(--t-accent);font-weight:600}
+.terminal-hash{margin:16px 0 0;font-size:14px;color:var(--ink-2)}
+@media(max-width:1023px){
+  .terminal-head{display:none}
+  .terminal .assessment li{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);row-gap:2px}
+  .terminal .assessment li>span:first-child{grid-column:1/-1}
+}
+@media(max-width:560px){
+  .terminal{padding:16px}
+  .terminal .assessment li{grid-template-columns:minmax(0,1fr)}
+}
+
+
+/* ---------- 10. Step cards: number in the circle, small line illustration ---------- */
+.step-glyph{display:block;width:64px;height:auto;aspect-ratio:3/2;margin-top:auto;padding-top:20px;box-sizing:content-box;color:var(--ink);flex:none}
+.step .step-glyph+.card__foot{margin-top:16px}
+.step>.card__text{margin-bottom:0}
+
+
+/* ---------- 11. Home hero: big lockup intro, H1, subheading, lead, buttons; passport on the right ----------
+   W15b: the whole hero fits the first screen under the sticky header from 900 px wide (checked at 1440x900, 1280x800,
+   1078x880, 1024x768) and fills it to the last pixel (minus the 1 px band border), so the next band never shows at the bottom.
+   W15c (owner): the lockup intro is the main visual and replays on click. Its size follows the H1 at a fixed ratio: the
+   "Licensr" cap height in the video is 1.5x the H1 cap height. Video: cap height 121 of 320 px (0.378 of the frame height);
+   Mona Sans 800: cap height 0.729 em. So frame height = 1.5 x 0.729 x H1 / 0.378 and frame width = 3x that = 8.68 x H1 (--lk).
+   One H1 size (--h1) per breakpoint is the minimum of: the type scale, a share of the viewport height (fits the first screen)
+   and the room the lockup has in its column (box right edge at 94% of its width, see below). cqw = width of .home-hero. */
+main .section.home-hero{padding-top:40px}
+.home-hero{display:grid;grid-template-columns:minmax(0,1fr);row-gap:0;container-type:inline-size}
+.home-hero>*{min-width:0;--lk:8.68;--h1:min(var(--h1-home-size),calc(100cqw/(.94*var(--lk))))}
+/* Lockup (3:1 frame). The drawing fills 6% to 94% of the width and 17% to 83% of the height, so the box shifts left by 6% of its
+   width to line up with the H1 (never past the page margin) and pulls up and down by 17% of its height (5.6% of the width)
+   to drop the empty field. */
+.home-hero-mark{--lockup-w:calc(var(--h1)*var(--lk))}
+.home-hero-mark .lockup-replay,.home-hero-mark>.lockup-intro{display:block;width:var(--lockup-w);max-width:none;margin:calc(var(--lockup-w)*-.072) 0 calc(var(--lockup-w)*-.058 + var(--lockup-gap,24px)) max(calc(var(--lockup-w)*-.06),calc(-1*var(--grid-margin,20px)))}
+.home-hero-mark .lockup-replay .lockup-intro{width:100%;max-width:none}
+.lockup-intro{display:block}
+.lockup-replay{display:block;padding:0;border:0;background:none;color:inherit;cursor:pointer;border-radius:12px;-webkit-tap-highlight-color:transparent}
+.lockup-replay:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.home-hero h1{font-size:var(--h1);line-height:.94;letter-spacing:.005em}
+.home-hero-sub{margin:24px 0 0;max-width:36ch;text-wrap:balance;font:600 clamp(20px,calc(17px + .6vw),24px)/1.35 Inter,sans-serif;letter-spacing:-.01em}
+.home-hero .lead{margin:12px 0 0;max-width:46ch;font-size:clamp(17px,calc(15.5px + .35vw),20px);line-height:1.5;color:var(--ink-2)}
+.home-hero .actions{margin-top:32px}
+.home-hero-passport{margin-top:40px;max-width:560px}
+.home-hero-passport .passport.card.card--featured{margin:10px}
+/* 900 to 1279: the lockup spans the full width above the copy and the passport; the H1 follows its column (6.4vw). */
+@media(min-width:900px){
+  .home-hero{--hero-pad:clamp(24px,4.5svh,56px);grid-template-columns:minmax(0,1fr) clamp(380px,46%,500px);grid-template-rows:auto auto;column-gap:clamp(32px,4vw,64px);align-content:center;min-height:calc(100svh - var(--site-header-height) - 2*var(--hero-pad) - 1px)}
+  .home-hero>*{--h1-cap:10.8svh;--h1:min(var(--h1-home-size),6.4vw,var(--h1-cap))}
+  main .section.home-hero{padding-top:var(--hero-pad);padding-bottom:var(--hero-pad)}
+  .home-hero-mark{grid-column:1/-1;grid-row:1}
+  .home-hero-copy{grid-column:1;grid-row:2}
+  .home-hero-passport{grid-column:2;grid-row:2;margin-top:0;max-width:none;align-self:start}
+  .home-hero .passport-head{flex-wrap:wrap}
+}
+/* From 1280: the lockup sits over the copy in columns 1 to 7; the passport takes columns 8 to 12 across both rows. */
+@media(min-width:1280px){
+  .home-hero{grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter)}
+  .home-hero>*{--colw:calc((100cqw - 11*var(--grid-gutter))/12*7 + 6*var(--grid-gutter));--h1:min(var(--h1-home-size),var(--h1-cap),calc(var(--colw)/(.94*var(--lk))))}
+  .home-hero-mark{grid-column:1/8;grid-row:1}
+  .home-hero-copy{grid-column:1/8;grid-row:2}
+  .home-hero-passport{grid-column:8/-1;grid-row:1/3;align-self:center}
+}
+@media(min-width:1024px) and (max-width:1279px){
+  .section.stub-hero{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+}
+/* Short screens: tighter gaps and a shorter passport (status, agent, issuer, outcome, expires, UID and links stay). */
+@media(min-width:900px) and (max-height:820px){
+  .home-hero>*{--h1-cap:10svh}
+  .home-hero-mark{--lockup-gap:16px}
+  .home-hero-sub{margin-top:16px;font-size:clamp(19px,calc(16px + .6vw),22px)}
+  .home-hero .lead{margin-top:8px;font-size:clamp(16px,calc(14.5px + .35vw),18px)}
+  .home-hero .actions{margin-top:24px}
+  .home-hero .passport-head{padding:12px 16px}
+  .home-hero .passport-fields>div{padding:7px 16px}
+}
+@media(min-width:900px) and (max-height:799px){
+  .home-hero .passport-foot>span,.home-hero .passport-foot>small{display:none}
+  .home-hero .passport-foot>div{margin-top:0}
+}
+@media(max-width:560px){
+  main .section.home-hero{padding-top:24px}
+  .home-hero-mark{--lockup-gap:16px}
+  .home-hero-sub{margin-top:16px}
+  .home-hero .actions{margin-top:24px}
+  .home-hero-passport{margin-top:32px}
+}
+
+/* Compact passport: tighter cells and labels, every field kept. */
+.passport-head{padding:16px 20px}
+.passport-title svg{width:32px;height:32px}
+.passport-fields>div{padding:9px 16px}
+.passport-fields dt{font-size:9.5px}
+.passport-fields dd{margin-top:3px}
+.passport-foot{padding:12px 16px 14px}
+.passport-foot>div{margin-top:8px}
+.passport-foot small{margin-top:6px}
+
+
+/* ---------- 12. Inner heroes: one H1 size, 2 to 3 lines ---------- */
+@media(min-width:1024px){
+  .section.inner-hero{grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--grid-gutter)}
+  .section.inner-hero>:first-child{grid-column:1/7}
+  .section.inner-hero>:last-child{grid-column:8/-1}
+}
+.inner-hero .lead,.proof-hero .lead,.stub-hero .lead,.methodology-hero .lead{font-size:clamp(18px,calc(16px + .42vw),22px);line-height:1.45}
+.inner-hero .lead{margin:24px 0 0}
+.inner-hero .lead+p{margin:16px 0 0}
+.inner-hero .button{margin-top:32px}
+.proof-hero .lead{margin:24px 0 0}
+.stub-hero h1+*{margin-top:32px}
+
+
+/* ---------- 13. Roles diagram on the home page: arrows clear the hover brackets ---------- */
+@media(min-width:1101px){
+  .home-role-link{left:calc(100% + 22px);width:68px}
+}
+
+/* Step cards: a fixed two-line status foot keeps the illustrations on one line across a row. */
+.steps .step>.card__foot{min-height:calc(2.9em + 16px);align-items:flex-start}
+.row-list--data>div>span.row-list__prose{font:400 16px/1.5 Inter,sans-serif}
+@media(max-width:1023px){.terminal .assessment li>span:last-child{color:var(--t-ink-2)}}
+
+/* Home (copy deck v2): record links row, status line, test descriptions, H1 at 1024. */
+.link-row{display:flex;flex-wrap:wrap;gap:12px 28px;margin:16px 0 0;font-weight:500}
+.status-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.status-line .card-tag{flex:none}
+
+/* ---------- 14. Home sandbox results (W15c) ----------
+   Both cards share one grid: each card spans the same rows (head, text, column key, agent rows, footnote) through subgrid,
+   so equal heights and Haiku, Sonnet and Codex on the same lines in both cards. Bars and numbers animate once (SandboxResultsView). */
+.sandbox-results{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;row-gap:0;align-items:stretch}
+.sandbox-results .result-group{display:grid;grid-row:span var(--sr-span,7);grid-template-rows:subgrid;row-gap:0;align-content:start;background:transparent}
+.sandbox-results .result-head{margin:0 0 12px}
+.sandbox-results .result-group>.result-text{margin:0 0 24px;max-width:56ch;font-size:15px;line-height:1.5;color:var(--ink-2)}
+.sandbox-results .result-row{align-self:stretch}
+.sandbox-results .result-row--empty{border-top:0}
+.sandbox-results .result-group>.result-foot{margin:0;padding-top:12px;align-self:end;min-height:calc(1.5em + 12px);font-size:13px;line-height:1.5;color:var(--ink-2)}
+.result-foot>span{display:block}
+.result-num{display:block}
+.result-num__vis{display:inline-grid}
+.result-num__ghost,.result-num__live{grid-area:1/1}
+.result-num__ghost{visibility:hidden}
+.result-track i{width:100%;transform-origin:0 50%;transform:scaleX(var(--sr-fill,1))}
+.sandbox-results[data-phase=armed] .result-track i{transform:scaleX(0)}
+.sandbox-results[data-phase=run] .result-track i{transition:transform 900ms cubic-bezier(.33,1,.68,1) var(--sr-delay,0ms)}
+@media(max-width:1023px){
+  .sandbox-results{grid-template-columns:minmax(0,1fr)}
+  .sandbox-results .result-group+.result-group{margin-top:24px}
+}
+@media(prefers-reduced-motion:reduce){.sandbox-results .result-track i{transition:none!important;transform:scaleX(var(--sr-fill,1))!important}}
+
+/* ---------- 15. Disclosure rows (W15c, owner): plus when closed, minus when open ----------
+   The whole question row is the native summary (click, Enter, Space; the expanded state comes from details/summary).
+   The icon is two 2 px orange strokes, 30 px wide, centred on the row box and right-aligned; opening turns the vertical
+   stroke flat in 180 ms (no motion under reduced motion). */
+.questions details,.questions--numbered details{padding:0}
+.questions details>summary{position:relative;padding:20px 56px 20px 0;cursor:pointer}
+.questions details>summary::before,.questions details>summary::after,.questions details[open]>summary::after{content:"";position:absolute;right:0;top:50%;width:30px;height:2px;margin-top:-1px;font-size:0;background:var(--accent-text);border-radius:1px}
+.questions details>summary::before{transform:rotate(90deg);transition:transform 180ms cubic-bezier(.33,1,.68,1)}
+.questions details[open]>summary::before{transform:rotate(0deg)}
+.questions details>p,.questions--numbered details>p{margin-top:-8px;margin-bottom:20px}
+@media(max-width:560px){
+  .questions details>summary{padding:16px 44px 16px 0}
+  .questions details>summary::before,.questions details>summary::after,.questions details[open]>summary::after{width:28px}
+  .questions details>p,.questions--numbered details>p{margin-bottom:16px}
+}
+@media(prefers-reduced-motion:reduce){.questions details>summary::before{transition:none}}
+
+/* ---------- 16. Key terms in body copy (W15d, SITE-RULES §8) ----------
+   .kw: accent text colour, weight 500, paragraph font; file names mono at .95em. Contrast: #A83200 on #F3F3F2 6.06:1 and on
+   #fff 6.73:1; #FF8547 on #050505 8.44:1, on #000 8.70:1, on #0D0D0D 8.05:1. On the orange band it keeps the band's ink. */
+.kw{color:var(--accent-text);font-weight:500}
+.kw--mono{font-family:var(--font-mono);font-size:.95em;font-weight:500}
+.accent-band .kw{color:inherit}
+
+/* ---------- 17. Rhythm (W15d, SITE-RULES §8): concrete monolith bands, square crop on phones ---------- */
+.concrete-band picture{display:block;width:100%;height:100%}
+@media(max-width:560px){.concrete-band{height:auto;aspect-ratio:1}}
+
+/* ---------- 18. Founder cards with photos (W15d, /about) ----------
+   Photo 160 px (360 px source stays sharp at 2x), radius 12, 1 px outline so the grey photo field never reads as a pasted
+   square in the dark theme; name Mona 700, role as a caps label, the one-line bio right under it. */
+.founder-card.card{display:grid;grid-template-columns:160px minmax(0,1fr);column-gap:24px;align-items:start}
+.founder-photo{margin:0;width:160px;aspect-ratio:1;border-radius:12px;overflow:hidden;border:1px solid var(--line-strong);background:var(--surface-sunk)}
+.founder-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.founder-text h3{margin:0;font:700 clamp(22px,calc(20px + .3vw),26px)/1.2 Mona,sans-serif;letter-spacing:0}
+.founder-text .founder-role{margin:8px 0 0;font:500 12px/1.3 Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--card-ink-2,var(--ink-2))}
+.founder-text .founder-line{margin:12px 0 0;color:var(--card-ink-2,var(--ink-2));max-width:46ch}
+:is(.ink-band,[data-theme="dark"]) .founder-photo{border-color:#2B2B2B}
+@media(max-width:560px){.founder-card.card{grid-template-columns:minmax(0,1fr);row-gap:16px}.founder-photo{width:140px}}
+
+/* ---------- 19. W15d: persona document objects (passport style) ----------
+   Issuer Application, Agent Version, Access Decision, Who pays. Same frame, head and field grid as the certificate passport;
+   the foot carries a step row or links. One orange element per object (current step or status chip). */
+.stub-hero .doc-object{max-width:520px}
+.doc-object .passport-head{flex-wrap:wrap}
+.doc-object .passport-fields dd .passport-status{margin-top:2px}
+.doc-object__foot>div{margin-top:0}
+.doc-object--prose .passport-fields dd{font:500 15px/1.4 Inter,sans-serif;letter-spacing:0}
+.stub-hero .passport.card.doc-object{margin:48px 10px 10px}
+.doc-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0;padding:0;list-style:none;counter-reset:doc-step;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.doc-steps li{counter-increment:doc-step;display:flex;gap:8px;min-width:0}
+.doc-steps li::before{flex:none;content:counter(doc-step,decimal-leading-zero);font-family:var(--font-mono);font-weight:400;letter-spacing:0}
+.doc-steps li.is-current{color:var(--accent-text)}
+
+/* On-chain activity counter on home #live (W20). Data: content/onchain-activity.json, static build, no RPC. */
+.onchain{margin-top:96px;padding-top:48px;border-top:1px solid var(--line)}
+.onchain__title{margin:0 0 var(--gap-content)}
+.onchain__figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+.onchain__figure{padding:0 24px;border-left:1px solid var(--line)}
+.onchain__figure:first-child{padding-left:0;border-left:0}
+.onchain__figure dd{margin:0;order:-1}
+.onchain__figure .stat__num{font-size:clamp(48px,5vw,72px)}
+.onchain__note{margin:32px 0 0;max-width:64ch;color:var(--ink-2)}
+.onchain__nowrap{white-space:nowrap}
+.onchain__feed{list-style:none;margin:48px 0 0;padding:0;border-top:1px solid var(--line-strong)}
+.onchain__row{display:grid;grid-template-columns:minmax(0,1fr) 96px 132px 200px max-content;align-items:center;gap:8px 24px;padding:16px 0;border-bottom:1px solid var(--line)}
+.onchain__action{font-weight:600;min-width:0}
+.onchain__chain{justify-self:start;font-family:var(--font-mono);letter-spacing:.04em}
+.onchain__tx,.onchain__time,.onchain__updated{font:400 13px/1.4 var(--font-mono);font-variant-numeric:tabular-nums}
+.onchain__tx,.onchain__time{color:var(--ink-2)}
+.onchain__link{font-weight:500;white-space:nowrap}
+.onchain__updated{margin:16px 0 0;color:var(--ink-2)}
+@media(max-width:1023px){
+ .onchain__row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"action chain" "tx time" "link link"}
+ .onchain__action{grid-area:action}.onchain__chain{grid-area:chain;justify-self:end}.onchain__tx{grid-area:tx}.onchain__time{grid-area:time;justify-self:end}.onchain__link{grid-area:link}
+}
+@media(max-width:767px){
+ .onchain{margin-top:72px;padding-top:32px}
+ .onchain__figures{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:32px}
+ .onchain__figure:nth-child(odd){padding-left:0;border-left:0}
+ .onchain__figure:nth-child(even){padding-left:16px;padding-right:0}
+}
+@media(max-width:560px){
+ .onchain{margin-top:48px}
+ .onchain__feed{margin-top:32px}
+ .onchain__row{gap:6px 16px}
+}

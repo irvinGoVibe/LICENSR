@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1029" viewBox="0 0 2400 1029" aria-hidden="true">
+  <g transform="matrix(5.039294498770 0 0 5.039294498770 459.842822004919 260.015627812106)" fill="var(--logo-concrete-accent, #FF650F)">
+    <path id="route" d="M28 12h36a12 12 0 0 1 12 12v20h-8V24q0-6-4-6H28a3 3 0 0 1 0-6"/>
+    <path id="arrowhead" d="M66 44h14l-8 12Z"/>
+  </g>
+</svg>

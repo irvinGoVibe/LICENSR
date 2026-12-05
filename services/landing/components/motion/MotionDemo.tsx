@@ -19,6 +19,9 @@ const TOKENS: [string, string, string][] = [
   ["--ease-out", "cubic-bezier(0.23,1,0.32,1)", "Everything except lines"],
 ];
 
+// Same words as certificateStampAt() on the site: never a bare "VALID".
+const STAMP_LABEL = {valid: "Valid when checked", expired: "Expired", revoked: "Revoked"} as const;
+
 const STEPS = ["Methodology", "Assessment", "Certificate", "Access decision"];
 
 function Panel({theme}: {theme: "light" | "dark"}) {
@@ -76,7 +79,7 @@ function Panel({theme}: {theme: "light" | "dark"}) {
 
       <div className={s.card} data-replay-scope="">
         <h3>Certificate stamp</h3>
-        <p className={s.meta}>data-motion=&quot;stamp&quot; on the status word. Plays once per page when the cell is fully in view: 240ms delay, 960ms scale 1.04 to 1 + opacity. Status from certificateStatusAt().</p>
+        <p className={s.meta}>data-motion=&quot;stamp&quot; on the status word. Plays once per page when the cell is fully in view: 240ms delay, 960ms scale 1.04 to 1 + opacity. Status from certificateStatusAt(), label as on the site.</p>
         <div className={`certificate ${s.plate}`}>
           <div className="plate-title">
             <span>Agent certificate</span>
@@ -91,7 +94,7 @@ function Panel({theme}: {theme: "light" | "dark"}) {
             ))}
             <div className={`plate-cell stamp ${status} ${s.stampCell}`} style={{gridColumn: "1 / -1"}}>
               <span data-motion="stamp" data-motion-repeat="">
-                {status.toUpperCase()}
+                {STAMP_LABEL[status]}
               </span>
             </div>
           </div>
@@ -120,8 +123,8 @@ function Panel({theme}: {theme: "light" | "dark"}) {
         <h3>Logo intro</h3>
         <p className={s.meta}>Overlay over the real lockup img: frame wipes, asterisk opens, seal stamps. 1.5s, wordmark visible throughout. On the site: full load of / only, once per session.</p>
         <span className={s.lockup} data-motion="logo-intro">
-          <img className="brand-light" src="/brand/licensr-by-evallens-color-light.svg" alt="Licensr by EvalLens" />
-          <img className="brand-dark" src="/brand/licensr-by-evallens-color-dark.svg" alt="" />
+          {/* Variant chosen by the panel's theme, not the page's (global .brand-* rules follow <html>). */}
+          <img src={`/brand/licensr-by-evallens-color-${theme}.svg`} alt="Licensr by EvalLens" />
           <LogoIntroMark />
         </span>
         <Replay />

@@ -1,0 +1,20 @@
+/* Optical alignment from pitch/design/icons/metrics.json, 18px. */
+.brand-icon[data-icon="licensr"]{--icon-left:-2.14px;--icon-right:6.69px;--icon-shift:-0.08px}
+.brand-icon[data-icon="issuer"]{--icon-left:-1.27px;--icon-right:6.69px;--icon-shift:0.35px}
+.brand-icon[data-icon="agent"]{--icon-left:-1.31px;--icon-right:6.69px;--icon-shift:0.11px}
+.brand-icon[data-icon="acceptor"]{--icon-left:-2.31px;--icon-right:5.69px;--icon-shift:-0.73px}
+.brand-icon[data-icon="assessment"]{--icon-left:-2.31px;--icon-right:5.69px;--icon-shift:0.00px}
+.brand-icon[data-icon="certificate-small"]{--icon-left:-3.06px;--icon-right:4.94px;--icon-shift:0.44px}
+.brand-icon[data-icon="verify"]{--icon-left:-2.06px;--icon-right:5.94px;--icon-shift:0.01px}
+.brand-icon[data-icon="revocation"]{--icon-left:-2.38px;--icon-right:5.62px;--icon-shift:0.00px}
+.brand-icon[data-icon="payment"]{--icon-left:-1.65px;--icon-right:6.50px;--icon-shift:-0.26px}
+.brand-icon[data-icon="chain"]{--icon-left:-2.12px;--icon-right:5.88px;--icon-shift:-0.29px}
+.brand-icon[data-icon="ens"]{--icon-left:-2.50px;--icon-right:5.06px;--icon-shift:0.00px}
+.brand-icon[data-icon="request"]{--icon-left:-2.25px;--icon-right:5.69px;--icon-shift:0.33px}
+.brand-icon[data-icon="decision"]{--icon-left:-1.72px;--icon-right:6.27px;--icon-shift:-0.46px}
+.brand-icon[data-icon="admission"]{--icon-left:-1.94px;--icon-right:4.57px;--icon-shift:-0.36px}
+.brand-icon[data-icon="criteria"]{--icon-left:-1.56px;--icon-right:5.69px;--icon-shift:-0.48px}
+.brand-icon[data-icon="story"]{--icon-left:-2.69px;--icon-right:5.19px;--icon-shift:-0.23px}
+.brand-icon[data-icon="assembly"]{--icon-left:-1.44px;--icon-right:6.44px;--icon-shift:0.00px}
+.brand-icon[data-icon="calibration"]{--icon-left:-1.31px;--icon-right:6.05px;--icon-shift:-0.00px}
+.brand-icon[data-icon="version"]{--icon-left:-3.34px;--icon-right:5.30px;--icon-shift:0.14px}
