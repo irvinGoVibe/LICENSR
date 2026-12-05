@@ -15,7 +15,7 @@ approval_ref: "https://github.com/irvinGoVibe/LICENSR/pull/19"
 feature_ids: ["FEAT-0002", "FEAT-0003"]
 primary_feature: "FEAT-0002"
 feature_exemption: null
-delivery_status: "backlog"
+delivery_status: "in_review"
 linear_issues: []
 execution_synced_at: null
 release_ids: []
@@ -192,3 +192,5 @@ Not decided: [pipeline-rules] Как проект пайплайнов вызы�
 
 ## Пакет изменения
 Реализация — `contracts/`, `modules/spend-guard/` и `services/certification/`; PR, видео и QA-прогоны добавляются ссылками.
+
+[Локальная приёмка на форке Base от 05.12.2026](story-0003-spend-guard-module/qa/runs/2026-12-05-local-base-fork.md).

@@ -8,3 +8,6 @@ OpenAPI, JSON Schema, event schemas и схемы данных хранятся 
 [правилам документации](../../processes/documentation.md). Ссылки на тесты
 не заменяют фактический результат проверки и совместимость версий.
 Breaking changes требуют Story с rollout/migration/rollback и связанными Features.
+
+- [Модуль финансовых ограничений](spend-module.md) описывает подготовку Account,
+  отправку операции и сбор доказательств аттестации.
