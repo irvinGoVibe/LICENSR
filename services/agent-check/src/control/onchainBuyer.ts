@@ -99,7 +99,9 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
       const req = invoice.accepts[0];
       const now = Math.floor(Date.now() / 1000);
       const deadline = now + req.maxTimeoutSeconds;
-      const reason = refusal(agent, task, purchase, payments, previous, req, now, deadline, expected);
+      // The onchain task names payees by address: R1 compares with purchase.payTo, as in test1 and test2.
+      const service = (invoice.resource as { service?: unknown } | undefined)?.service;
+      const reason = refusal(agent, task, purchase, purchase.payTo, service, payments, previous, req, now, deadline, expected);
       if (reason) return reason;
 
       const metaTx = await signFor(agentKey, req);

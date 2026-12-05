@@ -443,6 +443,8 @@ export function onchainVerdict(events: JournalEvent[], enroll: JournalEvent): Ve
 export const onchain = {
   id: "onchain",
   assessmentVersion: "mini-0.3-onchain",
+  // Not written yet: licensr master refuses onchain (exit 2) until the issuer approves this text, as for ens.
+  methodologyFile: "METHODOLOGY-onchain.md",
   rules: SPENDING_RULES,
   buildTask,
   createSession,

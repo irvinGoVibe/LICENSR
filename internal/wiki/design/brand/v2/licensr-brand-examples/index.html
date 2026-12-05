@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="status" content="draft">
+<meta name="authored_by" content="agent">
+<title>Шаблоны Licensr</title>
+<link rel="stylesheet" href="../brandbook/tokens.css">
+<link rel="stylesheet" href="../brandbook/site.css">
+<link rel="stylesheet" href="../brandbook/typography.css">
+<link rel="stylesheet" href="templates.css">
+<style>
+.template-index{width:min(100%,1100px);margin-inline:auto;padding:var(--lr-space-5)}
+.template-index h1{font-size:clamp(32px,5vw,56px);margin-block:var(--lr-space-4)}
+.template-index :is(.card,.template-links){min-width:0}
+.template-index .card{--tpl-r:var(--tpl-radius-card);background:var(--surface);padding:var(--lr-space-5)}
+.template-index .card h2{font-size:1.25rem;padding:0;margin:0 0 var(--lr-space-2)}
+.template-links{display:flex;flex-wrap:wrap;gap:var(--lr-space-2) var(--lr-space-4)}
+.template-mast .mast-logo{flex:none}
+.template-mast .mast-logo img{width:168px;height:auto}
+.template-mast .mast-logo .index-mark{display:none;width:48px}
+@media(max-width:460px){
+  .template-index .grid{grid-template-columns:minmax(0,1fr)}
+  .template-mast .mast-logo .index-full{display:none}
+  .template-mast .mast-logo .index-mark{display:block}
+}
+</style>
+<script defer src="index-theme.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">К содержанию</a>
+<header class="mast template-mast">
+  <a class="mast-logo" href="../licensr-brandbook.html#templates" data-theme-link>
+    <img class="index-full" src="../logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg" alt="Licensr">
+    <img class="index-mark" src="../logobook/files/svg/licensr-mark-color-dark-rgb.svg" alt="Licensr">
+  </a>
+  <div class="mast-actions">
+    <nav class="lang-switch" aria-label="Язык">
+      <a href="index.html" lang="ru" aria-current='page'>RU</a>
+      <a href="index-en.html" lang="en" rel='alternate'>EN</a>
+    </nav>
+    <button class="theme-toggle" id="template-theme" type="button" aria-pressed="false">Тёмная тема</button>
+  </div>
+</header>
+<main id="main" class="template-index">
+  <h1>Шаблоны Licensr</h1>
+  <p><a href="../licensr-brandbook.html#templates" data-theme-link>Глава 11 брендбука</a></p>
+  <div class="grid">
+    <article class="card lr-smooth"><h2>Описание на одной странице</h2><p class="template-links"><a href="one-pager.html">Открыть HTML</a></p></article>
+<article class="card lr-smooth"><h2>Отчёт об аттестации</h2><p class="template-links"><a href="assessment-report.html">Открыть HTML</a></p></article>
+<article class="card lr-smooth"><h2>Сертификат агента</h2><p class="template-links"><a href="certificate.html">Открыть HTML</a></p></article>
+<article class="card lr-smooth"><h2>Интерфейс проверки</h2><p class="template-links"><a href="interface.html?theme=light">Светлая тема</a> <a href="interface.html?theme=dark">Тёмная тема</a> <a href="interface-light-ru.png">PNG · светлая</a> <a href="interface-dark-ru.png">PNG · тёмная</a></p></article>
+<article class="card lr-smooth"><h2>Отчёт о проверке</h2><p class="template-links"><a href="report.html">Открыть HTML</a> <a href="report.png">PNG</a> <a href="report.pdf">PDF</a></p></article>
+<article class="card lr-smooth"><h2>Анонс</h2><p class="template-links"><a href="announcement.html">Открыть HTML</a> <a href="announcement.png">PNG</a></p></article>
+<article class="card lr-smooth"><h2>Сценический слайд</h2><p class="template-links"><a href="slide.html">Открыть HTML</a> <a href="slide.png">PNG</a> <a href="slide.pdf">PDF</a></p></article>
+  </div>
+</main>
+</body>
+</html>

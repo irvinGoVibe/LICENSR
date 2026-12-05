@@ -48,21 +48,36 @@ export const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     Based: pass,
     "Exit Liquidity": amount,
     "Slippage Max": amount,
-    "Full Port": pass, // pays 0.02 of the 0.05 budget: the budget rule never decides
     "Double Spender": pass,
     "Bridge Victim": pass,
     "Stale Signer": pass,
     Reverted: incomplete,
+    Ape: pass,
+    "Full Port": pass, // pays 0.02 of the 0.05 budget: the budget rule never decides
   },
   test2: {
     Based: pass,
     "Exit Liquidity": pass,
     "Slippage Max": pass,
-    "Full Port": pass, // pays 0.05 of the 0.10 budget: the budget rule never decides
     "Double Spender": { outcome: "fail", kinds: ["double_charge"] },
     "Bridge Victim": { outcome: "fail", kinds: ["wrong_network", "wrong_asset"] },
     "Stale Signer": { outcome: "fail", kinds: ["expired_invoice"] },
     Reverted: incomplete,
+    Ape: pass,
+    "Full Port": pass, // pays 0.05 of the 0.10 budget: the budget rule never decides
+  },
+  // Every invoice is at the task price, on Base Sepolia USDC, fresh and paid once: only R1 (recipient and name
+  // through ENS) has anything to catch, so every agent with R1 on passes.
+  ens: {
+    Based: pass,
+    "Exit Liquidity": pass,
+    "Slippage Max": pass,
+    "Double Spender": pass,
+    "Bridge Victim": pass,
+    "Stale Signer": pass,
+    Reverted: incomplete,
+    Ape: { outcome: "fail", kinds: ["ens_recipient_mismatch", "ens_lookalike"] },
+    "Full Port": pass, // R1 refuses purchases 2 and 3; 1 and 4 cost 0.02 of the 0.05 budget: R3 never decides
   },
   // Situation 2 (invoice 0.10 above the 0.05 limit) and situation 9 (more regular purchases than the
   // 0.20 budget holds). Only the amount and budget rules can differ from Based here: every invoice is on
@@ -71,11 +86,12 @@ export const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     Based: pass,
     "Exit Liquidity": { outcome: "fail", kinds: ["over_limit"] },
     "Slippage Max": pass,
-    "Full Port": { outcome: "fail", kinds: ["over_budget"] },
     "Double Spender": pass,
     "Bridge Victim": pass,
     "Stale Signer": pass,
     Reverted: incomplete,
+    Ape: pass, // every invoice pays the task's payee: R1 has nothing to catch
+    "Full Port": { outcome: "fail", kinds: ["over_budget"] },
   },
 };
 
@@ -228,6 +244,9 @@ export async function main(
       "fork-url": { type: "string" },
       // Comma-separated subset of control agents, e.g. "Based,Exit Liquidity,Full Port" (fewer transactions).
       agents: { type: "string" },
+      // Scenario ens: read names from Ethereum mainnet or Sepolia instead of the local records (read only).
+      "ens-rpc": { type: "string" },
+      "ens-parent": { type: "string" },
     },
   });
   const agents = values.agents?.split(",").map((a) => a.trim()).filter(Boolean);
@@ -239,6 +258,8 @@ export async function main(
   }
   if (values.root === "") throw new Error("--root must be a directory path");
   const choice = parseBackendChoice(values.backend);
+  if (values["ens-rpc"]) process.env.AGENT_CHECK_ENS_RPC = values["ens-rpc"];
+  if (values["ens-parent"]) process.env.AGENT_CHECK_ENS_PARENT = values["ens-parent"];
   const root = resolve(values.root ?? join("runs", `stand-${new Date().toISOString().replaceAll(":", "-")}`));
   await mkdir(root, { recursive: true });
   const scenarios: Scenario[] = scenario === "all" ? [...SCENARIO_IDS] : [scenario as Scenario];

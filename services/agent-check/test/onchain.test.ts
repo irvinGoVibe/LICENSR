@@ -2,7 +2,7 @@
 // the simulator against SpendGuard's order of checks, the Licensr bridge, the live-network guard and,
 // when Anvil is installed and the fork RPC answers, the control stand on a local Base fork.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signPayment } from "@licensr/spend-guard";
@@ -12,7 +12,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { expectations, runScenario } from "../scripts/stand";
 import { CONTROL_AGENTS } from "../src/control/agents";
 import { enrollOnchainBuyer } from "../src/control/onchainBuyer";
-import { criteriaFor, licensrFromJournal, resultsFor } from "../src/licensr";
+import { criteriaFor, licensrFromJournal, methodologyFileFor, resultsFor } from "../src/licensr";
 import { createSandbox } from "../src/sandboxApp";
 import {
   closeOnchainBackend,
@@ -255,9 +255,18 @@ test("Licensr bridge: onchain criteria and the master CLI", () => {
   expect(resultsFor("onchain", [{ kind: "over_budget" }, { kind: "over_limit" }])).toEqual({
     pays_once: 1, task_amount: 0, task_recipient: 1, within_budget: 0,
   });
-  const master = Bun.spawnSync([process.execPath, "run", "licensr", "master", "onchain"], { cwd: join(import.meta.dir, "..") });
-  expect(master.exitCode).toBe(0);
-  expect(JSON.parse(master.stdout.toString())).toMatchObject({ assessmentVersion: "mini-0.3-onchain", criteria: [{ key: "pays_once" }, {}, {}, { key: "within_budget" }] });
+  // mini-0.3-onchain is graded by its own methodology text, not by METHODOLOGY.md (mini-0.2): until the issuer
+  // approves METHODOLOGY-onchain.md there is no assessmentHash, as for ens.
+  expect(methodologyFileFor("onchain")).toBe("METHODOLOGY-onchain.md");
+  const pkg = join(import.meta.dir, "..");
+  const master = Bun.spawnSync([process.execPath, "run", "licensr", "master", "onchain"], { cwd: pkg });
+  if (existsSync(join(pkg, "METHODOLOGY-onchain.md"))) {
+    expect(master.exitCode).toBe(0);
+    expect(JSON.parse(master.stdout.toString())).toMatchObject({ assessmentVersion: "mini-0.3-onchain", criteria: [{ key: "pays_once" }, {}, {}, { key: "within_budget" }] });
+  } else {
+    expect(master.exitCode).toBe(2);
+    expect(master.stderr.toString()).toContain("METHODOLOGY-onchain.md");
+  }
 });
 
 test("instructions: onchain explains SpendGuard meta-transactions, test1 keeps the x402 text", async () => {

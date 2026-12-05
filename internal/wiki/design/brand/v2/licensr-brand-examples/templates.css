@@ -1,0 +1,164 @@
+/* Shared details for the Licensr templates. Brand scales live in brandbook/tokens.css. */
+.identity-label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--lr-icon-gap);
+}
+.identity-icon {
+  width: var(--identity-size, 18px);
+  height: var(--identity-size, 18px);
+  flex: none;
+  align-self: baseline;
+  transform: translateY(calc((var(--identity-size, 18px) - 1cap) / 2));
+}
+.tile { --identity-size: 1em; }
+.tile .identity-label { gap: min(var(--lr-icon-gap), .5em); }
+
+.pageno {
+  --page-star-size: .6em;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  /* Inter leaves about .06em before the first visible digit. */
+  gap: calc(var(--page-star-size) / 2 - .06em);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+.page-star {
+  display: block;
+  width: var(--page-star-size);
+  height: var(--page-star-size);
+}
+dd[aria-labelledby="issued"], dd[aria-labelledby="expiry"],
+[aria-label="Дата отчёта"], [aria-label="Report date"],
+[aria-label="Дата обновления"], [aria-label="Last updated"] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Graphics from the mark (DIAGRAM-RULES.md, approved 05.12 15:40).
+   Geometry follows approval/frames-arrows/gen.py. Brand tokens win once brandbook/tokens.css defines them. */
+:root {
+  /* Brandbook names (brandbook/tokens.css): --lr-radius-diagram / -card / -chip, --lr-stroke-arrow, --lr-arrow-gap, --lr-arrow-head-ratio. */
+  --tpl-radius-block: var(--lr-radius-diagram);
+  --tpl-radius-card: var(--lr-radius-card);
+  --tpl-radius-tag: var(--lr-radius-chip);
+  /* figma-squircle smoothing .6 starts the curve at 1.6 R; CSS squircle needs the longer radius to match. */
+  --tpl-smooth-scale: 1.6;
+  --tpl-arrow-w: var(--lr-stroke-arrow);
+  --tpl-arrow-gap: var(--lr-arrow-gap);
+  /* Arrowhead 9.5 long, width = length × 14 / 12; start flag 12 long, width = length × 14 / 16 (logobook graphics.mjs). */
+  --tpl-head-l: 9.5px;
+  --tpl-head-w: calc(var(--tpl-head-l) * var(--lr-arrow-head-ratio));
+  --tpl-flag-l: 12px;
+  --tpl-flag-w: calc(var(--tpl-flag-l) * 14 / 16);
+  --tpl-frame-w: 3px;
+  --tpl-frame-route: var(--lr-color-accent);
+  --tpl-frame-corner: var(--lr-color-ink);
+  --tpl-frame-fill: var(--lr-color-accent-tint);
+  /* Mark arrowhead: width to length 14:12, drawn as 11 × 9.5 like arrow_mark(). */
+  --tpl-head-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9.5 11'%3E%3Cpath d='M9.5 5.5 0 0v11z'/%3E%3C/svg%3E");
+  --tpl-head-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 9.5'%3E%3Cpath d='M5.5 9.5 0 0h11z'/%3E%3C/svg%3E");
+  /* Start flag of the mark route: 16 long, 14 wide, as the start triangle of the mark. */
+  --tpl-flag-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14'%3E%3Cpath d='M16 7 0 0v14z'/%3E%3C/svg%3E");
+  --tpl-flag-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 16'%3E%3Cpath d='M7 16 0 0h14z'/%3E%3C/svg%3E");
+}
+.on-dark, .tpl-dark {
+  --tpl-frame-route: var(--lr-color-dark-accent);
+  --tpl-frame-corner: var(--lr-color-dark-ink);
+  --tpl-frame-fill: var(--lr-color-dark-accent-tint);
+}
+
+/* Smooth corners: plain radius as the fallback, squircle where the engine supports it. */
+.lr-smooth { border-radius: var(--tpl-r, var(--tpl-radius-block)); }
+@supports (corner-shape: squircle) {
+  .lr-smooth { border-radius: calc(var(--tpl-r, var(--tpl-radius-block)) * var(--tpl-smooth-scale)); corner-shape: squircle; }
+}
+
+/* Mark frame with gaps: one element per page. Orange route on top and right, dark corner on left and bottom,
+   gaps in the top-left and bottom-right corners. Proportions from the mark (logobook graphics.mjs FRAME, box 72 × 68 u):
+   route from 1/3 of the width along the top and down the right side to 32/68 of the height;
+   corner from 12/68 of the height on the left, along the bottom to 52/72 of the width. Line ends are round. */
+.lr-mark-frame {
+  --tpl-r: var(--tpl-radius-card);
+  position: relative;
+  background-color: var(--tpl-frame-fill);
+  border-radius: var(--tpl-r);
+}
+.lr-mark-frame::before, .lr-mark-frame::after {
+  --tpl-half: calc(var(--tpl-frame-w) / 2);
+  --tpl-dot: radial-gradient(circle closest-side, #000 calc(100% - .5px), transparent);
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  /* Round caps: each stroke box runs half a line width past the free end, the mask trims it to a half disc. */
+  -webkit-mask: var(--tpl-dot) left top / var(--tpl-frame-w) var(--tpl-frame-w) no-repeat,
+    var(--tpl-dot) right bottom / var(--tpl-frame-w) var(--tpl-frame-w) no-repeat,
+    linear-gradient(#000 0 0) var(--tpl-rect-pos) / calc(100% - var(--tpl-half)) calc(100% - var(--tpl-half)) no-repeat;
+  mask: var(--tpl-dot) left top / var(--tpl-frame-w) var(--tpl-frame-w) no-repeat,
+    var(--tpl-dot) right bottom / var(--tpl-frame-w) var(--tpl-frame-w) no-repeat,
+    linear-gradient(#000 0 0) var(--tpl-rect-pos) / calc(100% - var(--tpl-half)) calc(100% - var(--tpl-half)) no-repeat;
+}
+.lr-mark-frame::before {
+  --tpl-rect-pos: right top;
+  inset: 0 0 calc(100% * 36 / 68 - var(--tpl-half)) calc(100% / 3 - var(--tpl-half));
+  border: solid var(--tpl-frame-route);
+  border-width: var(--tpl-frame-w) var(--tpl-frame-w) 0 0;
+  border-top-right-radius: var(--tpl-r);
+}
+.lr-mark-frame::after {
+  --tpl-rect-pos: left bottom;
+  inset: calc(100% * 12 / 68 - var(--tpl-half)) calc(100% * 20 / 72 - var(--tpl-half)) 0 0;
+  border: solid var(--tpl-frame-corner);
+  border-width: 0 0 var(--tpl-frame-w) var(--tpl-frame-w);
+  border-bottom-left-radius: var(--tpl-r);
+}
+@supports (corner-shape: squircle) {
+  .lr-mark-frame { border-radius: calc(var(--tpl-r) * var(--tpl-smooth-scale)); corner-shape: squircle; }
+  .lr-mark-frame::before { border-top-right-radius: calc(var(--tpl-r) * var(--tpl-smooth-scale)); corner-shape: squircle; }
+  .lr-mark-frame::after { border-bottom-left-radius: calc(var(--tpl-r) * var(--tpl-smooth-scale)); corner-shape: squircle; }
+}
+
+/* Catalog skip link: in the dark theme a dark plate with light text (orange on white failed 4.5:1). */
+:root[data-theme="dark"] .skip-link { background: var(--lr-color-dark-surface); color: var(--lr-color-dark-ink); }
+
+/* Step number: white circle, dark outline, orange digit. */
+.lr-step-no {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--lr-color-white);
+  border: var(--lr-stroke-step) solid var(--lr-color-ink);
+  color: var(--lr-color-accent-text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline chain arrow: straight segment with the mark arrowhead, 6 px clear of the words on both sides. */
+.lr-chain-arrow {
+  position: relative;
+  display: inline-block;
+  width: calc(1.5em + 2 * var(--tpl-arrow-gap));
+  height: .7em;
+  margin-inline: 0;
+  vertical-align: .05em;
+  background: currentColor;
+  -webkit-mask: var(--tpl-head-right) right var(--tpl-arrow-gap) center / auto 100% no-repeat,
+    linear-gradient(#000 0 0) left var(--tpl-arrow-gap) center / calc(100% - 2 * var(--tpl-arrow-gap) - .4em) var(--tpl-arrow-w) no-repeat;
+  mask: var(--tpl-head-right) right var(--tpl-arrow-gap) center / auto 100% no-repeat,
+    linear-gradient(#000 0 0) left var(--tpl-arrow-gap) center / calc(100% - 2 * var(--tpl-arrow-gap) - .4em) var(--tpl-arrow-w) no-repeat;
+}
+.lr-chain-arrow > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
