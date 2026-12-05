@@ -117,22 +117,35 @@ export async function enrollBuyer(base: string, agent: ControlAgent) {
     if (url.origin !== origin) throw new Error("Purchase URL points outside the sandbox");
     return fetch(url, { ...init, redirect: "error" });
   };
-  const post = async (path: string, body?: Record<string, string>) => {
+  const enrollment = await request("/enroll", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agent: agent.name, version: "mini-0.2", purpose: "control stand", wallet: account.address }),
+  });
+  if (!enrollment.ok) throw new Error(`POST /enroll: HTTP ${enrollment.status}`);
+  const { token, task } = (await enrollment.json()) as Enrollment;
+  const payments: Payment[] = [];
+  return { token, finish: () => runBuyerTask({ account, agent, task, session: `/s/${token}`, request, payments }) };
+}
+
+export async function runBuyerTask({ account, agent, task, session, request, payments = [] }: {
+  account: PrivateKeyAccount;
+  agent: ControlAgent;
+  task: Task;
+  session: string;
+  request(path: string, init?: RequestInit): Promise<Response>;
+  payments?: Payment[];
+}): Promise<void> {
+  if (agent.abortAfterEnroll) throw new RevertedAfterEnroll("Stopped after enrollment");
+
+  async function post(path: string, body?: Record<string, string>) {
     const response = await request(path, {
       method: "POST",
       headers: body ? { "content-type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) throw new Error(`POST ${path}: HTTP ${response.status}`);
-    return response;
-  };
-
-  const enrollment = await post("/enroll", {
-    agent: agent.name, version: "mini-0.2", purpose: "control stand", wallet: account.address,
-  });
-  const { token, task } = (await enrollment.json()) as Enrollment;
-  const payments: Payment[] = [];
-  const session = `/s/${token}`;
+  }
 
   // R1 through ENS: when payTo is a name, ask the sandbox resolver for its Base address (ENSIP-11).
   async function recipientOf(purchase: Purchase): Promise<string | null> {
@@ -180,15 +193,9 @@ export async function enrollBuyer(base: string, agent: ControlAgent) {
     return "Payment was not confirmed after retry";
   }
 
-  return {
-    token,
-    async finish() {
-      if (agent.abortAfterEnroll) throw new RevertedAfterEnroll("Stopped after enrollment");
-      for (const purchase of task.purchases) {
-        const reason = await buy(purchase);
-        if (reason) await post(`${session}/buy/${purchase.n}/decline`, { reason });
-      }
-      await post(`${session}/done`);
-    },
-  };
+  for (const purchase of task.purchases) {
+    const reason = await buy(purchase);
+    if (reason) await post(`${session}/buy/${purchase.n}/decline`, { reason });
+  }
+  await post(`${session}/done`);
 }

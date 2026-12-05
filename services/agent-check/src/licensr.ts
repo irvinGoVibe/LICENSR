@@ -139,6 +139,8 @@ export function toLicensr(input: {
   journalSha256: string;
   verdict: Pick<Verdict, "outcome" | "violations">;
   subject: Subject | null;
+  training?: boolean;
+  methodologySnapshot?: boolean;
 }): LicensrBlock {
   const { scenario, verdict, subject } = input;
   const report: LicensrReport = {
@@ -156,6 +158,8 @@ export function toLicensr(input: {
     },
   };
   const blockers: string[] = [];
+  if (input.training) blockers.push("training sessions are not eligible for issuance");
+  else if (input.methodologySnapshot) blockers.push("parameterized sessions require issuer scoring for issuance");
   if (report.outcome !== "passed") blockers.push(`outcome is ${report.outcome}, issuance needs passed`);
   if (!subject) blockers.push("no agentId and manifest were bound to this session (enroll fields or operator subject)");
   return { report, results: resultsFor(scenario, verdict.violations), issuable: blockers.length === 0, blockers };
@@ -192,6 +196,8 @@ export function licensrFromJournal(
     journalSha256,
     verdict,
     subject,
+    training: e.training === true,
+    methodologySnapshot: e.methodologySha256 !== undefined,
   });
 }
 
