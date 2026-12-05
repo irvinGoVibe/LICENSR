@@ -1,4 +1,5 @@
 import type {Metadata} from "next";import {preload} from "react-dom";import {Header,Footer} from "@/components/Layout";import "@/styles/tokens.css";import "@/styles/global.css";import "@/styles/cards.css";
+import "@/styles/nav.css";
 import {siteOrigin} from "@/lib/metadata";import {MotionRoot} from "@/components/motion/MotionRoot";import {RouteTransition} from "@/components/motion/RouteTransition";
 const origin=siteOrigin;
 export const metadata:Metadata={...(origin?{metadataBase:new URL(origin)}:{}),title:{default:"Licensr | Certification for AI agents",template:"%s"},description:"Licensr assesses AI agents against an accredited issuer's methodology. The issuer signs an Agent Certificate on Base that any service can check.",openGraph:{type:"website",siteName:"Licensr",images:[{url:"/images/og-base.webp",width:1200,height:630}]},twitter:{card:"summary_large_image",images:["/images/og-base.webp"]}};

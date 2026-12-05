@@ -1,4 +1,41 @@
-import Link from "next/link";import {Navigation} from "./Navigation";import {MobileMenu} from "./MobileMenu";import {ThemeToggle} from "./ThemeToggle";import {LogoIntroMark} from "./motion/LogoIntroMark";import {footerNav,primaryNav} from "@/content/site";
-function Brand({name}:{name:string}){return <><img className="brand-light" src={`/brand/${name}-light.svg`} alt="" width={name === "evallens-logo" ? 720 : 495} height={name === "evallens-logo" ? 249 : 90} loading="lazy"/><img className="brand-dark" src={`/brand/${name}-dark.svg`} alt="" width={name === "evallens-logo" ? 720 : 495} height={name === "evallens-logo" ? 249 : 90} loading="lazy"/></>}
-export function Header(){return <header className="header"><Link href="/" aria-label="Licensr by EvalLens" className="lockup" data-motion="logo-intro"><span className="header-lockup-full"><Brand name="licensr-by-evallens-color"/><LogoIntroMark/></span><span className="header-logo-mobile"><img className="brand-light" src="/brand/licensr-logo-horizontal-color-light-rgb.svg" alt="" width="333" height="85"/><img className="brand-dark" src="/brand/licensr-logo-horizontal-color-dark-rgb.svg" alt="" width="333" height="85"/><LogoIntroMark variant="horizontal"/></span></Link><Navigation items={primaryNav}/><div className="desktop-theme"><ThemeToggle/></div><MobileMenu items={primaryNav}/></header>}
-export function Footer(){const groups=footerNav.filter(group=>group.title!=="EvalLens");const extra=footerNav.find(group=>group.title==="EvalLens")?.links||[];return <footer className="footer"><div className="footer-identity"><Link prefetch={false} href="/" aria-label="Licensr"><img src="/brand/licensr-logo-horizontal-color-dark-rgb.svg" alt="" width="333" height="85"/></Link><p>Trust, made inspectable.</p><a href="https://www.evallens.io/" rel="nofollow" aria-label="EvalLens" className="footer-brand"><span>Powered by</span><Brand name="evallens-logo"/></a></div><div className="footer-groups">{groups.map(group=><div key={group.title}><p className="footer-group-title">{group.title}</p>{[...group.links,...(group.title==="Company"?extra.filter(link=>!groups.find(g=>g.title==="Contact")?.links.some(contact=>contact.href===link.href)).map(link=>({...link,label:link.label.startsWith("trust")?"EvalLens trust":`EvalLens ${link.label}`})):[])].map(link=><Link prefetch={false} href={link.href} rel={link.rel} key={link.href}>{link.label}</Link>)}</div>)}</div></footer>}
+import Link from "next/link";
+import { footerContacts, footerNav, headerCta, primaryNav } from "@/content/site";
+import { LogoIntroMark } from "./motion/LogoIntroMark";
+import { FooterNavigation } from "./nav/FooterNavigation";
+import { SiteHeader } from "./nav/SiteHeader";
+import { SectionIndex } from "./nav/SectionIndex";
+
+function Brand({ name }: { name: string }) {
+  const endorsement = name === "evallens-logo";
+  return (["light", "dark"] as const).map(theme => (
+    <img key={theme} className={`brand-${theme}`} src={`/brand/${name}-${theme}.svg`}
+      alt="" width={endorsement ? 720 : 495} height={endorsement ? 249 : 90} />
+  ));
+}
+
+export function Header() {
+  return <>
+    <SiteHeader groups={primaryNav} verify={headerCta}>
+      <span className="header-lockup-full"><Brand name="licensr-by-evallens-color" /><LogoIntroMark /></span>
+      <span className="header-logo-mobile">
+        <img className="brand-light" src="/brand/licensr-logo-horizontal-color-light-rgb.svg" alt="" width="333" height="85" />
+        <img className="brand-dark" src="/brand/licensr-logo-horizontal-color-dark-rgb.svg" alt="" width="333" height="85" />
+        <LogoIntroMark variant="horizontal" />
+      </span>
+    </SiteHeader>
+    <SectionIndex />
+  </>;
+}
+
+export function Footer() {
+  return <footer className="footer">
+    <div className="footer-identity">
+      <Link prefetch={false} href="/" aria-label="Licensr"><img src="/brand/licensr-logo-horizontal-color-dark-rgb.svg" alt="" width="333" height="85" /></Link>
+      <p>Trust, made inspectable.</p>
+      <a href="https://www.evallens.io/" rel="nofollow" aria-label="EvalLens" className="footer-brand">
+        <span>Powered by</span><Brand name="evallens-logo" />
+      </a>
+    </div>
+    <FooterNavigation groups={[...footerNav, { title: "Contact", links: footerContacts }]} />
+  </footer>;
+}

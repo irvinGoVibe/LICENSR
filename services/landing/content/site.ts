@@ -4,7 +4,7 @@
  * Numbers never live here: take them from ./proof.ts.
  */
 
-import { SERVICE_URL, evalLensLinks, repoLink, contacts, certificate } from './proof';
+import { SERVICE_URL, evalLensLinks, repoLink, contacts } from './proof';
 
 export const SITE = {
   name: 'Licensr',
@@ -249,30 +249,53 @@ export const pageById = (id: string) => pages.find((p) => p.id === id);
 /* ------------------------------------------------------------------ */
 
 export interface NavLink {
-  /** Use while /proof#certificate is not wired to content: the live public check of the real UID. */
-  fallbackHref?: string;
   label: string;
   href: string;
   external?: boolean;
   rel?: string;
 }
 
-export const primaryNav: NavLink[] = [
-  { label: 'How it works', href: '/how-it-works' },
-  { label: 'Methodology', href: '/methodology' },
-  { label: 'Proof', href: '/proof' },
-  { label: 'About', href: '/about' },
-  { label: 'Verify', href: `${SERVICE_URL}/verify`, external: true },
-];
+export interface NavGroup {
+  title: string;
+  links: NavLink[];
+}
 
-/** Header primary button. */
 export const headerCta: NavLink = {
-  label: 'See the certificate',
-  href: '/proof#certificate',
-  // Integration rule (R2 finding 13): until /proof renders the real certificate with id="certificate",
-  // point the button at the public check of the real UID instead.
-  fallbackHref: certificate.links.eas,
+  label: 'Verify a certificate',
+  href: `${SERVICE_URL}/verify`,
+  external: true,
 };
+
+export const primaryNav: NavGroup[] = [
+  {
+    title: 'Product',
+    links: [
+      { label: 'How it works', href: '/how-it-works' },
+      { label: 'Methodology', href: '/methodology' },
+      { label: 'Proof', href: '/proof' },
+      { ...headerCta, label: 'Verify' },
+    ],
+  },
+  {
+    title: 'For',
+    links: [
+      { label: 'Issuers', href: '/issuers' },
+      { label: 'Agent teams', href: '/agents' },
+      { label: 'Services', href: '/acceptors' },
+      { label: 'Pricing', href: '/pricing' },
+    ],
+  },
+  {
+    title: 'Company',
+    links: [
+      { label: 'About', href: '/about' },
+      { label: 'Insights', href: '/insights' },
+      { label: 'Trust', href: '/trust' },
+      { label: 'FAQ', href: '/faq' },
+      { label: 'Brand', href: '/brand' },
+    ],
+  },
+];
 
 /* ------------------------------------------------------------------ */
 /* Contacts (owner decision 05.12.2026: every contact is the EvalLens contact) */
@@ -285,52 +308,21 @@ export const contactLinks: NavLink[] = [
   { label: 'EvalLens company', href: contacts.company.href, external: true, rel: 'nofollow' },
 ];
 
-export interface FooterGroup {
-  title: string;
-  links: NavLink[];
-}
+export const footerNav: NavGroup[] = primaryNav.map(group => {
+  if (group.title === 'Product') {
+    return { ...group, links: [...group.links, { label: 'Docs', href: '/docs' }] };
+  }
+  if (group.title === 'Company') {
+    return { ...group, links: [...group.links, { label: repoLink.label, href: repoLink.href }] };
+  }
+  return group;
+});
 
-export const footerNav: FooterGroup[] = [
-  {
-    title: 'Product',
-    links: [
-      { label: 'How it works', href: '/how-it-works' },
-      { label: 'Methodology', href: '/methodology' },
-      { label: 'Proof', href: '/proof' },
-      { label: 'Verify a certificate', href: `${SERVICE_URL}/verify`, external: true },
-      { label: 'Docs', href: '/docs' },
-    ],
-  },
-  {
-    title: 'Roles',
-    links: [
-      { label: 'For issuers', href: '/issuers' },
-      { label: 'For agent teams', href: '/agents' },
-      { label: 'For services', href: '/acceptors' },
-      { label: 'Pricing', href: '/pricing' },
-    ],
-  },
-  {
-    title: 'Company',
-    links: [
-      { label: 'About', href: '/about' },
-      { label: 'Insights', href: '/insights' },
-      { label: 'Trust', href: '/trust' },
-      { label: 'Brand', href: '/brand' },
-      { label: 'FAQ', href: '/faq' },
-      { label: repoLink.label, href: repoLink.href, external: true },
-    ],
-  },
-  {
-    title: 'Contact',
-    links: contactLinks,
-  },
-  {
-    title: 'EvalLens',
-    links: evalLensLinks
-      .filter((l) => l.id !== 'evallens-home')
-      .map((l) => ({ label: l.label.replace('EvalLens ', ''), href: l.href, external: true, rel: l.rel })),
-  },
+export const footerContacts: NavLink[] = [
+  ...contactLinks,
+  ...evalLensLinks
+    .filter(link => link.id !== 'evallens-home' && !contactLinks.some(contact => contact.href === link.href))
+    .map(({ label, href, rel }) => ({ label, href, rel })),
 ];
 
 /**
