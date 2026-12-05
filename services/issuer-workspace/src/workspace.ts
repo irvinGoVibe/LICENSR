@@ -2,7 +2,7 @@ import type { Database, SQLQueryBindings } from "bun:sqlite";
 import {
   canonicalJson, cellKey, conflict, DEFAULT_CELLS, DEFAULT_METHODOLOGY, documentText, hashAssessment,
   integer, invalid, lineDiff, methodology, OUTCOMES, packageDigest, RULE_IDS, sha256, string, WorkspaceError,
-  type MatrixCell, type MethodologyParameters, type PackageManifest,
+  type MatrixCell, type MethodologyParameters, type PackageManifest, type ScenarioId,
 } from "./domain";
 import {
   matrixBatches, standParameters, stubStand, type CellExecutor, type CellResult, type LintIssue,
@@ -73,7 +73,7 @@ type ProposalRow = {
 
 type RunRow = {
   id: string; revision: number; requestHash: string; inputHash: string; plan: string; status: "running" | "completed" | "failed";
-  retryOf: string | null; budgetMicros: number; reservedMicros: number; spentMicros: number;
+  retryOf: string | null; budgetMicros: number; reservedMicros: number; heldCells: number; spentMicros: number;
   result: string | null; matches: number; error: string | null; createdAt: string; completedAt: string | null;
 };
 type RunInput = { revision: number; budgetMicros?: number; cells?: string[]; retryOf?: string };
@@ -96,7 +96,7 @@ const sourceColumns = `d.id AS documentId, d.name, v.version, v.sha256, v.bytes,
 const proposalColumns = `id, base_revision AS baseRevision, change, diff, sensitive_fields AS sensitiveFields,
   reason, proposed_by AS proposedBy, status, created_at AS createdAt, reviewed_at AS reviewedAt`;
 const runColumns = `id, revision, request_hash AS requestHash, input_hash AS inputHash, plan, status, retry_of AS retryOf,
-  budget_micros AS budgetMicros, reserved_micros AS reservedMicros, spent_micros AS spentMicros,
+  budget_micros AS budgetMicros, reserved_micros AS reservedMicros, held_cells AS heldCells, spent_micros AS spentMicros,
   result, matches, error, created_at AS createdAt, completed_at AS completedAt`;
 const packageColumns = "digest, revision, manifest, receipt, created_at AS createdAt";
 
@@ -622,6 +622,19 @@ export class Workspace {
     return runView(this.runRow(projectId, id));
   }
 
+  // Manual reconciliation for a run whose stand outcome is unknown. In simulation no money moved,
+  // so the held cells are counted as used (the stand may have executed them) and the USDC reserve is released.
+  reconcileRun(projectId: string, id: string) {
+    return this.write(() => {
+      const row = this.runRow(projectId, id);
+      if (row.heldCells === 0) return runView(row);
+      this.execute("UPDATE run SET reserved_micros = 0, held_cells = 0 WHERE project_id = ? AND id = ?", projectId, id);
+      this.execute("UPDATE counters SET cells_reserved = cells_reserved - ?, cells_used = cells_used + ? WHERE project_id = ?",
+        row.heldCells, row.heldCells, projectId);
+      return runView(this.runRow(projectId, id));
+    });
+  }
+
   runs(projectId: string) {
     return this.all<RunRow>(`SELECT ${runColumns} FROM run WHERE project_id = ? ORDER BY rowid DESC`, projectId)
       .map(row => runView(row, false));
@@ -647,6 +660,7 @@ export class Workspace {
       if (previous && (previous.inputHash !== version.inputHash || previous.status === "running")) {
         conflict("invalid_retry", "Retry requires a finished attempt on the same inputs");
       }
+      if (previous && previous.heldCells > 0) conflict("reconcile_required", "Reconcile the previous attempt before retrying");
       const plan = version.parameters.expectations;
       const keys = input.cells ?? (previous ? parse<MatrixCell[]>(previous.plan).map(cellKey) : plan.map(cellKey));
       const cells = plan.filter(cell => keys.includes(cellKey(cell)));
@@ -676,27 +690,36 @@ export class Workspace {
     let used = 0;
     let matches = true;
     let failure: string | null = null;
+    // Reserve of the batch whose outcome is unknown stays held until reconciliation.
+    let heldMicros = 0;
+    let heldCells = 0;
     try {
       for (const options of batches) {
+        const batchCells = (options.agents ?? []).flatMap(agent => Object.keys(agent.expectations ?? {}) as ScenarioId[]);
+        heldCells = batchCells.length;
+        heldMicros = batchCells.reduce((total, scenario) => total + config.scenarios[scenario].sessionBudgetMicros, 0);
         const matrix = await this.stand.runMatrix(options);
         const batch = await this.validateResult(options, config, matrix);
         result.matrices.push(batch.result);
         spentMicros += batch.spentMicros;
         used += batch.used;
         matches &&= batch.matches;
+        heldCells = 0;
+        heldMicros = 0;
       }
     } catch (error) {
       console.error("Matrix result unavailable for run", runId, error instanceof WorkspaceError ? error.code : "stand_failure");
-      failure = "Stand result unavailable. Unused reservations released.";
+      failure = "Stand result unavailable. The reservation of the unknown batch is held until reconciliation.";
       matches = false;
     }
     this.write(() => {
-      this.execute(`UPDATE run SET status = ?, reserved_micros = 0, spent_micros = ?, result = ?,
+      if (!failure) { heldCells = 0; heldMicros = 0; }
+      this.execute(`UPDATE run SET status = ?, reserved_micros = ?, held_cells = ?, spent_micros = ?, result = ?,
         matches = ?, error = ?, completed_at = ? WHERE id = ?`,
-        failure ? "failed" : "completed", spentMicros, result.matrices.length ? canonicalJson(result) : null,
+        failure ? "failed" : "completed", heldMicros, heldCells, spentMicros, result.matrices.length ? canonicalJson(result) : null,
         Number(matches), failure, now(), runId);
       this.execute(`UPDATE counters SET cells_reserved = cells_reserved - ?, cells_used = cells_used + ? WHERE project_id = ?`,
-        cells.length, used, projectId);
+        cells.length - heldCells, used, projectId);
     });
     return this.run(projectId, runId);
   }

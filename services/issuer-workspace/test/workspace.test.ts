@@ -241,26 +241,28 @@ describe("matrix accounting", () => {
     expect(workspace.counters(id)).toEqual({ quota: 20, used: 4, reserved: 0, remaining: 16 });
   });
 
-  test("five stand failures release both reserves and a replay does not execute again", async () => {
+  test("an unknown stand outcome holds the reserve until reconciliation and a replay does not execute again", async () => {
     let calls = 0;
     const { workspace } = setup({ ...stubStand, async runMatrix(options) {
-      if (++calls <= 5) throw new Error("stand unavailable");
+      if (++calls === 1) throw new Error("stand unavailable");
       return stubStand.runMatrix(options);
     } });
     const id = createProject(workspace);
     const revision = await readyToRun(workspace, id);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const key = `failed-${attempt}`;
-      const run = await workspace.runMatrix(id, key, { revision });
-      expect(run).toMatchObject({ status: "failed", reservedMicros: 0, availableMicros: 300_000, spentMicros: 0 });
-      expect((await workspace.runMatrix(id, key, { revision })).id).toBe(run.id);
-    }
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 0, reserved: 0, remaining: 20 });
-    expect(await workspace.runMatrix(id, "sixth", { revision })).toMatchObject({ status: "completed" });
-    expect(calls).toBe(6);
+    const run = await workspace.runMatrix(id, "failed", { revision });
+    expect(run).toMatchObject({ status: "failed", heldCells: 4, spentMicros: 0 });
+    expect(run.reservedMicros).toBeGreaterThan(0);
+    expect((await workspace.runMatrix(id, "failed", { revision })).id).toBe(run.id);
+    expect(workspace.counters(id)).toEqual({ quota: 20, used: 0, reserved: 4, remaining: 16 });
+    await expect(workspace.runMatrix(id, "retry", { revision, retryOf: run.id })).rejects.toMatchObject({ code: "reconcile_required" });
+    expect(workspace.reconcileRun(id, run.id)).toMatchObject({ heldCells: 0, reservedMicros: 0, availableMicros: 300_000 });
+    expect(workspace.reconcileRun(id, run.id)).toMatchObject({ heldCells: 0 });
+    expect(workspace.counters(id)).toEqual({ quota: 20, used: 4, reserved: 0, remaining: 16 });
+    expect(await workspace.runMatrix(id, "second", { revision })).toMatchObject({ status: "completed" });
+    expect(calls).toBe(2);
   });
 
-  test("a failed batch releases the remainder but preserves completed work", async () => {
+  test("a failed batch holds its reserve and preserves completed work", async () => {
     let batches = 0;
     const { workspace } = setup({ ...stubStand, async runMatrix(options) {
       if (++batches === 2) throw new Error("stand unavailable");
@@ -269,9 +271,11 @@ describe("matrix accounting", () => {
     const id = createProject(workspace);
     const revision = await readyToRun(workspace, id);
     const run = await workspace.runMatrix(id, "partial", { revision, cells: ["test1:Based", "test2:Slippage Max"] });
-    expect(run).toMatchObject({ status: "failed", reservedMicros: 0, spentMicros: 10_000, availableMicros: 140_000, matches: false });
+    expect(run).toMatchObject({ status: "failed", reservedMicros: 100_000, heldCells: 1, spentMicros: 10_000, availableMicros: 40_000, matches: false });
     expect(run.result?.cells).toHaveLength(1);
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 1, reserved: 0, remaining: 19 });
+    expect(workspace.counters(id)).toEqual({ quota: 20, used: 1, reserved: 1, remaining: 18 });
+    expect(workspace.reconcileRun(id, run.id)).toMatchObject({ reservedMicros: 0, availableMicros: 140_000 });
+    expect(workspace.counters(id)).toEqual({ quota: 20, used: 2, reserved: 0, remaining: 18 });
   });
 
   test("passes stand parameters and executor for local and external cells", async () => {

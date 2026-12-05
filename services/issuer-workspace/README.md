@@ -70,6 +70,7 @@ The paths below are relative to `/studio/projects/:id`.
 | `GET /runs` | Matrix attempts, plan, status, outcomes, evidence line numbers and budget. |
 | `POST /runs` | `Idempotency-Key` plus `{ revision, budgetMicros?, cells?, retryOf? }`. `cells` selects keys such as `test1:Based`. A pending duplicate returns HTTP 202 and the same run ID. |
 | `GET /runs/:run` | Attempt and stand result, including each cell's verdict, score, sanitized `journalText` and original `journalSha256`. |
+| `POST /runs/:run/reconcile` | Releases the reserve held after an unknown stand outcome (`heldCells > 0`). Held cells count as used; a retry is refused until reconciliation. |
 | `GET /counters` | `{ quota, used, reserved, remaining }` in launched-cell units. |
 | `POST /packages/prepare` | `{ revision }`. Returns the package manifest and digest after rechecking lint and source hashes. |
 | `GET /packages/:digest` | Stored manifest and receipt if submitted. |

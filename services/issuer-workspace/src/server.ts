@@ -222,6 +222,7 @@ async function projectAction(workspace: Workspace, projectId: string, path: stri
   if (resource === "runs") {
     if (path.length === 1 && method === "GET") return json(workspace.runs(projectId));
     if (path.length === 2 && method === "GET") return json(workspace.run(projectId, action));
+    if (path.length === 3 && detail === "reconcile" && method === "POST") return json(workspace.reconcileRun(projectId, action));
     if (path.length === 1 && method === "POST") {
       const key = string(req.headers.get("Idempotency-Key"), "Idempotency-Key", 200);
       const data = await body(req);

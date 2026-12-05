@@ -125,6 +125,7 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
       budget_micros INTEGER NOT NULL CHECK (budget_micros >= 0),
       reserved_micros INTEGER NOT NULL CHECK (reserved_micros >= 0),
+      held_cells INTEGER NOT NULL DEFAULT 0 CHECK (held_cells >= 0),
       spent_micros INTEGER NOT NULL DEFAULT 0 CHECK (spent_micros >= 0),
       result TEXT,
       matches INTEGER NOT NULL DEFAULT 0,
