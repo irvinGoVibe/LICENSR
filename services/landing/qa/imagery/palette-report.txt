@@ -1,0 +1,18 @@
+concrete-01-square.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+concrete-01-wide.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+concrete-02-square.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+concrete-02-wide.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+concrete-03-square.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+concrete-03-wide.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+concrete-04-square.webp: orange=40704 median_rgb=(247, 92, 2) median_hue=22.1 yellow=0 other=12
+concrete-04-wide.webp: orange=16697 median_rgb=(248, 92, 2) median_hue=22.0 yellow=0 other=0
+hero-plate-dark.webp: orange=9985 median_rgb=(250, 96, 3) median_hue=22.5 yellow=0 other=0
+hero-plate-light.webp: orange=9873 median_rgb=(211, 68, 1) median_hue=19.3 yellow=0 other=0
+og-base.webp: orange=11646 median_rgb=(244, 82, 1) median_hue=19.6 yellow=0 other=0
+stage-access.webp: orange=13428 median_rgb=(252, 97, 3) median_hue=22.7 yellow=0 other=0
+stage-assessment.webp: orange=1387 median_rgb=(239, 91, 12) median_hue=21.3 yellow=0 other=1
+stage-certificate.webp: orange=1393 median_rgb=(229, 87, 10) median_hue=21.1 yellow=0 other=0
+stage-methodology.webp: orange=3966 median_rgb=(235, 99, 3) median_hue=24.7 yellow=0 other=0
+texture-concrete-dark.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+texture-concrete-light.webp: orange=0 median_rgb=None median_hue=None yellow=0 other=0
+Brand hues: #D83E00 = 17.2°, #FF650F = 21.5°. Yellow = 40–75°; S>=0.4, V>=0.25; sampling at <=400px; inspect flags visually.
