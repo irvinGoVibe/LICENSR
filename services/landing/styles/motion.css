@@ -1,0 +1,267 @@
+/*
+ * Licensr motion system. Contract: site-contract/DESIGN.md section 8, docs/motion-spec.md.
+ * Only transform, opacity and clip-path animate. Colour changes are instant state swaps,
+ * so a theme switch never animates colours anywhere.
+ * Hidden "before" states exist only when html.m-js is set (inline script in MotionRoot)
+ * and the user has no reduced-motion preference. Without JS or with
+ * prefers-reduced-motion: reduce every element shows its final static state.
+ */
+
+:root {
+  --dur-press: 120ms;
+  --dur-ui: 160ms;
+  --dur-start: 240ms; /* entry delay window: 0 to 240ms */
+  --dur-line: 600ms;
+  --dur-stamp: 960ms; /* allowed 840 to 1100ms */
+  --dur-route-out: 160ms;
+  --dur-route-in: 240ms; /* + 60ms delay = 300ms total, cap 400ms */
+  --dur-logo: 1500ms; /* cap 1700ms */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-line: linear;
+  --m-flip-text: var(--bg);
+  --m-logo-clip: 19.4%; /* mark width share of the "by EvalLens" lockup (96 / 495.47) */
+}
+
+/* Black bands redefine --ink as light but keep the page --bg, so the flipped text needs its own colour. */
+.ink-band { --m-flip-text: #15171b; }
+
+/* ---------- M1 press + M2 hover: buttons ---------- */
+
+:is(.button, .m-press) {
+  transition: transform var(--dur-press) var(--ease-out);
+}
+:is(.button, .m-press):active {
+  transform: translateY(1px);
+}
+
+/* Arrow glyph: inline spans ignore transform, so make it inline-block. */
+:is(.button, .m-press) > [aria-hidden="true"],
+.m-arrow {
+  display: inline-block;
+  transition: transform var(--dur-ui) var(--ease-out);
+}
+
+/* Secondary: ink fill rises from the bottom (transform only), text flips once the fill covers it. */
+:is(.button.secondary, .m-ink) {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+:is(.button.secondary, .m-ink)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--ink);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform var(--dur-ui) var(--ease-out);
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.button, .m-press):hover > [aria-hidden="true"],
+  .m-press:hover .m-arrow,
+  .button:hover .m-arrow {
+    transform: translateX(3px);
+  }
+  html :is(.button.secondary, .m-ink):hover {
+    background: transparent;
+    color: var(--m-flip-text);
+    /* discrete colour swap 40ms in, when the ease-out fill already covers the label */
+    transition: transform var(--dur-press) var(--ease-out), color 0s linear 40ms;
+  }
+  :is(.button.secondary, .m-ink):hover::before {
+    transform: scaleY(1);
+  }
+}
+
+/* ---------- M3 line draw ---------- */
+
+@keyframes m-line {
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.m-js [data-motion~="line"]:not([data-motion-state="done"]) {
+    clip-path: inset(0 100% 0 0);
+  }
+  html.m-js [data-motion~="line"][data-motion-dir="left"]:not([data-motion-state="done"]) {
+    clip-path: inset(0 0 0 100%);
+  }
+  html.m-js [data-motion~="line"][data-motion-dir="down"]:not([data-motion-state="done"]) {
+    clip-path: inset(0 0 100% 0);
+  }
+  html.m-js [data-motion~="line"][data-motion-dir="up"]:not([data-motion-state="done"]) {
+    clip-path: inset(100% 0 0 0);
+  }
+  html.m-js [data-motion~="line"][data-motion-dir="center"]:not([data-motion-state="done"]) {
+    clip-path: inset(0 50% 0 50%);
+  }
+  html.m-js [data-motion~="line"][data-motion-state="play"] {
+    animation: m-line var(--m-line-dur, var(--dur-line)) var(--ease-line) var(--m-line-delay, 0ms) both;
+  }
+}
+
+/* ---------- M4 certificate stamp ---------- */
+
+@keyframes m-stamp {
+  from { opacity: 0; transform: scale(1.04); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+span[data-motion~="stamp"] { display: inline-block; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html.m-js [data-motion~="stamp"]:not([data-motion-state="done"]) {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  html.m-js [data-motion~="stamp"][data-motion-state="play"] {
+    animation: m-stamp var(--dur-stamp) var(--ease-out) var(--dur-start) both;
+  }
+}
+
+/* ---------- M5 assessment log ---------- */
+
+@keyframes m-log-line {
+  to { opacity: 1; }
+}
+
+[data-motion~="assessment-log"] > li:nth-child(1) { --m-i: 0; }
+[data-motion~="assessment-log"] > li:nth-child(2) { --m-i: 1; }
+[data-motion~="assessment-log"] > li:nth-child(3) { --m-i: 2; }
+[data-motion~="assessment-log"] > li:nth-child(4) { --m-i: 3; }
+[data-motion~="assessment-log"] > li:nth-child(5) { --m-i: 4; }
+[data-motion~="assessment-log"] > li:nth-child(6) { --m-i: 5; }
+[data-motion~="assessment-log"] > li:nth-child(7) { --m-i: 6; }
+[data-motion~="assessment-log"] > li:nth-child(8) { --m-i: 7; }
+[data-motion~="assessment-log"] > li:nth-child(9) { --m-i: 8; }
+[data-motion~="assessment-log"] > li:nth-child(10) { --m-i: 9; }
+[data-motion~="assessment-log"] > li:nth-child(11) { --m-i: 10; }
+[data-motion~="assessment-log"] > li:nth-child(12) { --m-i: 11; }
+[data-motion~="assessment-log"] > li:nth-child(13) { --m-i: 12; }
+[data-motion~="assessment-log"] > li:nth-child(14) { --m-i: 13; }
+[data-motion~="assessment-log"] > li:nth-child(15) { --m-i: 14; }
+[data-motion~="assessment-log"] > li:nth-child(16) { --m-i: 15; }
+[data-motion~="assessment-log"] > li:nth-child(n + 17) { --m-i: 16; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html.m-js [data-motion~="assessment-log"]:not([data-motion-state="done"]) > li {
+    opacity: 0;
+  }
+  /* steps(1, start): each line appears whole at its slot, no fade. */
+  html.m-js [data-motion~="assessment-log"][data-motion-state="play"] > li {
+    animation: m-log-line var(--m-log-step, 320ms) steps(1, start) calc(var(--m-log-step, 320ms) * var(--m-i, 0)) both;
+  }
+  html.m-js [data-motion~="assessment-log"][data-motion-state="play"] {
+    cursor: pointer;
+  }
+}
+
+/* ---------- M6 route transition (React <ViewTransition>, see RouteTransition.tsx) ---------- */
+
+@keyframes m-fade-out { to { opacity: 0; } }
+@keyframes m-fade-in { from { opacity: 0; } }
+
+::view-transition { pointer-events: none; }
+
+/* Page field and footer swap instantly; only the routed content crossfades. */
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) { animation: none; }
+
+/* Pinned header: never moves, never fades. */
+.header,
+[data-motion-pin] { view-transition-name: site-header; }
+::view-transition-group(site-header) { animation: none; z-index: 100; }
+::view-transition-old(site-header) { display: none; }
+::view-transition-new(site-header) { animation: none; }
+
+::view-transition-group(.m-route) { animation: none; }
+::view-transition-old(.m-route) {
+  animation: m-fade-out var(--dur-route-out) var(--ease-out) both;
+}
+::view-transition-new(.m-route) {
+  animation: m-fade-in var(--dur-route-in) var(--ease-out) 60ms both;
+}
+
+/* ---------- M7 logo intro (LogoIntroMark.tsx overlay over the header lockup img) ---------- */
+
+[data-motion~="logo-intro"] { position: relative; }
+[data-motion~="logo-intro"][data-logo-variant="horizontal"] { --m-logo-clip: 28.8%; }
+
+.m-logo-mark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+}
+.m-logo-ink { fill: var(--ink); }
+.m-logo-ink-stroke { stroke: var(--ink); }
+.m-logo-accent { fill: var(--accent); }
+
+@keyframes m-logo-hold-img {
+  from { clip-path: inset(0 0 0 var(--m-logo-clip)); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes m-logo-hold-mark {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes m-logo-wipe-x { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes m-logo-wipe-y { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes m-logo-iris { from { clip-path: circle(0% at 50% 50%); } to { clip-path: circle(75% at 50% 50%); } }
+@keyframes m-logo-appear { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The real lockup img keeps the wordmark visible from the first frame; only the mark area is
+     handed to the animated overlay, and handed back in one discrete step at the end. */
+  [data-m-intro="play"] [data-motion~="logo-intro"] img {
+    animation: m-logo-hold-img var(--dur-logo) steps(1, end) both;
+  }
+  [data-m-intro="play"] [data-motion~="logo-intro"] .m-logo-mark {
+    animation: m-logo-hold-mark var(--dur-logo) steps(1, end) both;
+  }
+  [data-m-intro="play"] .m-logo-a {
+    animation: m-logo-wipe-x 420ms var(--ease-out) 120ms both;
+  }
+  [data-m-intro="play"] .m-logo-b {
+    animation: m-logo-wipe-y 420ms var(--ease-out) 120ms both;
+  }
+  [data-m-intro="play"] .m-logo-d {
+    animation: m-logo-iris 480ms var(--ease-out) 380ms both;
+  }
+  [data-m-intro="play"] .m-logo-e {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: m-stamp 840ms var(--ease-out) 600ms both;
+  }
+  [data-m-intro="play"] .m-logo-c {
+    animation: m-logo-appear var(--dur-ui) var(--ease-out) 1100ms both;
+  }
+}
+
+/* ---------- Reduced motion: final states, zeroed transitions ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.button, .m-press),
+  :is(.button, .m-press) > [aria-hidden="true"],
+  .m-arrow,
+  :is(.button.secondary, .m-ink)::before {
+    transition: none !important;
+  }
+  :is(.button, .m-press):active,
+  :is(.button, .m-press):hover > [aria-hidden="true"],
+  .m-arrow {
+    transform: none !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

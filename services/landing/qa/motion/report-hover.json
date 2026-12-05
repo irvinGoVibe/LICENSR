@@ -1,0 +1,85 @@
+{
+  "hoverArrow": "matrix(1, 0, 0, 1, 3, 0)",
+  "animations": [
+    {
+      "name": "m-stamp",
+      "type": "CSSAnimation",
+      "duration": 840,
+      "delay": 600,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-hold-mark",
+      "type": "CSSAnimation",
+      "duration": 1500,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-wipe-x",
+      "type": "CSSAnimation",
+      "duration": 420,
+      "delay": 120,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-hold-img",
+      "type": "CSSAnimation",
+      "duration": 1500,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-appear",
+      "type": "CSSAnimation",
+      "duration": 160,
+      "delay": 1100,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-wipe-y",
+      "type": "CSSAnimation",
+      "duration": 420,
+      "delay": 120,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-iris",
+      "type": "CSSAnimation",
+      "duration": 480,
+      "delay": 380,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-line",
+      "type": "CSSAnimation",
+      "duration": 200,
+      "delay": 0,
+      "easing": "linear",
+      "props": ""
+    },
+    {
+      "name": "color",
+      "type": "CSSTransition",
+      "duration": 0,
+      "delay": 40,
+      "easing": "linear",
+      "props": ""
+    },
+    {
+      "name": "transform",
+      "type": "CSSTransition",
+      "duration": 160,
+      "delay": 0,
+      "easing": "cubic-bezier(0.23, 1, 0.32, 1)",
+      "props": ""
+    }
+  ]
+}
