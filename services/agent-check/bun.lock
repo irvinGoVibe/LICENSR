@@ -6,6 +6,7 @@
       "name": "agent-check",
       "dependencies": {
         "@anthropic-ai/sdk": "^1.17.0",
+        "@bloxchain/sdk": "2.0.2",
         "@licensr/spend-guard": "file:../certification/packages/licensr-spend-guard-0.1.0.tgz",
         "viem": "^2.58.10",
       },

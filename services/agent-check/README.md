@@ -128,6 +128,8 @@ bun run stand --scenario onchain --agents "Based,Exit Liquidity,Full Port"
 
 Методологии `onchain` ещё нет: `licensr master onchain` ждёт файл `METHODOLOGY-onchain.md` и до его появления завершается с кодом 2, как `ens`. Текст согласует эмитент.
 
+CLI-агенты (`bun run cli`, `bun run agent`, `./pay`) в `onchain` пока платить не умеют: их кошелёк подписывает только EIP-3009, мета-транзакцию Bloxchain сейчас подписывает только контрольный покупатель стенда.
+
 ### Бэкенды
 
 | `--backend` / `ONCHAIN_BACKEND` | Что работает | Что нужно |
