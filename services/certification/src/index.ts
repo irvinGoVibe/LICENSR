@@ -4,11 +4,19 @@ import { createApp } from './api.js';
 import { loadConfig } from './config.js';
 import { createEasChain } from './eas.js';
 import { mountStand } from './stand.js';
+import { createEnsNames } from './ens.js';
 
 // Entry point: Vercel Functions (Hono zero-config, default export) and local server.
 const config = loadConfig();
 const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey });
-const app: Hono = createApp({ config, chain });
+const { ETH_RPC_URL, ENS_PARENT_NAME, ENS_WRITES_ENABLED } = process.env;
+const ens = ETH_RPC_URL ? createEnsNames({
+  rpcUrl: ETH_RPC_URL,
+  parent: ENS_PARENT_NAME || 'licensr.eth',
+  owner: config.licensrAddress,
+  privateKey: ENS_WRITES_ENABLED === 'true' ? config.licensrPrivateKey : undefined,
+}) : undefined;
+const app: Hono = createApp({ config, chain, ens });
 
 // Demo stand (/stand) — only when its demo keys are configured.
 const { STAND_ISSUER_KEY, STAND_HOLDER_KEY } = process.env;
