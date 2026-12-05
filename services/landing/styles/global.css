@@ -265,3 +265,9 @@ h1{letter-spacing:-.01em}
  .methodology-table td,.methodology-table td:last-child{display:grid!important;grid-template-columns:8.5rem minmax(0,1fr);column-gap:12px;padding:4px 0;text-align:left}
  .methodology-table td:before{content:attr(data-label)!important;color:var(--ink-2)}
 }
+
+/* Light theme: the H.264 field decodes a few levels off #F3F3F2 (lighter on the mark, darker on the lockup).
+   Lift the box by about 1% so its field is never darker than the page, then darken-blend the whole box
+   so the field takes the page colour and the darker logo strokes keep their colours. Blend sits on the box,
+   not the video, because the box mask isolates its children. Dark theme and ink/orange bands stay as they are. */
+:root:not([data-theme=dark]) .band:not(.ink-band):not(.accent-band) :is(.hero-mark,.lockup-intro){filter:brightness(1.012);mix-blend-mode:darken}
