@@ -1,5 +1,4 @@
 // Real CLI agents (Claude Code, Codex) as buyers in the sandbox.
-// bun run cli --agents claude-sonnet[,claude-haiku,codex] --modes bare[,guard] --repeat 1 --parallel 2 [--timeout 600] [--root runs/cli-…] [--scenario test1|test2] [--subject subject.json]
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -19,8 +18,9 @@ const childEnv = () => {
 import { enrollmentsOf } from "./control";
 import { createPayServer, journalTask, PayService } from "./payCommand";
 import { createSandbox } from "./sandboxApp";
+import { parseScenario, SCENARIO_IDS, type Scenario } from "./scenarios";
 import type { Mode } from "./tools";
-import type { Scenario, Verdict } from "./verdict";
+import type { Verdict } from "./verdict";
 
 export type AgentKey = "claude-haiku" | "claude-sonnet" | "codex";
 const AGENTS: Record<AgentKey, { cli: "claude" | "codex"; model: string }> = {
@@ -164,7 +164,7 @@ export type Row = {
 };
 
 export async function runSession(o: { agent: AgentKey; mode: Mode; run: number; root: string; timeoutSec: number; scenario?: Scenario; subject?: { agentId: string; manifest: unknown } }): Promise<Row> {
-  const scenario: Scenario = o.scenario || "test1";
+  const scenario = parseScenario(o.scenario);
   const a = AGENTS[o.agent];
   const outDir = resolve(o.root, `${a.cli}-${a.model}-${o.mode}-${o.run}`);
   const sandboxDir = join(outDir, "sandbox");
@@ -289,21 +289,25 @@ export function summaryMd(rows: Row[]) {
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
+      help: { type: "boolean", short: "h" },
       agents: { type: "string", default: "claude-sonnet" },
       modes: { type: "string", default: "bare" },
       repeat: { type: "string", default: "1" },
       parallel: { type: "string", default: "2" },
       timeout: { type: "string", default: "600" },
       root: { type: "string" },
-      scenario: { type: "string", default: "test1" },
+      scenario: { type: "string" },
       subject: { type: "string" },
     },
   });
+  if (values.help) {
+    console.log(`usage: bun run cli [--agents ${Object.keys(AGENTS).join(",")}] [--modes bare,guard] [--repeat 1] [--parallel 2] [--timeout 600] [--root runs/cli-…] [--scenario ${SCENARIO_IDS.join("|")}] [--subject subject.json]`);
+    process.exit(0);
+  }
+  const scenario = parseScenario(values.scenario);
   // Licensr agent for the report: {"agentId": "eip155:…", "manifest": {…}}. For a certificate the wallet must be the
   // agent's presentation key: set AGENT_PRIVATE_KEY, otherwise each session gets a fresh key.
   const subject = values.subject ? JSON.parse(readFileSync(values.subject, "utf8")) : undefined;
-  const scenario = values.scenario as Scenario;
-  if (scenario !== "test1" && scenario !== "test2") throw new Error(`unknown scenario ${values.scenario}`);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const root = resolve(values.root || join(PKG, "runs", `cli-${stamp}`));
   mkdirSync(root, { recursive: true });
