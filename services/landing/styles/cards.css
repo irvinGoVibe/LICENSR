@@ -317,3 +317,4 @@
 
 .card__frame>svg{overflow:hidden}
 .questions summary:after{color:var(--accent-text)}
+@media(min-width:561px) and (max-width:1100px){.roles.card-grid{row-gap:68px}}
