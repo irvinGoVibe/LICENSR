@@ -20,7 +20,7 @@ const ens = ETH_RPC_URL ? createEnsNames({
 const app: Hono = createApp({
   config, chain, ens,
   manifestStores: {
-    private: blobStore('private', process.env.PRIVATE_MANIFEST_BLOB_TOKEN),
+    private: blobStore('private', process.env.PRIVATE_MANIFEST_READ_WRITE_TOKEN),
     public: blobStore('public', process.env.BLOB_READ_WRITE_TOKEN),
   },
   cronSecret: process.env.CRON_SECRET,

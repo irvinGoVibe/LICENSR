@@ -146,7 +146,7 @@ https://licensr-certification.vercel.app/stand — страница «Licensr Ce
 ### Хранение манифестов в STORY-0005
 
 Для выпуска [STORY-0005](../stories/story-0005-manifest-publication.md) нужны два
-отдельных хранилища Vercel Blob. `PRIVATE_MANIFEST_BLOB_TOKEN` даёт доступ к
+отдельных хранилища Vercel Blob. `PRIVATE_MANIFEST_READ_WRITE_TOKEN` даёт доступ к
 закрытым манифестам, профилям и операциям выпуска. `BLOB_READ_WRITE_TOKEN` даёт
 доступ к публичным копиям, записанным после подтверждения EAS. Настройка среды
 хранится в [`.env.example`](../../../services/certification/.env.example).

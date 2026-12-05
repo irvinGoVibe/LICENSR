@@ -20,7 +20,7 @@ const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddr
 const app = createApp({
   config, chain,
   manifestStores: {
-    private: blobStore('private', requireEnv('PRIVATE_MANIFEST_BLOB_TOKEN')),
+    private: blobStore('private', requireEnv('PRIVATE_MANIFEST_READ_WRITE_TOKEN')),
     public: blobStore('public', requireEnv('BLOB_READ_WRITE_TOKEN')),
   },
 });
