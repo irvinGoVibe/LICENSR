@@ -37,3 +37,13 @@ The [engraved WebPs](../public/images/engraved/) carry explicit `-light` and `-d
 | `proof-seal` | Certificate and abstract hash notches | 1600 × 1200, ≤110 KB | Proof certificate section, next to the live record |
 
 Use the [engraving QA report](../qa/imagery/w8-engraving-report.md) for the palette, source comparisons at 400%, and side-by-side comparison with the earlier images.
+
+### Horizontal Licensr logo in concrete
+
+Use the full horizontal logobook lockup and follow the orange regions of the master SVG. Inlay the entry flag, upper route, downward arrowhead and four-point star inside the rosette in orange. Use dark pigment for the other paths. The concrete catches soft light along the lower-right edges of the cut.
+
+The wide `logo-concrete-band-{light,dark}.webp` exports are 2400 × 1029 with the lockup centered at 55% of the width. The dark band fades to `#000` at all four edges. The `logo-concrete-{light,dark}.webp` exports are 1600 × 1200 with a centered lockup.
+
+Position [`logo-concrete-route.svg`](../public/images/engraved/logo-concrete-route.svg) over the wide WebP in the same 2400:1029 image box. The SVG viewBox `0 0 2400 1029` puts one user unit at one source pixel. Both layers must use the same scale and crop. For a drawn reveal, animate a mask over `#route` and reveal `#arrowhead` at the end. The separate entry flag is a static cue in the photograph. For inline use, set `--logo-concrete-accent` to the theme orange. The standalone SVG defaults to `#FF650F`.
+
+See the [logo engraving QA report](../qa/imagery/logo-concrete-report.md) for the asset sizes, overlay registration and 400% comparison.
