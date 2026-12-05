@@ -81,6 +81,8 @@ export const STAND_PAGE = String.raw`<!doctype html>
   .help { font-size: 12px; color: var(--muted); margin-top: 6px; }
   input, select, textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: 16px/1.3 var(--font); transition: border-color 150ms ease, box-shadow 150ms ease; }
   input.mono, textarea.mono { font: 13px/1.3 var(--mono); }
+  .manifest-consent { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .manifest-consent input { width: 16px; height: 16px; min-height: 0; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--primary); }
   input:hover, select:hover, textarea:hover { border-color: var(--muted); }
   input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, tr.row:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   select:disabled { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
@@ -329,9 +331,11 @@ export const STAND_PAGE = String.raw`<!doctype html>
         <input id="presentationKey" class="mono" placeholder="0x…" spellcheck="false" required>
       </div>
       <div class="field">
-        <label for="manifest">Agent manifest v0 (JSON)<span class="req" aria-hidden="true">*</span></label>
+        <label for="manifest">Agent manifest (JSON)<span class="req" aria-hidden="true">*</span></label>
         <textarea id="manifest" class="mono" rows="8" spellcheck="false" aria-describedby="manifest-help" required></textarea>
-        <div class="help" id="manifest-help">The service computes the agent version (codeDigest) from it. The certificant wallet signs consent to the issuance with the demo holder key.</div>
+        <div class="help" id="manifest-help">This JSON becomes public after the certificate is confirmed. Include only data safe to publish. A change to the code or settings described here requires a new assessment for the changed version.</div>
+        <div class="help mono" id="manifest-digest" aria-live="polite"></div>
+        <label class="manifest-consent"><input type="checkbox" id="manifest-publication-consent" required> I agree to publish this manifest after issuance.</label>
       </div>
       <fieldset class="field" style="border:0;padding:0;margin-top:16px">
         <legend class="label">Scores</legend>
@@ -639,6 +643,9 @@ export const STAND_PAGE = String.raw`<!doctype html>
     var p = $('picked-master'); p.textContent = '';
     p.appendChild(el('div', 'title', 'Under ' + m.assessmentId + ' v' + m.assessmentVersion + ' · ' + scopeName(m.scope)));
     p.appendChild(addrLine(m.uid, 'master certificate UID'));
+    p.appendChild(link('/master-certificates/' + m.uid + '/manifest-profile', 'Manifest format and generator'));
+    $('manifest-digest').textContent = '';
+    $('manifest-publication-consent').checked = false;
     var box = $('results-list'); box.textContent = '';
     if (!m.criteria.length) box.appendChild(emptyBox('This master certificate has no fields.'));
     m.criteria.forEach(function (c) {
@@ -777,26 +784,53 @@ export const STAND_PAGE = String.raw`<!doctype html>
       showWrite('out-master', 'Master certificate revoked', r);
       if (r.ok) { state.masters.forEach(function (m) { if (m.uid === uid) m.revoked = true; }); saveMasters(); renderIssuer(); }
     },
-    agent: async function () {
-      var m = pickedMaster();
-      if (!need(m, 'out-agent', 'Pick a master certificate first.')) return;
-      var key = $('presentationKey').value.trim(), agentId = $('agentId').value.trim(), manifest = null;
-      try { manifest = JSON.parse($('manifest').value); } catch (e) { manifest = null; }
-      if (!need(agentId, 'out-agent', 'Enter the agent name.')) { $('agentId').focus(); return; }
-      if (!need(isAddr(key), 'out-agent', 'Certificant wallet must be 0x followed by 40 hex characters.')) { $('presentationKey').focus(); return; }
-      if (!need(manifest && typeof manifest === 'object', 'out-agent', 'Agent manifest must be a JSON object.')) { $('manifest').focus(); return; }
-      var body = await signed('agent', {
-        masterCertificateUid: m.uid,
-        report: { assessmentId: m.assessmentId, assessmentVersion: m.assessmentVersion, agentId: agentId, outcome: $('outcome').value },
-        agentId: agentId, manifest: manifest, presentationKey: key, results: readResults(), expiresAt: expiresAt('agent-exp')
-      });
-      if (!body) { showError('out-agent', 'Signing failed. See the activity log.'); return; }
+    agent: async function (button) {
+      var body = state.pendingAgentRequest;
+      if (!body) {
+        var m = pickedMaster();
+        if (!need(m, 'out-agent', 'Pick a master certificate first.')) return;
+        var key = $('presentationKey').value.trim(), agentId = $('agentId').value.trim(), manifest = null;
+        var manifestInput = $('manifest').value;
+        try { manifest = JSON.parse(manifestInput); } catch (e) { manifest = null; }
+        if (!need(agentId, 'out-agent', 'Enter the agent name.')) { $('agentId').focus(); return; }
+        if (!need(isAddr(key), 'out-agent', 'Certificant wallet must be 0x followed by 40 hex characters.')) { $('presentationKey').focus(); return; }
+        if (!need(manifest && typeof manifest === 'object', 'out-agent', 'Agent manifest must be a JSON object.')) { $('manifest').focus(); return; }
+        var checked = await call('POST', '/master-certificates/' + m.uid + '/manifest-profile/validate', { manifest: manifest });
+        if (!checked.ok) { showError('out-agent', (checked.json.error || {}).message || 'Manifest validation failed.'); return; }
+        if (!need($('manifest').value === manifestInput && pickedMaster() === m, 'out-agent', 'The manifest or assessment changed. Review it and try again.')) return;
+        $('manifest-digest').textContent = 'Version ' + checked.json.codeDigest;
+        if (!need($('manifest-publication-consent').checked, 'out-agent', 'Confirm publication of this manifest.')) {
+          $('manifest-publication-consent').focus(); return;
+        }
+        body = await signed('agent', {
+          masterCertificateUid: m.uid,
+          report: { assessmentId: m.assessmentId, assessmentVersion: m.assessmentVersion, agentId: agentId, outcome: $('outcome').value },
+          agentId: agentId, manifest: manifest, presentationKey: key, results: readResults(), expiresAt: expiresAt('agent-exp')
+        });
+        if (!body) { showError('out-agent', 'Signing failed. See the activity log.'); return; }
+        state.pendingAgentRequest = body;
+      }
+      if (button) button.textContent = 'Check issuance';
       var r = await call('POST', '/agent-certificates', body);
+      if (r.status === 202) {
+        var pending = $('out-agent'); pending.textContent = '';
+        pending.appendChild(el('p', 'help', 'Waiting for the certificate transaction to confirm.'));
+        if (r.json.txHash) pending.appendChild(link(TX_SCAN + r.json.txHash, 'View transaction'));
+        return;
+      }
+      if (r.ok || r.status < 500 || (r.json.error || {}).code === 'issuance_failed') {
+        state.pendingAgentRequest = null;
+        if (button) button.textContent = 'Issue agent certificate';
+      }
       showWrite('out-agent', 'Agent certificate issued', r);
       if (!r.ok) return;
       state.agent = r.json.uid; store.set('agent', r.json.uid);
       $('verify-uid').value = r.json.uid;
       var out = $('out-agent'), acts = el('div', 'actions');
+      out.firstChild.appendChild(addrLine(r.json.codeDigest, 'Certified version'));
+      if (r.json.manifestPublication === 'published')
+        acts.appendChild(link('/manifests/' + r.json.codeDigest, 'Public manifest'));
+      else out.firstChild.appendChild(el('p', 'help', 'Manifest publication is pending.'));
       var go = el('button', 'btn btn-secondary btn-sm', 'Verify it now'); go.type = 'button'; go.dataset.act = 'verify-now';
       var rv = el('button', 'btn btn-danger btn-sm', 'Revoke'); rv.type = 'button'; rv.dataset.act = 'revoke-agent'; rv.dataset.danger = '1';
       acts.appendChild(go); acts.appendChild(rv);
@@ -864,7 +898,7 @@ export const STAND_PAGE = String.raw`<!doctype html>
       out.appendChild(head);
       if (v.reason) out.appendChild(el('div', 'help', v.reason));
       var info = el('div', 'tbl-wrap'), t = el('table'), tb = el('tbody');
-      [['Agent', v.agent.agentId || '—'], ['Scope', scopeName(v.scope)],
+      [['Agent', v.agent.agentId || '—'], ['Certified version', v.agent.codeDigest || '—'], ['Scope', scopeName(v.scope)],
        ['Assessment', v.assessment ? v.assessment.id + ' v' + v.assessment.version : '—'],
        ['Issuer', v.issuer || '—'], ['Certificant', v.agent.presentationKey]].forEach(function (p) {
         var tr = el('tr'), th = el('th', '', p[0]); th.scope = 'row';
@@ -872,6 +906,9 @@ export const STAND_PAGE = String.raw`<!doctype html>
         tr.appendChild(th); tr.appendChild(td); tb.appendChild(tr);
       });
       t.appendChild(tb); info.appendChild(t); out.appendChild(info);
+      out.appendChild(el('p', 'help', 'This certificate covers the version shown above. Changes to code or settings in its manifest require a new assessment.'));
+      if (v.agent.manifestMatches === true) out.appendChild(link('/manifests/' + v.agent.codeDigest, 'Download verified manifest'));
+      else if (v.agent.manifestMatches === false) out.appendChild(el('p', 'help', 'The published manifest does not match this certificate.'));
       var crit = (v.assessment && v.assessment.criteria) || [], res = v.agent.results || {};
       if (crit.length) {
         var w = el('div', 'tbl-wrap'), st = el('table'), thead = el('thead'), hr = el('tr'), body = el('tbody');
@@ -925,6 +962,10 @@ export const STAND_PAGE = String.raw`<!doctype html>
   }
 
   /* ---------- wiring ---------- */
+  $('manifest').addEventListener('input', function () {
+    $('manifest-digest').textContent = '';
+    $('manifest-publication-consent').checked = false;
+  });
   function busy(b, on) { if (!b) return; b.setAttribute('aria-busy', on ? 'true' : 'false'); b.disabled = on; }
   async function run(fn, b) {
     if (!state.signedIn && fn !== connect && b && b.dataset.act !== 'verify' && b.dataset.act !== 'verify-now') {

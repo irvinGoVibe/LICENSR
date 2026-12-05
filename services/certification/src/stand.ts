@@ -42,7 +42,7 @@ export function mountStand(app: Hono, { config, chain, issuerKey, holderKey }: S
    */
   async function agentFields(fields: Record<string, unknown>, issuerAddress: string) {
     const f = fields as unknown as AgentFields;
-    if (manifestError(f.manifest)) return f; // the API answers 400 manifest_invalid
+    if (manifestError(f.manifest, true)) return f; // The API also checks the issuer's profile.
     const codeDigest = manifestDigest(f.manifest);
     const consent = await signHolderConsent(holder, {
       masterCertificateUid: f.masterCertificateUid,

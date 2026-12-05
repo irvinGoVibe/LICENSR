@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "DOC-0005", "DOC-0006"]
+related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 ---
 
 # Развёртывание и эксплуатация сервиса сертификации
@@ -136,6 +136,21 @@ https://licensr-certification.vercel.app/stand — страница «Licensr Ce
 - **Проверка работоспособности:** `GET /certificates/:uid/verify` для известного тестового сертификата.
 - **Деплой:** push ветки → preview; merge в `main` → staging. Откат — Promote предыдущего деплоя в Vercel.
   Записи EAS при откате не откатываются.
+
+### Хранение манифестов в STORY-0005
+
+Для выпуска [STORY-0005](../stories/story-0005-manifest-publication.md) нужны два
+отдельных хранилища Vercel Blob. `PRIVATE_MANIFEST_BLOB_TOKEN` даёт доступ к
+закрытым манифестам, профилям и операциям выпуска. `BLOB_READ_WRITE_TOKEN` даёт
+доступ к публичным копиям, записанным после подтверждения EAS. Настройка среды
+хранится в [`.env.example`](../../../services/certification/.env.example).
+
+В production `vercel.json` запускает повтор публикаций ежедневно в 03:00 UTC
+с авторизацией через `CRON_SECRET`. Срочный повтор можно запустить вызовом
+`GET /internal/manifest-publication/retry` с действующим админ-токеном или повтором
+исходного подписанного запроса. Повтор после подтверждения использует тот же UID.
+При откате сохранять приватное и публичное хранилища. Настройка Cron и Blob в Vercel
+для STORY-0005 требует проверки при выпуске.
 
 ## Основания и ограничения
 Выбор Vercel согласован в сессии 04.12.2026. Лимиты функций, регион и настройки

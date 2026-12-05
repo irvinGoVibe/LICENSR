@@ -4,19 +4,26 @@
 // ISSUER_PRIVATE_KEY is optional (random key if empty; the issuer needs no ETH).
 // Usage: npm run e2e
 import 'dotenv/config';
-import { Wallet } from 'ethers';
+import { Wallet, hexlify, randomBytes } from 'ethers';
 import { createApp } from '../src/api.js';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, requireEnv } from '../src/config.js';
 import { createEasChain } from '../src/eas.js';
 import { signHolderConsent } from '../src/consent.js';
 import { signAgent, signMaster, signRevocation } from '../src/issuer.js';
-import { manifestDigest, type Manifest } from '../src/manifest.js';
+import { digestManifestText, manifestDigest, type Manifest } from '../src/manifest.js';
+import { blobStore } from '../src/manifest-store.js';
 import { agentAttestParams, type AgentFields, type MasterFields } from '../src/requests.js';
 import { issuerSigner } from './common.js';
 
 const config = loadConfig();
 const chain = createEasChain({ rpcUrl: config.rpcUrl, easAddress: config.easAddress, privateKey: config.licensrPrivateKey });
-const app = createApp({ config, chain });
+const app = createApp({
+  config, chain,
+  manifestStores: {
+    private: blobStore('private', requireEnv('PRIVATE_MANIFEST_BLOB_TOKEN')),
+    public: blobStore('public', requireEnv('BLOB_READ_WRITE_TOKEN')),
+  },
+});
 const issuer = process.env.ISSUER_PRIVATE_KEY ? new Wallet(process.env.ISSUER_PRIVATE_KEY) : Wallet.createRandom();
 const stranger = Wallet.createRandom();
 const holder = Wallet.createRandom();
@@ -45,7 +52,7 @@ async function call(method: string, path: string, body?: unknown, admin = false)
 
 const manifest: Manifest = {
   model: { provider: 'anthropic', snapshot: 'e2e-model-snapshot' }, systemPromptHash: h('1'), tools: [{ name: 'e2e-tool', version: '1.0' }],
-  knowledge: [], orchestrationHash: h('2'), config: {}, permissions: [],
+  knowledge: [], orchestrationHash: hexlify(randomBytes(32)), config: {}, permissions: [],
 };
 const digest = manifestDigest(manifest);
 const report = (outcome: string) => ({ assessmentId: 'e2e-assessment', assessmentVersion: '1.0', agentId: 'e2e-agent', codeDigest: digest, outcome });
@@ -64,14 +71,29 @@ async function agentBody(f: AgentFields, consentBy = holder) {
   return { ...(await signAgent(await sign(), f)), ...consent };
 }
 
+async function issueAgent(f: AgentFields) {
+  const body = await agentBody(f);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const issued = await call('POST', '/agent-certificates', body);
+    if (issued.status === 201 && issued.json.manifestPublication === 'published') return issued.json;
+    if (issued.status !== 202 && issued.status !== 201)
+      throw new Error(`Agent issuance returned ${issued.status}`);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  throw new Error('Agent issuance or manifest publication remained pending');
+}
+
 async function chainOf(expiresAt = 0) {
   const acc = await call('POST', '/accreditations', { issuer: issuer.address, methodologyId: 'e2e-methodology', scope: 'e2e-scope-A', expiresAt }, true);
   const master = await call('POST', '/master-certificates', await signMaster(await sign(), masterFields(acc.json.uid, expiresAt)));
-  const agent = await call('POST', '/agent-certificates', await agentBody(agentFields(master.json.uid, 'passed', expiresAt)));
-  return { accUid: acc.json.uid as string, masterUid: master.json.uid as string, agentUid: agent.json.uid as string };
+  const agent = await issueAgent(agentFields(master.json.uid, 'passed', expiresAt));
+  return { accUid: acc.json.uid as string, masterUid: master.json.uid as string, agentUid: agent.uid as string };
 }
 
 console.log(`Licensr ${config.licensrAddress}, issuer ${issuer.address}`);
+const manifestRoute = `/manifests/${digest}`;
+const beforeIssue = await app.request(manifestRoute);
+if (beforeIssue.status !== 404) throw new Error(`Expected an unused digest, got ${beforeIssue.status}`);
 
 // Expiring chain first, so the wait overlaps with the rest of the scenario.
 const expiring = await chainOf(now() + 60);
@@ -81,6 +103,9 @@ let v = await call('GET', `/certificates/${main.agentUid}/verify`);
 check('ac-full-chain-valid', v.json.status === 'valid', `agent ${main.agentUid} → ${v.json.status}`);
 check('STORY-0002/ac-digest-from-manifest', v.json.agent.codeDigest === digest, `codeDigest ${v.json.agent.codeDigest}, manifestDigest ${digest}`);
 check('STORY-0002/ac-holder-consent', v.json.agent.presentationKey === holder.address, `recipient ${v.json.agent.presentationKey}, holder ${holder.address}`);
+const publicManifest = await app.request(manifestRoute);
+check('STORY-0005/ac-manifest-stored', publicManifest.status === 200 && digestManifestText(await publicManifest.text()) === digest, `public manifest ${digest}: ${publicManifest.status}`);
+check('STORY-0005/ac-verify-returns-manifest', v.json.agent.manifestMatches === true, `certificate ${main.agentUid}, matches=${v.json.agent.manifestMatches}`);
 
 const foreignKey = await call('POST', '/agent-certificates', await agentBody(agentFields(main.masterUid), stranger));
 check(
@@ -119,9 +144,9 @@ await call('POST', '/revocations', await signRevocation(await sign(), uids.agent
 v = await call('GET', `/certificates/${main.agentUid}/verify`);
 check('ac-revoked-agent', v.json.status === 'revoked' && v.json.failedLink === 'agent', `${v.json.status}/${v.json.failedLink}`);
 
-const second = await call('POST', '/agent-certificates', await agentBody(agentFields(main.masterUid)));
+const second = await issueAgent(agentFields(main.masterUid));
 await call('POST', `/accreditations/${main.accUid}/revoke`, {}, true);
-v = await call('GET', `/certificates/${second.json.uid}/verify`);
+v = await call('GET', `/certificates/${second.uid}/verify`);
 check('ac-revoked-chain', v.json.status === 'revoked' && v.json.failedLink === 'accreditation', `${v.json.status}/${v.json.failedLink}`);
 
 const revokedAcc = await call('POST', '/master-certificates', await signMaster(await sign(), masterFields(main.accUid)));

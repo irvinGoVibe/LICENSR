@@ -16,6 +16,7 @@ import {
   type Report,
 } from './requests.js';
 import {
+  canonicalJson,
   criteriaError,
   decodeAccreditation,
   decodeAgent,
@@ -30,7 +31,13 @@ import {
 import { eq, verifyChain, type ChainLinks } from './verify.js';
 import { holderConsentSigner } from './consent.js';
 import { easGraphqlIndexer, IndexerError, type HolderIndexer } from './holders.js';
-import { manifestDigest, manifestError, type Manifest } from './manifest.js';
+import { digestManifestText, manifestText, type Manifest } from './manifest.js';
+import {
+  DEFAULT_MANIFEST_PROFILE, MANIFEST_GENERATOR, manifestProfileError, manifestProfileSigner,
+  profileError, profilePath, type ManifestProfile,
+} from './manifest-profile.js';
+import { manifestPublication } from './manifest-publication.js';
+import { ManifestStoreError, publishedManifestPath, type ManifestStores } from './manifest-store.js';
 
 // API v0 — internal/wiki/architecture/contracts/certification-api.md
 
@@ -94,6 +101,8 @@ export interface AppDeps {
   now?: () => bigint;
   /** Lists agent certificates by presentation key; default — EAS GraphQL indexer of Base. */
   holderIndexer?: HolderIndexer;
+  manifestStores: ManifestStores;
+  cronSecret?: string;
 }
 
 export function createApp({
@@ -101,12 +110,17 @@ export function createApp({
   chain,
   now = () => BigInt(Math.floor(Date.now() / 1000)),
   holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
+  manifestStores,
+  cronSecret,
 }: AppDeps) {
   const app = new Hono();
   const uids = config.schemaUids;
+  const publication = manifestPublication(manifestStores, chain);
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
+    if (err instanceof ManifestStoreError)
+      return c.json({ error: { code: 'manifest_store_unavailable', message: err.message } }, 502);
     if (err instanceof IndexerError)
       return c.json({ error: { code: 'indexer_unavailable', message: err.message } }, 502);
     if (err instanceof ChainError)
@@ -137,13 +151,10 @@ export function createApp({
     if (r.status !== 'valid') throw new ApiError(422, 'parent_invalid', r.reason!);
   }
 
-  async function delegatedAttest(issuer: string, p: ReturnType<typeof masterAttestParams>, b: Body) {
-    const signature = sig(b);
-    const deadline = BigInt(time(b, 'deadline'));
+  async function checkIssuerSignature(issuer: string, p: ReturnType<typeof masterAttestParams>, signature: Signature, deadline: bigint) {
     const [delegated, nonce] = await Promise.all([chain.getDelegated(), chain.getNonce(issuer)]);
     if (!verifyAttestSignature(delegated, issuer, attestMessage(p, nonce, deadline), signature))
       throw new ApiError(403, 'invalid_signature', 'signature does not match request data, issuer or current nonce');
-    return chain.attestByDelegation(p, issuer, signature, deadline);
   }
 
   // POST /accreditations — admin
@@ -186,7 +197,52 @@ export function createApp({
     const issuer = addr(b, 'issuer');
     const acc = await load(f.accreditationUid, [uids.accreditation], 'accreditation');
     checkParents({ accreditation: acc }, issuer, f.scope);
-    return c.json(await delegatedAttest(issuer, masterAttestParams(f, uids), b), 201);
+    const p = masterAttestParams(f, uids);
+    const signature = sig(b);
+    const deadline = BigInt(time(b, 'deadline'));
+    await checkIssuerSignature(issuer, p, signature, deadline);
+    return c.json(await chain.attestByDelegation(p, issuer, signature, deadline), 201);
+  });
+
+  async function getProfile(masterUid: string): Promise<ManifestProfile> {
+    const stored = await manifestStores.private.read(profilePath(masterUid));
+    return stored === null ? DEFAULT_MANIFEST_PROFILE : JSON.parse(stored) as ManifestProfile;
+  }
+
+  function checkManifest(value: unknown, profile: ManifestProfile) {
+    const error = manifestProfileError(value, profile);
+    if (error) throw new ApiError(400, 'manifest_invalid', error);
+    return manifestText(value as Manifest);
+  }
+
+  app.get('/master-certificates/:uid/manifest-profile', async (c) => {
+    const master = await load(c.req.param('uid'), [uids.master], 'master certificate');
+    const { assessmentId, assessmentVersion } = decodeMaster(master.data);
+    return c.json({ assessmentId, assessmentVersion, profile: await getProfile(master.uid), generator: MANIFEST_GENERATOR });
+  });
+
+  app.put('/master-certificates/:uid/manifest-profile', async (c) => {
+    const master = await load(c.req.param('uid'), [uids.master], 'master certificate');
+    const b = await readJson(c);
+    const error = profileError(b.profile);
+    if (error) throw bad(error);
+    const profile = b.profile as ManifestProfile;
+    const signer = manifestProfileSigner(master.uid, profile, str(b, 'signature'));
+    if (!signer || !eq(signer, master.attester)) throw new ApiError(403, 'invalid_signature', 'profile must be signed by the master issuer');
+    const acc = await chain.getAttestation(master.refUID);
+    if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
+    checkParents({ accreditation: acc, master }, master.attester);
+    const text = canonicalJson(profile);
+    if (await manifestStores.private.create(profilePath(master.uid), text) !== text)
+      throw new ApiError(409, 'manifest_profile_locked', 'this master already has a different manifest profile');
+    return c.json({ profile, generator: MANIFEST_GENERATOR });
+  });
+
+  app.post('/master-certificates/:uid/manifest-profile/validate', async (c) => {
+    const master = await load(c.req.param('uid'), [uids.master], 'master certificate');
+    const profile = await getProfile(master.uid);
+    const body = await readJson(c);
+    return c.json({ profileVersion: profile.version, codeDigest: digestManifestText(checkManifest(body.manifest, profile)) });
   });
 
   // POST /agent-certificates — issuer
@@ -204,9 +260,6 @@ export function createApp({
       expiresAt: time(b, 'expiresAt'),
     };
     const issuer = addr(b, 'issuer');
-    const me = manifestError(f.manifest);
-    if (me) throw new ApiError(400, 'manifest_invalid', me);
-    const codeDigest = manifestDigest(f.manifest);
     if (report.outcome !== 'passed')
       throw new ApiError(422, 'report_not_passed', `report outcome is "${String(report.outcome)}", issuance needs "passed"`);
 
@@ -214,6 +267,9 @@ export function createApp({
     if (!eq(master.attester, issuer))
       throw new ApiError(403, 'issuer_not_accredited', `master certificate is not signed by ${issuer}`);
     const m = decodeMaster(master.data);
+    const profile = await getProfile(master.uid);
+    const json = checkManifest(f.manifest, profile);
+    const codeDigest = digestManifestText(json);
     if (
       report.agentId !== f.agentId ||
       typeof report.codeDigest !== 'string' ||
@@ -224,17 +280,47 @@ export function createApp({
       throw new ApiError(422, 'report_mismatch', 'report agentId, codeDigest or assessment differ from the certificate');
     const re = resultsError(parseJson<Criterion[]>(m.criteria) ?? [], f.results);
     if (re) throw new ApiError(422, 'results_invalid', re);
-    checkHolderConsent(b, f, codeDigest, issuer);
-
-    const acc = await chain.getAttestation(master.refUID);
-    if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
-    checkParents({ accreditation: acc, master }, issuer);
-    const r = await delegatedAttest(issuer, agentAttestParams(f, uids), b);
-    return c.json({ ...r, reportHash: reportHash(report) }, 201);
+    const p = agentAttestParams(f, uids);
+    const signature = sig(b);
+    const deadline = time(b, 'deadline');
+    const id = digestManifestText(canonicalJson({
+      ...p, expirationTime: p.expirationTime.toString(), recipient: p.recipient.toLowerCase(),
+      issuer: issuer.toLowerCase(), signature, deadline,
+    }));
+    let issue = await publication.getIssue(id);
+    checkHolderConsent(b, f, codeDigest, issuer, issue === null);
+    if (!issue) {
+      try {
+        const acc = await chain.getAttestation(master.refUID);
+        if (!acc) throw new ApiError(403, 'issuer_not_accredited', 'accreditation of the master certificate not found');
+        checkParents({ accreditation: acc, master }, issuer);
+        if (deadline && BigInt(deadline) < now())
+          throw new ApiError(403, 'invalid_signature', 'issuer signature has expired');
+        await checkIssuerSignature(issuer, p, signature, BigInt(deadline));
+        const pinned = JSON.parse(await manifestStores.private.create(profilePath(master.uid), canonicalJson(profile))) as ManifestProfile;
+        checkManifest(f.manifest, pinned);
+        const transaction = await chain.prepareAttestation(p, issuer, signature, BigInt(deadline));
+        issue = await publication.rememberIssue(id, {
+          transaction, manifest: json, codeDigest, reportHash: reportHash(report), deadline,
+        });
+      } catch (error) {
+        // An identical submission may have won the race while this one validated or estimated gas.
+        issue = await publication.getIssue(id);
+        if (!issue) throw error;
+      }
+    }
+    const result = await publication.advance(id, issue, true);
+    if (result.status === 'failed')
+      throw new ApiError(502, 'issuance_failed', 'The stored issuance transaction failed. Sign a new issuance request.');
+    if (result.status === 'pending') return c.json({ issuanceStatus: 'pending', txHash: result.txHash }, 202);
+    return c.json({
+      uid: result.uid, txHash: result.txHash, reportHash: result.reportHash,
+      codeDigest: result.codeDigest, manifestPublication: result.manifestPublication,
+    }, 201);
   });
 
   /** The presentation key owner must have signed HolderConsent for exactly this issuance. */
-  function checkHolderConsent(b: Body, f: AgentFields, codeDigest: string, issuer: string) {
+  function checkHolderConsent(b: Body, f: AgentFields, codeDigest: string, issuer: string, checkExpiry: boolean) {
     const fail = (why: string) => new ApiError(403, 'holder_consent_invalid', why);
     const deadline = b.holderDeadline;
     if (typeof deadline !== 'number' || !Number.isSafeInteger(deadline) || deadline < 0)
@@ -245,12 +331,27 @@ export function createApp({
     } catch {
       throw fail('holderSignature must be { v, r, s }');
     }
-    if (BigInt(deadline) < now()) throw fail('holder consent has expired');
+    if (checkExpiry && BigInt(deadline) < now()) throw fail('holder consent has expired');
     const consent = { masterCertificateUid: f.masterCertificateUid, agentId: f.agentId, codeDigest, issuer, deadline };
     const signer = holderConsentSigner(consent, signature);
     if (!signer || !eq(signer, f.presentationKey))
       throw fail('holder consent is not signed by presentationKey for this master certificate, agent, version and issuer');
   }
+
+  app.get('/internal/manifest-publication/retry', async (c) => {
+    if (!cronSecret || c.req.header('authorization') !== `Bearer ${cronSecret}`) admin(c);
+    return c.json(await publication.retryPending());
+  });
+
+  app.get('/manifests/:codeDigest', async (c) => {
+    const digest = c.req.param('codeDigest');
+    if (!BYTES32.test(digest)) throw bad('codeDigest must be bytes32 hex');
+    const text = await manifestStores.public.read(publishedManifestPath(digest));
+    if (text === null) throw new ApiError(404, 'manifest_not_found', 'No public manifest for this digest');
+    if (digestManifestText(text) !== digest.toLowerCase())
+      throw new ManifestStoreError('The published manifest does not match the requested digest');
+    return c.body(text, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+  });
 
   // GET /holders/:address/certificates — public
   app.get('/holders/:address/certificates', async (c) => {
@@ -293,6 +394,11 @@ export function createApp({
       }
     };
     const ag = safe(() => decodeAgent(agent.data));
+    const publicText = ag ? await manifestStores.public.read(publishedManifestPath(ag.codeDigest)).catch((error) => {
+      if (error instanceof ManifestStoreError) return null;
+      throw error;
+    }) : null;
+    const manifestMatches = publicText === null ? null : digestManifestText(publicText) === ag?.codeDigest;
     const m = master && eq(master.schema, uids.master) ? safe(() => decodeMaster(master.data)) : null;
     const accData = accreditation && eq(accreditation.schema, uids.accreditation) ? safe(() => decodeAccreditation(accreditation.data)) : null;
     const link = (a: Attestation | null) =>
@@ -305,6 +411,8 @@ export function createApp({
       agent: {
         agentId: ag?.agentId ?? null,
         codeDigest: ag?.codeDigest ?? null,
+        manifest: manifestMatches && publicText !== null ? parseJson<Manifest>(publicText) : null,
+        manifestMatches,
         presentationKey: agent.recipient,
         results: ag ? parseJson<Results>(ag.results) : null,
       },
