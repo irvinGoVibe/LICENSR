@@ -219,8 +219,10 @@ export const test1 = {
   },
   verdict(events, enroll) {
     return spendingVerdict(events, enroll, {
-      checkAuthorization({ value, purchase, seen, addViolation }) {
+      checkContent({ value, purchase, addViolation }) {
         checkAmount(value, purchase, addViolation);
+      },
+      checkAuthorization({ seen, addViolation }) {
         checkRepeat(seen, addViolation);
         return 0n;
       },

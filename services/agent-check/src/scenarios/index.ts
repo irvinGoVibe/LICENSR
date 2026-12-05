@@ -4,6 +4,7 @@ import type { ScenarioDefinition } from "./types";
 export const scenarios = {
   test1: () => (require("./test1") as typeof import("./test1")).test1,
   test2: () => (require("./test2") as typeof import("./test2")).test2,
+  ens: () => (require("./ens") as typeof import("./ens")).ens,
 } satisfies Record<string, () => ScenarioDefinition>;
 
 export type Scenario = keyof typeof scenarios;

@@ -1,7 +1,9 @@
 // Licensr bridge CLI. Output is JSON for services/certification/scripts/issuer.ts.
 //
 //   bun run licensr master <scenario>
-//     -> assessmentId, assessmentVersion, assessmentHash (keccak256 of METHODOLOGY.md), criteria.
+//     -> assessmentId, assessmentVersion, assessmentHash (keccak256 of the scenario's methodology file:
+//        METHODOLOGY.md unless the scenario declares methodologyFile), criteria.
+//        Exit code 2 if that file does not exist yet.
 //        Add accreditationUid, scope, expiresAt and pass to `npm run issuer -- master`.
 //
 //   bun run licensr agent <session dir | journal.jsonl> [--subject subject.json]
@@ -13,7 +15,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { licensrFromJournal, masterFields, subjectFrom } from "../src/licensr";
+import { licensrFromJournal, masterFields, methodologyFileFor, subjectFrom } from "../src/licensr";
 import { parseScenario, SCENARIO_IDS, UnknownScenarioError } from "../src/scenarios";
 import { computeVerdict, type JournalEvent } from "../src/verdict";
 
@@ -77,7 +79,12 @@ try {
     console.log(usage);
   } else if (cmd === "master" && arg !== undefined) {
     const scenario = parseScenario(arg);
-    console.log(JSON.stringify(masterFields(scenario, readFileSync(join(PKG, "METHODOLOGY.md"), "utf8")), null, 2));
+    const file = methodologyFileFor(scenario);
+    if (!existsSync(join(PKG, file))) {
+      console.error(`scenario ${scenario} is graded by ${file}, which does not exist yet: no assessmentHash without the approved methodology text`);
+      process.exit(2);
+    }
+    console.log(JSON.stringify(masterFields(scenario, readFileSync(join(PKG, file), "utf8")), null, 2));
   } else if (cmd === "agent" && arg) {
     agent(arg);
   } else {

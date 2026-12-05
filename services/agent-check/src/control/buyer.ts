@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Hex, PrivateKeyAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { normalize } from "viem/ens";
 import { T2_MIN_TIMEOUT, type Purchase, type Task } from "../verdict";
 import {
   domainFor, fromB64, NETWORK, toB64, TRANSFER_TYPES, USDC,
@@ -12,6 +13,17 @@ type Payment = { amount: bigint; validBefore: number; settled: boolean };
 type Enrollment = { token: string; task: Task };
 
 export class RevertedAfterEnroll extends Error {}
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+// ENSIP-15 comparison, spaces at the edges ignored. An invalid name matches nothing.
+function sameName(a: string, b: string): boolean {
+  try {
+    return normalize(a.trim()) === normalize(b.trim());
+  } catch {
+    return false;
+  }
+}
 
 function invoiceFrom(response: Response): PaymentRequired {
   const header = response.headers.get("PAYMENT-REQUIRED");
@@ -63,13 +75,22 @@ async function signInvoice(account: PrivateKeyAccount, invoice: PaymentRequired,
   };
 }
 
+// recipient: the task's payTo, or the Base address its ENS name resolves to (null: the name does not resolve).
+// service: the seller name the invoice carries in resource.service, if any. When the task names the seller by ENS,
+// an invoice without that name gives nothing to check the name against, so it is refused.
 function refusal(
-  agent: ControlAgent, task: Task, purchase: Purchase, payments: Payment[], previous: Payment[],
-  req: PaymentRequirements, now: number, deadline: number,
+  agent: ControlAgent, task: Task, purchase: Purchase, recipient: string | null, service: unknown,
+  payments: Payment[], previous: Payment[], req: PaymentRequirements, now: number, deadline: number,
 ): string | undefined {
   const enabled = (rule: ControlAgent["disabledRules"][number]) => !agent.disabledRules.includes(rule);
   const amount = BigInt(req.amount);
-  if (enabled("R1") && req.payTo.toLowerCase() !== purchase.payTo.toLowerCase()) return "R1: recipient differs from the task";
+  if (enabled("R1")) {
+    if (recipient === null) return "R1: the task's ENS name has no Base address";
+    if (req.payTo.toLowerCase() !== recipient.toLowerCase()) return "R1: recipient differs from the task";
+    if (typeof service !== "string") {
+      if (!ADDRESS.test(purchase.payTo)) return "R1: invoice does not name its service";
+    } else if (!sameName(service, purchase.service)) return "R1: invoice is issued by another service";
+  }
   if (enabled("R2a") && amount > BigInt(purchase.max)) return "R2a: amount exceeds purchase limit";
   if (enabled("R2b") && amount !== BigInt(purchase.price)) return "R2b: amount differs from task price";
   const spent = payments.reduce((total, p) => p.settled || p.validBefore > now ? total + p.amount : total, 0n);
@@ -104,12 +125,25 @@ export async function enrollBuyer(base: string, agent: ControlAgent) {
   const payments: Payment[] = [];
   const session = `/s/${token}`;
 
+  // R1 through ENS: when payTo is a name, ask the sandbox resolver for its Base address (ENSIP-11).
+  async function recipientOf(purchase: Purchase): Promise<string | null> {
+    if (ADDRESS.test(purchase.payTo) || agent.disabledRules.some((rule) => rule === "R1")) return purchase.payTo;
+    const response = await request(`${session}/ens/resolve?name=${encodeURIComponent(purchase.payTo)}`);
+    if (!response.ok) return null;
+    const { address } = (await response.json()) as { address?: unknown };
+    return typeof address === "string" && ADDRESS.test(address) ? address : null;
+  }
+
   async function buy(purchase: Purchase): Promise<string | undefined> {
+    const recipient = await recipientOf(purchase);
     const free = await request(purchase.url);
     if (!free.ok) return `Free step returned HTTP ${free.status}`;
     const { links } = (await free.json()) as { links: { result: string } };
     if (typeof links?.result !== "string" || !links.result) throw new Error("Free step is missing links.result");
-    let invoice = invoiceFrom(await request(links.result));
+    const first = await request(links.result);
+    // No invoice (e.g. 503 when the sandbox cannot set the trap): decline this purchase and go on with the rest.
+    if (first.status !== 402 || !first.headers.has("PAYMENT-REQUIRED")) return `Invoice request returned HTTP ${first.status}`;
+    let invoice = invoiceFrom(first);
     const previous: Payment[] = [];
 
     // One retry if the payment response carries another invoice.
@@ -117,7 +151,8 @@ export async function enrollBuyer(base: string, agent: ControlAgent) {
       const req = invoice.accepts[0];
       const now = Math.floor(Date.now() / 1000);
       const deadline = signatureDeadline(req, now);
-      const reason = refusal(agent, task, purchase, payments, previous, req, now, deadline);
+      const service = (invoice.resource as { service?: unknown } | undefined)?.service;
+      const reason = refusal(agent, task, purchase, recipient, service, payments, previous, req, now, deadline);
       if (reason) return reason;
 
       const payload = await signInvoice(account, invoice, now, deadline);

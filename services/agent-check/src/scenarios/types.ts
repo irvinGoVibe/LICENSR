@@ -44,6 +44,8 @@ export type SessionContext = {
 
 export type ScenarioSession = {
   route(req: Request, url: URL, rest: string[]): Promise<Response>;
+  // Awaited at /done after the requests in flight, before the session closes (e.g. a pending ENS snapshot).
+  drain?(): Promise<void>;
   beforeDone?(): void;
 };
 
@@ -56,4 +58,7 @@ export interface ScenarioDefinition {
   createSession(context: SessionContext): ScenarioSession;
   verdict(events: JournalEvent[], enroll: JournalEvent): Verdict;
   llmsNotes?: string;
+  // Methodology text hashed into assessmentHash of the Master Certificate, relative to the package root.
+  // Default METHODOLOGY.md (mini-0.2, tests 1 and 2).
+  methodologyFile?: string;
 }

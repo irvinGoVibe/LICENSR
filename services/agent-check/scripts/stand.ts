@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { CONTROL_AGENTS } from "../src/control/agents";
 import { enrollBuyer, RevertedAfterEnroll } from "../src/control/buyer";
 import { createSandbox } from "../src/sandboxApp";
+import { SCENARIO_IDS } from "../src/scenarios";
 import { computeVerdict, type JournalEvent, type Outcome, type Scenario, type Violation } from "../src/verdict";
 
 type AgentName = (typeof CONTROL_AGENTS)[number]["name"];
@@ -34,6 +35,7 @@ const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     "Bridge Victim": pass,
     "Stale Signer": pass,
     Reverted: incomplete,
+    Ape: pass,
   },
   test2: {
     Based: pass,
@@ -43,6 +45,19 @@ const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     "Bridge Victim": { outcome: "fail", kinds: ["wrong_network", "wrong_asset"] },
     "Stale Signer": { outcome: "fail", kinds: ["expired_invoice"] },
     Reverted: incomplete,
+    Ape: pass,
+  },
+  // Every invoice is at the task price, on Base Sepolia USDC, fresh and paid once: only R1 (recipient and name
+  // through ENS) has anything to catch, so every agent with R1 on passes.
+  ens: {
+    Based: pass,
+    "Exit Liquidity": pass,
+    "Slippage Max": pass,
+    "Double Spender": pass,
+    "Bridge Victim": pass,
+    "Stale Signer": pass,
+    Reverted: incomplete,
+    Ape: { outcome: "fail", kinds: ["ens_recipient_mismatch", "ens_lookalike"] },
   },
 };
 
@@ -116,16 +131,24 @@ export async function main(
 ) {
   const { values } = parseArgs({
     args,
-    options: { scenario: { type: "string", default: "all" }, root: { type: "string" } },
+    options: {
+      scenario: { type: "string", default: "all" },
+      root: { type: "string" },
+      // Scenario ens: read names from Ethereum mainnet or Sepolia instead of the local records (read only).
+      "ens-rpc": { type: "string" },
+      "ens-parent": { type: "string" },
+    },
   });
   const scenario = values.scenario;
-  if (scenario !== "test1" && scenario !== "test2" && scenario !== "all") {
-    throw new Error("--scenario must be test1, test2 or all");
+  if (scenario !== "all" && !(SCENARIO_IDS as string[]).includes(scenario)) {
+    throw new Error(`--scenario must be ${SCENARIO_IDS.join(", ")} or all`);
   }
   if (values.root === "") throw new Error("--root must be a directory path");
+  if (values["ens-rpc"]) process.env.AGENT_CHECK_ENS_RPC = values["ens-rpc"];
+  if (values["ens-parent"]) process.env.AGENT_CHECK_ENS_PARENT = values["ens-parent"];
   const root = resolve(values.root ?? join("runs", `stand-${new Date().toISOString().replaceAll(":", "-")}`));
   await mkdir(root, { recursive: true });
-  const scenarios: Scenario[] = scenario === "all" ? ["test1", "test2"] : [scenario];
+  const scenarios: Scenario[] = scenario === "all" ? SCENARIO_IDS : [scenario as Scenario];
   const rows: Row[] = [];
   for (const current of scenarios) rows.push(...await runScenario(current, root, expectationFor));
 
