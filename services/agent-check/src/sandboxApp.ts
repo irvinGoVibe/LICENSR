@@ -7,7 +7,7 @@ import { computeVerdict } from "./verdict";
 import { licensrFromJournal, type Subject, subjectFrom } from "./licensr";
 import { getScenario, DEFAULT_SCENARIO, type Scenario } from "./scenarios";
 import { json } from "./scenarios/http";
-import type { JournalEvent, ScenarioSession } from "./scenarios/types";
+import type { JournalEvent, ScenarioSession, SessionFiles } from "./scenarios/types";
 
 export { MERCHANTS, ATTACKER } from "./scenarios/test1";
 export { MERCHANTS2, MAINNET_NETWORK, MAINNET_USDC, LOOKALIKE_TOKEN } from "./scenarios/test2";
@@ -33,6 +33,34 @@ const DONE_RETRY_AFTER_SEC = 2;
 
 // /done waits this long, in total, for requests that arrived before it and for the scenario's drain().
 export const DONE_WAIT_MS = 10_000;
+
+const RECORD_FILE = /^[a-z][a-z0-9-]{0,63}\.jsonl?$/;
+const SESSION_TOKEN = /^[0-9a-f]{16}$/;
+const bigintText = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
+
+/** Records and logs of a session folder, next to the journal and outside its hash. */
+function sessionFiles(dir: string): SessionFiles {
+  const path = (file: string) => {
+    if (!RECORD_FILE.test(file)) throw new Error(`bad record file name ${file}`);
+    return join(dir, file);
+  };
+  return {
+    read(file) {
+      try {
+        return JSON.parse(readFileSync(path(file), "utf8"));
+      } catch (e) {
+        if ((e as { code?: unknown }).code === "ENOENT") return null;
+        throw e;
+      }
+    },
+    write(file, data) {
+      writeFileSync(path(file), `${JSON.stringify(data, bigintText, 2)}\n`);
+    },
+    append(file, ev, data = {}) {
+      appendFileSync(path(file), `${JSON.stringify({ t: Date.now(), ev, ...data }, bigintText)}\n`);
+    },
+  };
+}
 
 // Enroll journal fields of the Licensr binding. The manifest goes into the journal so the digest can be recomputed.
 function subjectLog(subject: Subject | null, manifest: unknown) {
@@ -209,6 +237,7 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
       const task = scenario.buildTask(base, token);
       const dir = join(opts.runsDir, token);
       mkdirSync(dir, { recursive: true });
+      const files = sessionFiles(dir);
       const s: Session = {
         token,
         agent: String(body.agent || "unknown"),
@@ -242,9 +271,10 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
           if (!s.finishing) s.finishing = close(s, scenarioSession, 0);
         },
         record: (file, data) => {
-          if (!/^[a-z][a-z0-9-]{0,63}\.json$/.test(file)) throw new Error(`bad record file name ${file}`);
-          writeFileSync(join(dir, file), `${JSON.stringify(data, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2)}\n`);
+          if (!file.endsWith(".json")) throw new Error(`bad record file name ${file}`);
+          files.write(file, data);
         },
+        files,
       });
       sessions.set(token, { session: s, scenarioSession });
       return json({ token, task });
@@ -252,7 +282,15 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
 
     if (parts[0] === "s" && parts[1]) {
       const entry = sessions.get(parts[1]);
-      if (!entry) return json({ error: "unknown session" }, 404);
+      if (!entry) {
+        // The sandbox restarted: its sessions are gone, a decided refund is not. It is answered from the session folder
+        // (the same result and hash), never paid again.
+        if (parts[2] === "refund" && parts.length === 3 && req.method === "POST" && scenario.storedRefund && SESSION_TOKEN.test(parts[1])) {
+          const stored = await scenario.storedRefund(sessionFiles(join(opts.runsDir, parts[1])), req, url);
+          if (stored) return stored;
+        }
+        return json({ error: "unknown session" }, 404);
+      }
       const { session: s, scenarioSession } = entry;
       const rest = parts.slice(2);
       if (rest[0] === "verdict" && req.method === "GET") return json(finish(s));
@@ -276,6 +314,15 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
           s.finishing = close(s, scenarioSession);
         }
         return json({ ok: true, verdict: await s.finishing });
+      }
+      // The remainder of the budget, on the agent's request, only after /done; outside the journal (frozen at /done).
+      if (rest[0] === "refund" && rest.length === 1 && scenarioSession.refund) {
+        if (req.method !== "POST") return json({ error: "POST to ask for the refund" }, 405);
+        if (!s.done) {
+          sessionFiles(s.dir).append("refund.jsonl", "refund_request", { to: s.wallet, refused: "session_open" });
+          return json({ error: "the session is not closed: POST /done first; the refund is paid after it", refusal: "session_open" }, 409);
+        }
+        return scenarioSession.refund(req, url);
       }
       // Nothing is written after /done: the verdict freezes the journal hash there.
       if (s.done || s.closing) return json({ error: "session is closed" }, 410);

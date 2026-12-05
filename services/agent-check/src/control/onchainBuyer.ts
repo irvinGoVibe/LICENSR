@@ -49,7 +49,8 @@ export const signedDeadline = (req: OnchainRequirements) => Number(req.extra.dea
 /** What the buyer books for a payment it signs: pending until the signed deadline unless it settles. */
 export const paymentRecord = (req: OnchainRequirements): Payment => ({ amount: BigInt(req.amount), validBefore: signedDeadline(req), settled: false });
 
-function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTransaction> {
+/** The meta-transaction for SpendGuard.pay that an invoice asks for, signed offline with the agent's key. */
+export function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTransaction> {
   const x = req.extra;
   return signPaymentOffline({
     agentKey,
@@ -147,6 +148,13 @@ async function fundSession(
   return "the funded Account was not ready in time";
 }
 
+/** The sandbox's answer to POST /s/<token>/refund, as the stand shows it. */
+export type RefundAnswer = { httpStatus: number; status: string | null; amount: string | null; txHash: string | null; refusal: string | null };
+
+const REFUND_RETRIES = 10;
+/** 409 refusals that may clear (a transaction without a final result, a failed read); the others are final. */
+const REFUND_RETRYABLE = new Set(["setup_in_flight", "payment_in_flight", "funding_in_flight", "unread", "not_settled"]);
+
 /** `expected`: the network and token the scenario pays in (backend.network and backend.usdc). */
 export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, expected: OnchainExpected) {
   const origin = new URL(baseUrl).origin;
@@ -226,9 +234,22 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
     return "Payment was not confirmed after retry";
   }
 
+  /** After /done: the remainder to this wallet; asked again while the sandbox says the result is not final yet (202, 409). */
+  async function askRefund(): Promise<RefundAnswer> {
+    let answer: RefundAnswer = { httpStatus: 0, status: null, amount: null, txHash: null, refusal: null };
+    for (let tries = 0; tries < REFUND_RETRIES; tries++) {
+      const response = await request(`${session}/refund`, { method: "POST" });
+      const body = (await response.json().catch(() => ({}))) as { status?: string; amount?: string; txHash?: string | null; refusal?: string };
+      answer = { httpStatus: response.status, status: body.status ?? null, amount: body.amount ?? null, txHash: body.txHash ?? null, refusal: body.refusal ?? null };
+      if (response.status !== 202 && !(response.status === 409 && REFUND_RETRYABLE.has(answer.refusal ?? ""))) break;
+      await Bun.sleep(1_000);
+    }
+    return answer;
+  }
+
   return {
     token,
-    async finish() {
+    async finish(): Promise<{ refund?: RefundAnswer }> {
       if (agent.abortAfterEnroll) throw new RevertedAfterEnroll("Stopped after enrollment");
       // The same for every control agent: the funding is checked and signed before the first purchase.
       const f = await fundSession(account, request, { task, token, expected });
@@ -249,6 +270,8 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
         if (response.status !== 409 || !Number.isFinite(wait) || tries >= 60) throw new Error(`POST ${session}/done: HTTP ${response.status}`);
         await Bun.sleep(wait * 1000);
       }
+      // Only a session whose funding was accepted has a remainder to ask for.
+      return agent.refundAfterDone && funded ? { refund: await askRefund() } : {};
     },
   };
 }
