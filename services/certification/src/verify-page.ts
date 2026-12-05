@@ -60,6 +60,48 @@ export const verifyPage = String.raw`<!doctype html>
   .result { min-width: 0; }
   .message { padding: 25px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--muted); }
   .message h2 { margin-bottom: 5px; color: var(--ink); font-size: 22px; }
+  .issuer-record { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+  .issuer-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 14px 24px; padding: clamp(20px, 4vw, 38px); color: var(--white); background: radial-gradient(ellipse at 100% 0, #553121, transparent 68%), var(--panel); }
+  .issuer-hero h2 { font-size: clamp(28px, 5.2vw, 58px); font-weight: 620; line-height: 1.04; letter-spacing: -.06em; overflow-wrap: anywhere; }
+  .issuer-hero a { display: inline-block; margin-top: 9px; color: #e4e0d3; font: 12px/1.55 var(--mono); overflow-wrap: anywhere; }
+  .issuer-hero :focus-visible { outline-color: #ffb183; }
+  .issuer-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 22px; padding: clamp(20px, 4vw, 38px); }
+  .issuer-body > section { min-width: 0; }
+  .issuer-body .issuer-issued { grid-column: 1 / -1; }
+  .issuer-body h3 { margin-bottom: 9px; font-size: 19px; letter-spacing: -.035em; }
+  .issuer-body dl { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 7px 16px; }
+  .issuer-body dt, .issuer-count, .issuer-secondary, .issuer-empty { color: var(--muted); }
+  .issuer-body dd { overflow-wrap: anywhere; }
+  .issuer-count { margin-bottom: 12px; }
+  .issuer-programme { border: 1px solid var(--line); border-radius: 9px; }
+  .issuer-programme + .issuer-programme { margin-top: 9px; }
+  .issuer-programme summary { padding: 12px 15px; cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
+  .issuer-programme summary:hover, .issuer-agent:hover { background: #f4f2ed; }
+  .issuer-programme-body { padding: 0 15px 13px; }
+  .issuer-programme-meta, .issuer-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 15px; }
+  .issuer-programme-meta { margin-bottom: 9px; }
+  .issuer-agent-list { margin: 0; padding: 0; list-style: none; }
+  .issuer-agent { padding: 9px 0; border-top: 1px solid var(--line); }
+  .issuer-agent button, .issuer-back { padding: 4px 0; border: 0; background: transparent; color: var(--ink); font-weight: 640; text-align: left; text-decoration: underline; text-underline-offset: .24em; overflow-wrap: anywhere; }
+  .issuer-back { margin-bottom: 10px; }
+  .issuer-status { align-self: start; justify-self: start; white-space: nowrap; }
+  .issuer-status:not([data-state="valid"]) { color: #5d201c; background: #ffd3cd; }
+  .accreditation-intro { max-width: 47ch; margin-bottom: 14px; color: var(--muted); }
+  .programme-details { margin: 12px 0; padding: 13px 15px; border: 1px solid var(--line); border-radius: 8px; background: #f7f5ef; }
+  .programme-details h4 { margin: 0 0 4px; font-size: 14px; }
+  .programme-details p + p { margin-top: 6px; }
+  .programme-details p { color: var(--muted); }
+  .programme-checks { list-style: none; margin: 10px 0 0; padding: 0; }
+  .programme-checks li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .programme-checks b { display: block; overflow-wrap: anywhere; }
+  .programme-checks small { display: block; margin-top: 2px; color: var(--muted); }
+  @media (max-width: 620px) {
+    .issuer-hero, .issuer-body { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .issuer-record:not([hidden]) { animation: issuer-enter .22s ease-out both; }
+    @keyframes issuer-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+  }
   .certificate { min-width: 0; border: 1px solid #d8d9ce; border-radius: 16px; background: var(--paper); box-shadow: 0 14px 35px #2024160b; }
   .credential { position: relative; isolation: isolate; overflow: hidden; padding: 24px 28px 25px; border-radius: 15px 15px 0 0; color: var(--white); background: var(--panel); }
   .credential :focus-visible { outline-color: #ffb183; }
@@ -186,7 +228,7 @@ export const verifyPage = String.raw`<!doctype html>
 <main class="wrap" data-screen-label="Verify a certificate">
   <section class="lookup" aria-labelledby="page-title">
     <h1 id="page-title">Verify a certificate</h1>
-    <p class="intro">Look up an agent certificate by ENS name or wallet address.</p>
+    <p class="intro">Look up an agent certificate or issuer accreditation by ENS name. You can also search for an agent by wallet address.</p>
     <form class="search" id="lookup" novalidate>
       <label for="query" class="sr-only">ENS name or wallet address</label>
       <div class="field">
@@ -202,10 +244,38 @@ export const verifyPage = String.raw`<!doctype html>
     </div>
   </section>
   <section class="result" id="result" aria-label="Verification result" aria-busy="false">
+    <button class="issuer-back" id="issuer-back" type="button" hidden>Back to issuer</button>
     <section id="message" class="message" hidden>
       <h2 id="message-title"></h2>
       <p id="message-text"></p>
     </section>
+    <article class="issuer-record" id="issuer-record" aria-labelledby="issuer-name" hidden>
+      <header class="issuer-hero">
+        <div><h2 id="issuer-name"></h2><a id="issuer-wallet" target="_blank" rel="noopener noreferrer"></a></div>
+        <span class="status issuer-status" id="issuer-status"></span>
+      </header>
+      <div class="issuer-body">
+        <section aria-labelledby="issuer-accreditation-heading">
+          <h3 id="issuer-accreditation-heading">Issuer accreditation</h3>
+          <p class="accreditation-intro">This record shows the scope for which Licensr accredited the issuer. Each Master Certificate defines the programme and the criteria agents must meet.</p>
+          <dl>
+            <dt>Scope</dt><dd id="issuer-scope"></dd>
+            <dt>Methodology</dt><dd id="issuer-method"></dd>
+            <dt>Issued</dt><dd id="issuer-issued-at"></dd>
+            <dt>Expires</dt><dd id="issuer-expires"></dd>
+          </dl>
+        </section>
+        <section aria-labelledby="issuer-sources-heading">
+          <h3 id="issuer-sources-heading">Source</h3>
+          <a id="issuer-accreditation-eas" target="_blank" rel="noopener noreferrer">Open accreditation in Base EAS</a>
+        </section>
+        <section class="issuer-issued" aria-labelledby="issuer-issued-heading">
+          <h3 id="issuer-issued-heading">Issued certificates</h3>
+          <p class="issuer-count" id="issuer-count"></p>
+          <div id="issuer-programmes"></div>
+        </section>
+      </div>
+    </article>
     <article class="certificate" id="certificate" data-state="valid" aria-labelledby="agent-name" hidden>
       <div class="credential">
         <div class="credential-art" aria-hidden="true">
@@ -236,6 +306,7 @@ export const verifyPage = String.raw`<!doctype html>
         <section class="criteria" aria-labelledby="criteria-heading">
           <div class="heading-line"><h3 id="criteria-heading">Assessment results</h3><span id="assessment"></span></div>
           <ul class="criteria-list" id="criteria"></ul>
+          <div id="certificate-programme"></div>
           <div class="assessment-sources" role="group" aria-label="Assessment sources">
             <a id="criteria-source" target="_blank" rel="noopener noreferrer">Master Certificate <svg aria-hidden="true"><use href="#icon-external"></use></svg></a>
             <a id="results-source" target="_blank" rel="noopener noreferrer">Agent Certificate <svg aria-hidden="true"><use href="#icon-external"></use></svg></a>
@@ -299,6 +370,8 @@ export const verifyPage = String.raw`<!doctype html>
 <script>
   const byId = (id) => document.getElementById(id);
   const certificate = byId("certificate");
+  const issuerRecord = byId("issuer-record");
+  const issuerBack = byId("issuer-back");
   const message = byId("message");
   const statusNote = byId("status-note");
   const query = byId("query");
@@ -337,6 +410,7 @@ export const verifyPage = String.raw`<!doctype html>
   function showMessage(title, description) {
     application = undefined;
     certificate.hidden = true;
+    issuerRecord.hidden = true;
     message.hidden = false;
     byId("message-title").textContent = title;
     byId("message-text").textContent = description;
@@ -502,6 +576,8 @@ export const verifyPage = String.raw`<!doctype html>
   function renderAssessment(record) {
     const criteria = record.assessment?.criteria;
     const results = record.agent?.results;
+    const programme = record.assessment?.programme;
+    byId("certificate-programme").replaceChildren(...(programme ? [programmeDetails(programme, criteria, false)] : []));
     setLink("criteria-source", eas(record.chain.master?.uid));
     setLink("results-source", eas(record.chain.agent?.uid));
     byId("assessment-json").textContent = JSON.stringify({ criteria: criteria ?? null, results: results ?? null }, null, 2);
@@ -573,6 +649,7 @@ export const verifyPage = String.raw`<!doctype html>
     const identity = record.name || record.agent?.agentId || "Agent certificate";
     const status = labels[record.status] || "Unknown";
     message.hidden = true;
+    issuerRecord.hidden = true;
     certificate.hidden = false;
     certificate.dataset.state = record.status;
     byId("agent-name").textContent = identity;
@@ -586,7 +663,8 @@ export const verifyPage = String.raw`<!doctype html>
     byId("issuer-unknown").hidden = !!baseAddress(record.issuer);
     byId("issued").textContent = agent.issuedAt ? date(agent.issuedAt) : "Unavailable";
     byId("expires").textContent = agent.expiresAt ? date(agent.expiresAt) : "No expiration";
-    byId("assessment").textContent = record.assessment ? record.assessment.id + " · v" + record.assessment.version : "";
+    byId("assessment").textContent = record.assessment
+      ? (record.assessment.programme?.title || record.assessment.id) + " · v" + record.assessment.version : "";
     byId("certificate-uid").textContent = agent.uid;
     setLink("eas-link", eas(agent.uid));
     setLink("accreditation-link", eas(accreditation?.uid));
@@ -597,9 +675,115 @@ export const verifyPage = String.raw`<!doctype html>
     announcer.textContent = identity + ". Certificate status: " + status;
   }
 
+  function element(tag, content, className) {
+    const node = document.createElement(tag);
+    if (content !== undefined) node.textContent = content;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function issuerLink(label, uid) {
+    const link = element("a", label);
+    link.href = eas(uid);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  function issuerStatus(node, state) {
+    node.dataset.state = state;
+    node.textContent = labels[state] || "Unknown";
+    return node;
+  }
+
+  const statusBadge = (state) => issuerStatus(element("span", undefined, "status issuer-status"), state);
+  let currentIssuer;
+
+  function programmeDetails(programme, criteria, showThresholds) {
+    const section = element("section", undefined, "programme-details");
+    section.append(element("h4", "Assessment programme"));
+    if (programme?.description) section.append(element("p", programme.description));
+    if (programme?.interface) section.append(element("p", programme.interface));
+    if (programme?.scoring) section.append(element("p", programme.scoring));
+    if (!programme) section.append(element("p", "Detailed methodology is unavailable here."));
+    const checks = new Map((programme?.checks || []).map((check) => [check.key, check.pass]));
+    const items = element("ul", undefined, "programme-checks");
+    for (const criterion of Array.isArray(criteria) ? criteria : []) {
+      if (typeof criterion?.key !== "string") continue;
+      const row = element("li");
+      row.append(element("b", criterion.title || criterion.key));
+      const pass = checks.get(criterion.key);
+      if (pass) row.append(element("p", pass));
+      const { min, max } = criterion;
+      const minimum = typeof min === "number";
+      const maximum = typeof max === "number";
+      if (showThresholds && (minimum || maximum)) {
+        const threshold = minimum && maximum && min === max ? "Required score " + min
+          : [minimum ? "Minimum " + min : "", maximum ? "Maximum " + max : ""].filter(Boolean).join(" · ");
+        row.append(element("small", threshold));
+      }
+      items.append(row);
+    }
+    if (items.childElementCount) section.append(items);
+    return section;
+  }
+
+  function issuerProgramme(master, accreditation) {
+    const group = element("details", undefined, "issuer-programme");
+    group.open = true;
+    const title = master.programme?.title || master.assessmentId;
+    const heading = element("summary", title + " · v" + master.assessmentVersion + " (" + master.certificates.length + ")");
+    const body = element("div", undefined, "issuer-programme-body");
+    const meta = element("div", undefined, "issuer-programme-meta");
+    meta.append(statusBadge(master.status), element("span", master.scope, "issuer-secondary"), issuerLink("Master Certificate in EAS", master.uid));
+    if (master.accreditationUid !== accreditation.uid) meta.append(issuerLink("Accreditation in EAS", master.accreditationUid));
+    body.append(meta, programmeDetails(master.programme, master.criteria, true));
+    const items = element("ul", undefined, "issuer-agent-list");
+    for (const agent of master.certificates) {
+      const row = element("li", undefined, "issuer-agent");
+      const title = element("button", agent.tokenId ? "ERC-8004 agent #" + agent.tokenId : agent.agentId || agent.holder);
+      title.type = "button";
+      title.addEventListener("click", () => {
+        issuerBack.hidden = false;
+        issuerBack.focus();
+        runLookup((signal) => byUid(agent.uid, signal));
+      });
+      row.append(title, element("span", agent.issuedAt ? date(agent.issuedAt) : "Date unavailable", "issuer-secondary"), statusBadge(agent.status));
+      items.append(row);
+    }
+    body.append(master.certificates.length ? items : element("p", "No agent certificates issued under this Master Certificate.", "issuer-empty"));
+    group.append(heading, body);
+    return group;
+  }
+
+  function showIssuer(profile) {
+    currentIssuer = profile;
+    certificate.hidden = true;
+    issuerBack.hidden = true;
+    message.hidden = true;
+    issuerRecord.hidden = false;
+    const { accreditation, masterCertificates } = profile;
+    byId("issuer-name").textContent = profile.name;
+    setLink("issuer-wallet", baseAddress(profile.issuer), profile.issuer);
+    setLink("issuer-accreditation-eas", eas(accreditation.uid));
+    issuerStatus(byId("issuer-status"), accreditation.status);
+    byId("issuer-scope").textContent = accreditation.scope;
+    byId("issuer-method").textContent = accreditation.methodologyId;
+    byId("issuer-issued-at").textContent = accreditation.issuedAt ? date(accreditation.issuedAt) : "Unavailable";
+    byId("issuer-expires").textContent = accreditation.expiresAt ? date(accreditation.expiresAt) : "No expiration";
+    const count = masterCertificates.reduce((total, master) => total + master.certificates.length, 0);
+    const masterCount = masterCertificates.length;
+    byId("issuer-count").textContent = masterCount + " Master " + (masterCount === 1 ? "Certificate" : "Certificates")
+      + " · " + count + " Agent " + (count === 1 ? "Certificate" : "Certificates");
+    const groups = masterCertificates.map((master) => issuerProgramme(master, accreditation));
+    byId("issuer-programmes").replaceChildren(...(groups.length ? groups : [element("p", "No Master Certificates issued yet.", "issuer-empty")]));
+    announcer.textContent = profile.name + ". Accreditation: " + (labels[accreditation.status] || "Unknown") + ". Agent certificates: " + count;
+  }
+
   function showLookupError(error) {
     if (error.status === 404) showMessage("No certificate found", "Check the name or address and try again.");
     else if (error.status === 400) showMessage("Invalid ENS name", "Enter a Licensr ENS name or a wallet address.");
+    else if (error.code === "issuer_name_mismatch") showMessage("Issuer accreditation could not be verified", "The ENS records do not match a trusted accreditation.");
     else showMessage("Verification temporarily unavailable", "Try again in a few seconds.");
   }
 
@@ -614,7 +798,8 @@ export const verifyPage = String.raw`<!doctype html>
     try {
       const result = await task(next.signal);
       if (next.signal.aborted || !result) return;
-      showCertificate(result);
+      if (Array.isArray(result.masterCertificates)) showIssuer(result);
+      else showCertificate(result);
     } catch (error) {
       if (!next.signal.aborted) showLookupError(error);
     } finally {
@@ -630,6 +815,15 @@ export const verifyPage = String.raw`<!doctype html>
     return getJson("/certificates/" + encodeURIComponent(uid) + "/verify?include=transaction", signal);
   }
 
+  issuerBack.addEventListener("click", () => {
+    request?.abort();
+    if (!currentIssuer) return;
+    showIssuer(currentIssuer);
+    const heading = byId("issuer-name");
+    heading.tabIndex = -1;
+    heading.focus();
+  });
+
   byId("lookup").addEventListener("submit", (event) => {
     event.preventDefault();
     const value = query.value.trim();
@@ -644,8 +838,18 @@ export const verifyPage = String.raw`<!doctype html>
       query.focus();
       return;
     }
+    currentIssuer = undefined;
+    issuerBack.hidden = true;
     runLookup(async (signal) => {
-      if (!wallet) return getJson("/names/" + encodeURIComponent(value) + "/verify?include=transaction", signal);
+      if (!wallet) {
+        const path = "/names/" + encodeURIComponent(value);
+        try {
+          return await getJson(path + "/verify?include=transaction", signal);
+        } catch (error) {
+          if (error.code !== "name_not_found") throw error;
+          return getJson(path + "/issuer", signal);
+        }
+      }
 
       const { certificates } = await getJson("/holders/" + encodeURIComponent(value.toLowerCase()) + "/certificates", signal);
       if (signal.aborted) return;

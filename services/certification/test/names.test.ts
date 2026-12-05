@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { createApp } from '../src/api.js';
+import { assessmentProgramme } from '../src/assessment-programmes.js';
 import { EnsNameTaken, EnsUnavailable, ensKeys, type EnsNames, type NameRecords } from '../src/ens.js';
 import { encodeAccreditation, encodeAgent, encodeMaster } from '../src/schemas.js';
 import { FakeChain, ZERO_BYTES32 } from './fake-chain.js';
@@ -50,7 +51,9 @@ beforeEach(() => {
     },
   };
   app = createApp({ config, chain, ens, now: () => chain.now,
-    manifestStores: fakeStores(), certificateTransaction: async () => txHash });
+    manifestStores: fakeStores(), certificateTransaction: async () => txHash,
+    issuerIndexer: async () => [...chain.store.keys()].map((uid) => ({ uid, issuedAt: Number(chain.now) })),
+  });
 });
 
 const issue = (over = {}, auth = true) => app.request('/names', {
@@ -134,4 +137,55 @@ it('rejects a certificate with an invalid link and preserves UID verification wi
   expect((await walletOnly.request(`/names/${name}/verify`)).status).toBe(503);
   expect(await (await walletOnly.request(`/certificates/${certificateUid}/verify`)).json())
     .toMatchObject({ status: 'invalid_chain' });
+});
+
+it('lists verified issuer history and keeps revoked certificates visible', async () => {
+  await chain.revoke(schemaUids.agent, certificateUid);
+  const agent = chain.store.get(certificateUid)!;
+  const foreign = chain.put({
+    schema: schemaUids.agent, recipient: holder, expirationTime: 0n, refUID: agent.refUID, data: agent.data,
+  }, address('9'));
+  const orphan = chain.put({
+    schema: schemaUids.agent, recipient: holder, expirationTime: 0n, refUID: uid('9'), data: agent.data,
+  }, issuer);
+
+  const response = await app.request(`/names/${issuerName}/issuer`);
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body).toMatchObject({
+    name: issuerName, issuer,
+    accreditation: { uid: accreditationUid, methodologyId: 'method', scope: 'work', status: 'valid' },
+    masterCertificates: [{
+      uid: agent.refUID, status: 'valid', accreditationUid,
+      certificates: [{ uid: certificateUid, agentId: 'relay', holder, status: 'revoked' }],
+    }],
+  });
+  const certificates: { uid: string }[] = body.masterCertificates[0].certificates;
+  const ids = certificates.map(({ uid }) => uid);
+  expect(ids).not.toContain(foreign.uid);
+  expect(ids).not.toContain(orphan.uid);
+  expect((await app.request(`/names/${issuerName}/verify`)).status).toBe(404);
+});
+
+it('rejects an issuer ENS binding to a different wallet', async () => {
+  records.get(issuerName)!.address = address('9');
+  const response = await app.request(`/names/${issuerName}/issuer`);
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({ error: { code: 'issuer_name_mismatch' } });
+});
+
+it('only attaches methodology text for the version and criteria committed to Base', () => {
+  const master = {
+    assessmentId: 'ax1-q-verdict-public-x402',
+    assessmentVersion: '1.0',
+    assessmentHash: '0xba73e2ec9aa16346822c39533519dcac463657fa3bfee159e3c0a3ebe65f9d4f',
+    scope: 'ax1-q-verdict',
+    criteria: '[{"key":"verdict_request_protocol","min":2,"max":2,"title":"Verified public Q-Verdict x402 runs"}]',
+  };
+  expect(assessmentProgramme(master)).toMatchObject({
+    title: 'AX1 Public Q-Verdict x402', checks: [{ key: 'verdict_request_protocol', pass: expect.stringContaining('USDC') }],
+  });
+  expect(assessmentProgramme({ ...master, assessmentHash: uid('9') })).toBeUndefined();
+  expect(assessmentProgramme({ ...master, assessmentVersion: '2.0' })).toBeUndefined();
+  expect(assessmentProgramme({ ...master, criteria: master.criteria.replace('"min":2', '"min":1') })).toBeUndefined();
 });
