@@ -40,6 +40,7 @@ import {
 } from './manifest-profile.js';
 import { manifestPublication } from './manifest-publication.js';
 import { ManifestStoreError, publishedManifestPath, type ManifestStores } from './manifest-store.js';
+import { mountReceiptRoutes, ReceiptStoreUnavailable, type ReceiptService } from './receipt-service.js';
 import { ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, type EnsNames, type NameRecords } from './ens.js';
 import { verifyPage } from './verify-page.js';
 import {
@@ -129,6 +130,7 @@ export interface AppDeps {
   holderIndexer?: HolderIndexer;
   issuerIndexer?: IssuerIndexer;
   manifestStores: ManifestStores;
+  receipts?: ReceiptService;
   cronSecret?: string;
   ens?: EnsNames;
   agentRegistry?: AgentRegistry;
@@ -142,6 +144,7 @@ export function createApp({
   holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
   issuerIndexer = easIssuerIndexer([config.schemaUids.master, config.schemaUids.agent]),
   manifestStores,
+  receipts,
   cronSecret,
   ens,
   agentRegistry,
@@ -163,6 +166,7 @@ export function createApp({
     pendingWrite = result.then(() => {}, () => {});
     return result;
   }
+  mountReceiptRoutes(app, uids.receiptBatch ? receipts : undefined, cronSecret, write);
 
   function registry() {
     if (!agentRegistry) throw new ApiError(503, 'registry_unavailable', 'ERC-8004 registry is not configured');
@@ -211,6 +215,8 @@ export function createApp({
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
+    if (err instanceof ReceiptStoreUnavailable)
+      return c.json({ error: { code: 'receipts_unavailable', message: err.message } }, 503);
     if (err instanceof ManifestStoreError)
       return c.json({ error: { code: 'manifest_store_unavailable', message: err.message } }, 502);
     if (err instanceof IndexerError)

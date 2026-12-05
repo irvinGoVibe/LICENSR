@@ -8,6 +8,8 @@ import { mountStand } from './stand.js';
 import { blobStore } from './manifest-store.js';
 import { createEnsNames } from './ens.js';
 import { createAgentRegistry } from './erc8004.js';
+import { createReceiptService } from './receipt-service.js';
+import { blobEpochPublisher } from './receipt-store.js';
 
 // Entry point: Vercel Functions (Hono zero-config, default export) and local server.
 const config = loadConfig();
@@ -25,12 +27,20 @@ const ens = ETH_RPC_URL ? createEnsNames({
   // ENS writes only for Base mainnet UIDs; on another CHAIN_ID the names are read-only (API answers ens_unavailable).
   baseChainId: config.chainId,
 }) : undefined;
+const { PRIVATE_MANIFEST_READ_WRITE_TOKEN, BLOB_READ_WRITE_TOKEN } = process.env;
+const manifestStores = {
+  private: blobStore('private', PRIVATE_MANIFEST_READ_WRITE_TOKEN),
+  public: blobStore('public', BLOB_READ_WRITE_TOKEN),
+};
+const receipts = config.schemaUids.receiptBatch && PRIVATE_MANIFEST_READ_WRITE_TOKEN && BLOB_READ_WRITE_TOKEN
+  ? createReceiptService({
+    config, chain, stores: {
+      private: manifestStores.private, publishEpochFile: blobEpochPublisher(BLOB_READ_WRITE_TOKEN),
+    },
+  })
+  : undefined;
 const app: Hono = createApp({
-  config, chain, ens, agentRegistry: createAgentRegistry(config),
-  manifestStores: {
-    private: blobStore('private', process.env.PRIVATE_MANIFEST_READ_WRITE_TOKEN),
-    public: blobStore('public', process.env.BLOB_READ_WRITE_TOKEN),
-  },
+  config, chain, ens, agentRegistry: createAgentRegistry(config), manifestStores, receipts,
   cronSecret: process.env.CRON_SECRET,
 });
 
