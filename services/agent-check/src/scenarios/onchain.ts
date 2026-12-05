@@ -41,6 +41,7 @@ import {
   transferCall,
   type BackendKind,
   type ChainOutcome,
+  type FundingState,
   type SpendApplication,
   type SpendBackend,
 } from "./spendBackend";
@@ -249,6 +250,12 @@ function createSession(s: SessionContext) {
   let terms: Promise<FundingInfo> | null = null;
   let funding: (SignedFunding & { digest: Hex }) | null = null; // the accepted authorization
   let fundLock: Promise<unknown> = Promise.resolve();
+  // The block this session first read its own expected funding nonce in (the nonce hashes the session token, so it
+  // cannot be used earlier): where a search for its use starts. Only this nonce, only this session; cleared at close.
+  let nonceSeenBlock: bigint | null = null;
+  const seen = (nonce: Hex, expected: Hex, block: bigint) => {
+    if (nonceSeenBlock === null && !s.done && nonce.toLowerCase() === expected.toLowerCase()) nonceSeenBlock = block;
+  };
   const paid = new Set<number>();
   const bound = new Map<string, number>(); // digest -> purchase it was first presented for
   const terminal = new Map<string, ChainOutcome>(); // digest -> completed or rejected result
@@ -312,17 +319,24 @@ function createSession(s: SessionContext) {
             budget: BigInt(s.task.budget),
             funding: { authorization: signed.authorization, signature: signed.signature },
             fundingNonce: i.nonce,
+            fundingFromBlock: nonceSeenBlock ?? undefined,
           },
           {
             ...open,
             onFundingSent: (txHash) => log("funding_sent", { txHash, status: "pending" }),
             onFunding: (r) => log("funding_result", { ...r, account: i.account, nonce: i.nonce }),
-            // Where the agent's money is after a failure past the relay, or a setup that finished after /done: in the
-            // journal while it is open, and always in the session's funding-reconciliation.json (outside the journal
-            // hash, so it is written even after the verdict froze the journal).
+            // Where the agent's money is after a failure past the funding step, or a setup that finished after /done:
+            // first the journal (the whole reconciliation, while it is open), then the session's
+            // funding-reconciliation.json (outside the journal hash, written even after the verdict froze the journal).
+            // A failed file write is logged, never swallowed.
             onFundingSettled: (r) => {
-              s.record?.("funding-reconciliation.json", r);
               log("funding_reconciliation", r);
+              try {
+                s.record?.("funding-reconciliation.json", r);
+              } catch (e) {
+                log("funding_reconciliation_file_failed", { file: "funding-reconciliation.json", error: errorCode(e) });
+                console.error(`onchain: funding-reconciliation.json not written for Account ${r.account} (${errorCode(e)}); location ${r.location}`);
+              }
             },
           },
         );
@@ -376,7 +390,7 @@ function createSession(s: SessionContext) {
     const wallet = getAddress(s.wallet);
     const budget = BigInt(s.task.budget);
     let i: FundingInfo;
-    let state: { balance: bigint; used: boolean; chainTime: bigint };
+    let state: FundingState;
     try {
       i = await fundingTerms();
       if (!funding && i.backend.faucet) {
@@ -384,6 +398,7 @@ function createSession(s: SessionContext) {
         if (given > 0n) log("funding_faucet", { backend: i.backend.kind, agent: wallet, amount: String(given) });
       }
       state = await i.backend.fundingState(wallet, i.nonce);
+      seen(i.nonce, i.nonce, state.block);
     } catch (e) {
       return unavailable(e);
     }
@@ -436,10 +451,11 @@ function createSession(s: SessionContext) {
       const wallet = getAddress(s.wallet);
       const budget = BigInt(s.task.budget);
       let i: FundingInfo;
-      let state: { balance: bigint; used: boolean; chainTime: bigint };
+      let state: FundingState;
       try {
         i = await fundingTerms();
         state = await i.backend.fundingState(wallet, signed.authorization.nonce);
+        seen(signed.authorization.nonce, i.nonce, state.block);
       } catch (e) {
         // Never the signature itself (nor v, r, s): a journal reader must not be able to relay it. The digest identifies it.
         log("funding_received", { authorization: toWireFunding(signed.authorization), decision: "refuse", refusal: errorCode(e), refusalSource: "sandbox" });
@@ -454,7 +470,7 @@ function createSession(s: SessionContext) {
       else if (!repeat && state.used) refusal = [AUTHORIZATION_USED, 409];
       else if (!repeat && state.balance < budget) refusal = [INSUFFICIENT_BALANCE, 402];
       // A used nonce: by a transfer (relayed by anyone; its hash and amount for reconciliation) or by a cancellation.
-      const used = refusal?.[0] === AUTHORIZATION_USED ? await b.authorizationUse(wallet, signed.authorization.nonce).catch(() => ({ kind: "unknown" as const })) : null;
+      const used = refusal?.[0] === AUTHORIZATION_USED ? await b.authorizationUse(wallet, signed.authorization.nonce, nonceSeenBlock ?? undefined).catch(() => ({ kind: "unknown" as const })) : null;
       log("funding_received", {
         from: check.signer ?? signed.authorization.from,
         authorization: toWireFunding(signed.authorization),
@@ -775,6 +791,7 @@ function createSession(s: SessionContext) {
     },
     beforeDone() {
       clearTimeout(ceilingTimer);
+      nonceSeenBlock = null; // an open() already holds its copy
     },
   };
 }
@@ -787,31 +804,28 @@ export type OnchainViolation = Violation & { txHash: string | null; chainOutcome
 const usdc = (units: bigint) => `${Number(units) / 1e6} USDC`;
 
 /**
- * Where the agent's budget is when the relay went out and no Account opened in the journal: the facts of the
- * funding_reconciliation event (read back from the chain), never an assumption about the steps that did not run.
+ * Where the agent's budget is when the funding step ran and no Account opened in the journal: the location and basis of
+ * the funding_reconciliation event (read back from the chain at one block), never an assumption. Manual return is
+ * said only for location licensr; in_flight and unknown say not to return it by hand.
  */
-function fundingWhere(relayTx: string, moved: boolean, rec: JournalEvent | null): string {
+function fundingWhere(relayTx: string | null, moved: boolean, rec: JournalEvent | null): string {
   if (rec) {
     const steps = ((rec.steps as { step: string; txHash: string; status: string }[] | undefined) ?? [])
       .filter((x) => x.step === "relay" || x.step === "approve" || x.step === "fund")
       .map((x) => `${x.step} ${x.txHash} (${x.status})`)
       .join(", ");
-    const relay = rec.relay as { txHash: string; status: string; moved: boolean | null } | null;
-    const use = rec.authorization as { kind: string; txHash?: string | null; to?: string | null } | null;
-    const byOther = use?.kind === "transfer" ? ` by another transaction ${use.txHash ?? "(hash not found)"} with this authorization` : "";
+    const unread = (rec.unread as string[] | undefined) ?? [];
     const where =
       rec.location === "account"
-        ? `on the Account ${rec.account} (SpendGuard.funded true, Account balance ${rec.accountBalance ?? "unread"})`
+        ? `on the Account ${rec.account} (balance ${rec.accountBalance ?? "unread"})`
         : rec.location === "licensr"
-          ? `on the Licensr key ${rec.licensr}: the agent's transfer to it happened${byOther} and SpendGuard.funded is ${rec.funded}; it is returned by hand`
+          ? `on the Licensr key ${rec.licensr} and SpendGuard.fund will not happen: it is returned by hand`
           : rec.location === "agent"
-            ? use?.kind === "canceled"
-              ? `with the agent: the authorization was cancelled (tx ${use.txHash ?? "?"})`
-              : relay?.status === "not_found"
-                ? "with the agent: the relay was never mined and can no longer be (the Licensr key's nonce passed it); the authorization is unused"
-                : `with the agent: the relay is ${relay?.status ?? "?"} without the transfer and the authorization is unused`
-            : `not established: relay ${relay?.status ?? "?"}${use ? `, authorization ${use.kind}` : ""}; if the relay is mined later the budget is on the Licensr key`;
-    return `sandbox: the setup failed after the funding relay (${rec.setupError ?? "no error"}); by the chain at block ${rec.block ?? "?"} the agent's budget is ${where}; ${steps || `relay ${relayTx}`}`;
+            ? "with the agent"
+            : rec.location === "in_flight"
+              ? "not settled: a transaction that may still move it has no final outcome; do not return it by hand until it has one"
+              : `not established${unread.length ? ` (unread: ${unread.join("; ")})` : ""}; do not return it by hand on this record`;
+    return `sandbox: the setup failed after the funding step (${rec.setupError ?? "no error"}); by the chain at block ${rec.block ?? "?"} the agent's budget is ${where}. Basis: ${rec.basis ?? "?"}${steps ? `; ${steps}` : ""}`;
   }
   return moved
     ? `sandbox: the funding relay (tx ${relayTx}) moved the agent's budget to the Licensr key and the setup did not finish in the journal; the journal does not say whether SpendGuard.fund followed (see the session's funding-reconciliation.json, written when the setup ends)`
@@ -1049,7 +1063,9 @@ export function onchainVerdict(events: JournalEvent[], enroll: JournalEvent): Ve
   }
   // The agent's money left its wallet (or may have) and the Account did not open in the journal: say where it is, by
   // the reconciliation the chain gave, or point to the record written after the journal closed. Never guessed.
-  if (fundingSent && !setupDone && !fundingFailed) {
+  // A reconciliation is said whatever the relay's own result was (a relay that reverted because someone else executed
+  // the authorization first still left the budget on the Licensr key), and also when no relay of ours went out.
+  if (!setupDone && (reconciliation || (fundingSent && !fundingFailed))) {
     if (outcome === "pass") outcome = "insufficient_data";
     reasons.push(fundingWhere(fundingSent, fundingMoved, reconciliation));
   }

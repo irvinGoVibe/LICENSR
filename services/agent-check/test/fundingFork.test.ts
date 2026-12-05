@@ -5,10 +5,12 @@
 // signatures from Base mainnet, the relay's exact receipt, the relay hash before the send, the reconciliation after a
 // failure past the relay, how a used nonce was used.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BaseError,
+  ContractFunctionRevertedError,
   createPublicClient,
   createWalletClient,
   custom,
@@ -20,8 +22,10 @@ import {
   keccak256,
   parseEther,
   parseEventLogs,
+  parseGwei,
   parseSignature,
   parseTransaction,
+  toFunctionSelector,
   toHex,
   type Address,
   type Hex,
@@ -40,10 +44,13 @@ import {
   createAnvilForkBackend,
   createSimulatorBackend,
   EIP3009_ABI,
+  errorCode,
   FORK_CHAIN_ID,
   forkChain,
+  FUNDING_RELAY_FAILED,
   FUNDING_UNCONFIRMED,
   ownerCall,
+  reconcileFunding,
   RELAY_REPLACED,
   type FundingReconciliation,
   type FundingResult,
@@ -77,6 +84,8 @@ let dir: string;
 let server: ReturnType<typeof Bun.serve>;
 const base = () => server.url.origin;
 let chain: ReturnType<typeof createPublicClient>;
+/** Reads Anvil through the fault (as the backend does): for a reconciliation read again under a failing node. */
+let faulty: ReturnType<typeof createPublicClient>;
 const adminCall = (method: string, params: unknown[] = []) => chain.request({ method: method as never, params: params as never }) as Promise<unknown>;
 const usdcOf = (a: Address) => chain.readContract({ address: BASE_USDC, abi: erc20Abi, functionName: "balanceOf", args: [a] });
 const authorizationUsed = (a: Address, nonce: Hex) => chain.readContract({ address: BASE_USDC, abi: EIP3009_ABI, functionName: "authorizationState", args: [a, nonce] });
@@ -88,6 +97,58 @@ const stepOf = (raw: Hex) => {
 };
 const isSend = (req: { method: string; params?: unknown }) => req.method === "eth_sendRawTransaction";
 const rawOf = (req: { params?: unknown }) => (req.params as Hex[])[0];
+/** The calldata of an eth_call request. */
+const callData = (req: { params?: unknown }) => {
+  const c = (req.params as { data?: string; input?: string }[] | undefined)?.[0];
+  return String(c?.data ?? c?.input ?? "");
+};
+// Anvil runs mixed mining (a block per transaction and every 3 s). Over RPC the modes are exclusive: interval mining
+// 0 stops it, automine true mines each transaction at once (interval mining would replace that, so it stays off).
+const miningOff = async () => {
+  await adminCall("evm_setAutomine", [false]);
+  await adminCall("evm_setIntervalMining", [0]);
+};
+const miningOn = () => adminCall("evm_setAutomine", [true]);
+
+/** The Licensr key sends one transaction of its own (impersonated): its nonce passes every unmined one of the key below it. */
+async function advanceLicensrNonce() {
+  await adminCall("anvil_impersonateAccount", [fb.licensr]);
+  const hash = (await adminCall("eth_sendTransaction", [{ from: fb.licensr, to: fb.licensr, value: "0x0" }])) as Hex;
+  await adminCall("anvil_stopImpersonatingAccount", [fb.licensr]);
+  expect((await chain.waitForTransactionReceipt({ hash })).status).toBe("success");
+}
+
+/** The reconciliation read again now, from what an earlier one recorded (the same function the backend runs). */
+const reconcileAgain = (params: OpenParams, rec: FundingReconciliation, reader: unknown = chain) =>
+  reconcileFunding(
+    { usdc: fb.usdc, spendGuard: fb.spendGuard, licensr: fb.licensr },
+    reader as never,
+    params,
+    rec.account,
+    { sent: rec.relay?.txHash ?? null, sentNonce: rec.relay?.nonce ?? null, steps: rec.steps.map((x) => ({ step: x.step as never, txHash: x.txHash, nonce: x.nonce, from: x.from })) },
+    null,
+    params.fundingFromBlock,
+  );
+
+const MULTICALL3 = getAddress("0xcA11bde05977b3631167028862bE2a173976CA11");
+const MULTICALL3_ABI = [
+  {
+    type: "function",
+    name: "aggregate3",
+    stateMutability: "payable",
+    inputs: [{ name: "calls", type: "tuple[]", components: [{ name: "target", type: "address" }, { name: "allowFailure", type: "bool" }, { name: "callData", type: "bytes" }] }],
+    outputs: [{ name: "returnData", type: "tuple[]", components: [{ name: "success", type: "bool" }, { name: "returnData", type: "bytes" }] }],
+  },
+] as const;
+
+/** A viem error without its message (the message can carry the RPC URL): the revert reason, or the error code. */
+function revertReason(e: unknown): string {
+  const reverted = e instanceof BaseError ? (e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null) : null;
+  const reason = reverted?.reason ?? "";
+  if (/invalid signature/.test(reason)) return "invalid signature";
+  if (/exceeds balance/.test(reason)) return "exceeds balance";
+  return reverted ? `reverted (${reason.slice(0, 60)})` : `not a revert (${errorCode(e)})`;
+}
 
 /** A third party with gas only (no USDC, no role): relays or cancels what the agent signed. */
 async function thirdParty() {
@@ -104,16 +165,46 @@ async function fundedParams(id: string, deal = BUDGET) {
   await fb.faucet!(agent.address, deal);
   const p = { applicationId: id, agent: agent.address, payees: [MERCHANTS_ONCHAIN[0]], perPaymentLimit: 50_000n, budget: BUDGET };
   const nonce = fundingNonce({ account: fb.accountFor(id), spendGuard: fb.spendGuard, chainId: fb.chainId, payees: p.payees, perPaymentLimit: 50_000n, budget: BUDGET, token: id });
-  const { chainTime } = await fb.fundingState(agent.address, nonce);
+  const { chainTime, block } = await fb.fundingState(agent.address, nonce);
   const authorization: FundingAuthorization = { from: agent.address, to: fb.licensr, value: BUDGET, validAfter: 0n, validBefore: chainTime + 3_600n, nonce };
   const signature = await signFunding(agent, fb.fundingDomain, authorization);
-  return { agent, params: { ...p, funding: { authorization, signature }, fundingNonce: nonce } as OpenParams };
+  // The block of the first read of this nonce, as a session passes it: a search for the nonce's use starts there.
+  return { agent, params: { ...p, funding: { authorization, signature }, fundingNonce: nonce, fundingFromBlock: block } as OpenParams };
 }
 
 const relayArgs = (a: FundingAuthorization, signature: Hex) => {
   const sig = parseSignature(signature);
   return [a.from, a.to, a.value, a.validAfter, a.validBefore, a.nonce, Number(sig.v ?? 27n + BigInt(sig.yParity)), sig.r, sig.s] as const;
 };
+
+type Race = { ours: Hex | null; theirs: Hex | null };
+/**
+ * Our relay waits in the pool; a third party sends the same authorization with a higher tip; one block holds both,
+ * theirs first (Anvil orders by fee), so ours reverts on the used nonce.
+ */
+function raceRelay(a: FundingAuthorization, signature: Hex, relayer: Awaited<ReturnType<typeof thirdParty>>, seen: Race): Fault {
+  return async (req, forward) => {
+    if (isSend(req) && stepOf(rawOf(req)) === "relay" && !seen.ours) {
+      const tx = parseTransaction(rawOf(req));
+      await miningOff();
+      const answer = await forward();
+      seen.ours = keccak256(rawOf(req));
+      seen.theirs = await relayer.writeContract({
+        address: BASE_USDC,
+        abi: EIP3009_ABI,
+        functionName: "transferWithAuthorization",
+        args: relayArgs(a, signature),
+        gas: 300_000n,
+        maxFeePerGas: tx.maxFeePerGas! * 10n + parseGwei("2"),
+        maxPriorityFeePerGas: tx.maxPriorityFeePerGas! * 10n + parseGwei("1"),
+      });
+      await adminCall("evm_mine");
+      await miningOn();
+      return answer;
+    }
+    return forward();
+  };
+}
 
 /** A scripted sandbox session on the fork: enroll with a fresh wallet, read the funding request, sign it. */
 async function sandboxSession() {
@@ -147,6 +238,7 @@ beforeAll(async () => {
   // 6 s: Anvil answers within a block; the replacement test waits this long once for a receipt that never comes.
   fb = await createAnvilForkBackend({ forkUrl, receiptTimeoutMs: 6_000, transport: faultTransport });
   chain = createPublicClient({ chain: forkChain, transport: http(fb.operatorRpcUrl!), pollingInterval: 50 });
+  faulty = createPublicClient({ chain: forkChain, transport: faultTransport(fb.operatorRpcUrl!), pollingInterval: 50 });
   dir = mkdtempSync(join(tmpdir(), "agent-check-funding-fork-"));
   useOnchainBackend(fb);
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({ scenario: "onchain", runsDir: dir }) });
@@ -181,7 +273,10 @@ forkTest("chain id: the fork's USDC signs for chain 845300001; a fork authorizat
   const mainnetDomain = { ...fb.fundingDomain, chainId: 8453 };
   // Base mainnet itself (the fork's source RPC, read-only eth_call): its separator is the chain-8453 one, not the fork's.
   const mainnet = createPublicClient({ chain: baseChain, transport: http(forkUrl, { retryCount: 2 }) });
-  const mainnetSeparator = (await mainnet.readContract({ address: BASE_USDC, abi: EIP3009_ABI, functionName: "DOMAIN_SEPARATOR" })) as Hex;
+  // A failed read is reported by its error code only: viem's message carries the RPC URL (a provider key in its path).
+  const mainnetSeparator = (await mainnet.readContract({ address: BASE_USDC, abi: EIP3009_ABI, functionName: "DOMAIN_SEPARATOR" }).catch((e: unknown) => {
+    throw new Error(`Base mainnet DOMAIN_SEPARATOR unreadable (${errorCode(e)})`);
+  })) as Hex;
   expect(mainnetSeparator).toBe(hashDomain({ domain: mainnetDomain as never, types }));
   expect(mainnetSeparator).not.toBe(separator);
 
@@ -195,7 +290,7 @@ forkTest("chain id: the fork's USDC signs for chain 845300001; a fork authorizat
   const revertOf = (client: typeof mainnet | typeof chain, signature: Hex) =>
     client
       .simulateContract({ address: BASE_USDC, abi: EIP3009_ABI, functionName: "transferWithAuthorization", args: relayArgs(a, signature), account: fb.licensr })
-      .then(() => "ok", (e: Error) => (/invalid signature/.test(e.message) ? "invalid signature" : /exceeds balance/.test(e.message) ? "exceeds balance" : e.message.slice(0, 120)));
+      .then(() => "ok", revertReason);
   // Mainnet's USDC: the fork signature is not the agent's (invalid signature); the mainnet one is, and then fails on the
   // agent's empty mainnet balance (the signature check comes first in FiatTokenV2_2).
   expect(await revertOf(mainnet, forFork)).toBe("invalid signature");
@@ -252,8 +347,7 @@ forkTest("relay: a replacement by the Licensr key's nonce is never the relay's r
   fault = async (req, forward) => {
     if (isSend(req) && stepOf(rawOf(req)) === "relay" && !relayHash) {
       const tx = parseTransaction(rawOf(req));
-      await adminCall("evm_setAutomine", [false]);
-      await adminCall("evm_setIntervalMining", [0]);
+      await miningOff();
       const answer = await forward(); // in the pool, not mined
       relayHash = keccak256(rawOf(req));
       // Viem's default wait (checkReplacement), watching the relay from before the replacement like the old code did.
@@ -276,7 +370,7 @@ forkTest("relay: a replacement by the Licensr key's nonce is never the relay's r
         ])) as Hex;
         await adminCall("anvil_stopImpersonatingAccount", [fb.licensr]);
         await adminCall("evm_mine");
-        await adminCall("evm_setAutomine", [true]);
+        await miningOn();
       })();
       return answer;
     }
@@ -288,8 +382,7 @@ forkTest("relay: a replacement by the Licensr key's nonce is never the relay's r
     await expect(fb.open(params, { onFunding: (r) => results.push(r), onFundingSettled: (r) => (rec = r) })).rejects.toMatchObject({ code: FUNDING_UNCONFIRMED });
   } finally {
     await replacing;
-    await adminCall("evm_setAutomine", [true]);
-    await adminCall("evm_setIntervalMining", [3]);
+    await miningOn();
   }
   // The replacement is mined and moved the same amount from the same agent to Licensr; the old wait took it.
   const replacement = await chain.getTransactionReceipt({ hash: replacementHash! });
@@ -300,20 +393,20 @@ forkTest("relay: a replacement by the Licensr key's nonce is never the relay's r
   expect(old.transactionHash).toBe(replacementHash!);
   expect(naiveReason).toBe("replaced");
   // The relay never got a receipt: the result is unknown (replaced), nothing is funded, and by the chain the first
-  // authorization is unused, so its budget is still the agent's.
+  // authorization is unused and the relay can never be mined (the Licensr key's nonce passed it): the budget is the agent's.
   expect(results).toEqual([{ outcome: "unknown", txHash: relayHash, reason: RELAY_REPLACED }]);
   expect(await chain.getTransactionReceipt({ hash: relayHash! }).catch(() => null)).toBeNull();
   expect(await authorizationUsed(agent.address, first.nonce)).toBe(false);
   expect(await usdcOf(agent.address)).toBe(BUDGET);
   const account = fb.accountFor(params.applicationId);
   expect(await funded(account)).toBe(false);
-  expect(rec).toMatchObject({ location: "agent", funded: false, authorization: null, relay: { txHash: relayHash, status: "not_found", moved: null } });
-  expect(rec!.steps.find((s) => s.step === "relay")).toEqual({ step: "relay", txHash: relayHash!, status: "not_found" });
+  expect(rec).toMatchObject({ location: "agent", manualReturn: false, funded: false, authorization: { kind: "unused" }, unread: [], relay: { txHash: relayHash, status: "dropped", moved: null } });
+  expect(rec!.steps.find((s) => s.step === "relay")).toMatchObject({ step: "relay", txHash: relayHash!, status: "dropped", from: fb.licensr });
   expect(rec!.steps.some((s) => s.step === "approve" || s.step === "fund")).toBe(false);
 });
 
 for (const failing of ["approve", "fund"] as const) {
-  forkTest(`setup: ${failing} fails after the relay; the reconciliation reads from the chain where the budget is, with every executed step`, async () => {
+  forkTest(`setup: ${failing} is refused by the node after the relay; while its nonce is free it may still go out (in_flight, no manual return); once the Licensr key's nonce passes it, the budget is on the Licensr key to return`, async () => {
     const { params } = await fundedParams(`${failing}-fails-${Date.now()}`);
     const licensrBefore = await usdcOf(fb.licensr);
     let refused: Hex | null = null;
@@ -335,8 +428,9 @@ for (const failing of ["approve", "fund"] as const) {
     expect((await usdcOf(fb.licensr)) - licensrBefore).toBe(BUDGET);
     expect(await usdcOf(account)).toBe(0n);
     expect(await funded(account)).toBe(false);
+    // The refused transaction is unknown to the node, but its nonce is still free: it could still be sent and mined.
     expect(rec).toMatchObject({
-      location: "licensr", funded: false, accountBalance: "0", authorization: null, licensr: fb.licensr, agent: params.agent, value: String(BUDGET),
+      location: "in_flight", manualReturn: false, funded: false, accountBalance: "0", authorization: null, unread: [], licensr: fb.licensr, agent: params.agent, value: String(BUDGET),
       relay: { txHash: results[0].txHash, status: "success", moved: true },
     });
     const steps = rec!.steps.filter((s) => ["relay", "approve", "fund"].includes(s.step)).map((s) => [s.step, s.txHash, s.status]);
@@ -346,12 +440,204 @@ for (const failing of ["approve", "fund"] as const) {
         : [["relay", results[0].txHash, "success"], ["approve", expect.stringMatching(/^0x[0-9a-f]{64}$/), "success"], ["fund", refused, "not_found"]],
     );
     expect(rec!.steps.some((s) => s.step === "mint" && s.status === "success")).toBe(true);
+    // A failed read of that transaction or of the key's nonce is unread, never "not found": the location is unknown.
+    for (const failingRead of ["eth_getTransactionByHash", "eth_getTransactionCount"]) {
+      fault = async (req, forward) => {
+        if (req.method === failingRead) throw new Error("upstream timeout");
+        return forward();
+      };
+      const r = await reconcileAgain(params, rec!, faulty);
+      fault = null;
+      expect(r).toMatchObject({ location: "unknown", manualReturn: false });
+      expect(r.steps.find((s) => s.txHash === refused)?.status).toBe("unreadable");
+      expect(r.unread.length).toBeGreaterThan(0);
+    }
+    // The Licensr key sends another transaction with that nonce: the refused one can never be mined, so now (and only
+    // now) the record says the budget is on the Licensr key, to be returned by hand.
+    await advanceLicensrNonce();
+    const final = await reconcileAgain(params, rec!);
+    expect(final).toMatchObject({ location: "licensr", manualReturn: true, funded: false, accountBalance: "0", unread: [] });
+    expect(final.steps.find((s) => s.txHash === refused)?.status).toBe("dropped");
+    // The same facts with the Account's balance unreadable: no manual return on a record that missed a read.
+    const balanceOfAccount = toFunctionSelector("balanceOf(address)") + account.slice(2).toLowerCase().padStart(64, "0");
+    fault = async (req, forward) => {
+      if (req.method === "eth_call" && callData(req).toLowerCase() === balanceOfAccount) throw new Error("upstream timeout");
+      return forward();
+    };
+    const blind = await reconcileAgain(params, rec!, faulty);
+    fault = null;
+    expect(blind).toMatchObject({ location: "unknown", manualReturn: false, accountBalance: null, funded: false });
+    expect(blind.unread.some((u) => u.startsWith("Account balance: "))).toBe(true);
   });
 }
 
-forkTest("sandbox: fund fails after the relay; the journal gets the reconciliation and the verdict states where the budget is by the chain", async () => {
-  // fund, not approve: the module skips approve when SpendGuard's allowance already covers the budget (left by the
-  // "fund fails" case above), and fund always comes.
+forkTest("setup: fund stays in the pool past the module's receipt wait; the reconciliation says in_flight (no manual return), and once mined the budget is on the Account", async () => {
+  const { params } = await fundedParams(`late-fund-${Date.now()}`);
+  let fundHash: Hex | null = null;
+  fault = async (req, forward) => {
+    if (isSend(req) && stepOf(rawOf(req)) === "fund" && !fundHash) {
+      fundHash = keccak256(rawOf(req));
+      await miningOff(); // fund waits in the pool
+    }
+    return forward();
+  };
+  let rec: FundingReconciliation | null = null;
+  try {
+    await expect(fb.open(params, { onFundingSettled: (r) => (rec = r) })).rejects.toBeDefined(); // the receipt wait gave up
+    expect(rec).toMatchObject({ location: "in_flight", manualReturn: false, funded: false, unread: [] });
+    expect(rec!.steps.find((s) => s.step === "fund")).toMatchObject({ txHash: fundHash, status: "pending" });
+    expect(rec!.basis).toContain(`fund ${fundHash} pending`);
+  } finally {
+    await miningOn();
+  }
+  await adminCall("evm_mine");
+  // The late fund is mined: returning the budget by hand on a "Licensr key" record would have paid it twice.
+  expect((await chain.waitForTransactionReceipt({ hash: fundHash! })).status).toBe("success");
+  const account = fb.accountFor(params.applicationId);
+  expect(await funded(account)).toBe(true);
+  expect(await usdcOf(account)).toBe(BUDGET);
+  expect(await reconcileAgain(params, rec!)).toMatchObject({ location: "account", manualReturn: false, funded: true, accountBalance: String(BUDGET) });
+});
+
+forkTest("reconciliation: SpendGuard.funded unreadable on an Account that is in fact funded; the location is unknown, never a manual return", async () => {
+  const { params } = await fundedParams(`funded-unread-${Date.now()}`);
+  const fundedSelector = toFunctionSelector("funded(address)");
+  let fundHash: Hex | null = null;
+  fault = async (req, forward) => {
+    if (isSend(req) && stepOf(rawOf(req)) === "fund" && !fundHash) {
+      fundHash = keccak256(rawOf(req));
+      return forward(); // fund is mined
+    }
+    // From then on the node fails the fund receipt and every read of SpendGuard.funded.
+    if (fundHash && req.method === "eth_getTransactionReceipt" && (req.params as Hex[])[0] === fundHash) throw new Error("upstream timeout");
+    if (fundHash && req.method === "eth_call" && callData(req).startsWith(fundedSelector)) throw new Error("upstream timeout");
+    return forward();
+  };
+  let rec: FundingReconciliation | null = null;
+  await expect(fb.open(params, { onFundingSettled: (r) => (rec = r) })).rejects.toBeDefined();
+  const account = fb.accountFor(params.applicationId);
+  expect(await funded(account)).toBe(true); // read past the fault: the Account is funded
+  expect(await usdcOf(account)).toBe(BUDGET);
+  expect(rec).toMatchObject({ location: "unknown", manualReturn: false, funded: null, accountBalance: String(BUDGET) });
+  expect(rec!.unread.some((u) => u.startsWith("SpendGuard.funded: "))).toBe(true);
+  expect(rec!.steps.find((s) => s.step === "fund")).toMatchObject({ txHash: fundHash, status: "unreadable" });
+});
+
+forkTest("sandbox: a third party executes the authorization in the same block ahead of our relay, which reverts; the money is on the Licensr key by that transaction, the verdict says so although the relay failed; a failed side-file write is in the journal", async () => {
+  const s = await sandboxSession();
+  // The side file cannot be written (a directory holds its name): the journal must still carry the whole record.
+  mkdirSync(join(dir, s.token, "funding-reconciliation.json"));
+  const seen: Race = { ours: null, theirs: null };
+  fault = raceRelay(s.authorization, s.signature, await thirdParty(), seen);
+  try {
+    expect((await s.post()).status).toBe(503);
+  } finally {
+    await miningOn();
+  }
+  expect(await settledStatus(s.token)).toBe("failed");
+  expect((await fetch(`${base()}/s/${s.token}/done`, { method: "POST" })).status).toBe(200);
+  // By the chain: one block, theirs first and successful, ours reverted.
+  const theirs = await chain.getTransactionReceipt({ hash: seen.theirs! });
+  const ours = await chain.getTransactionReceipt({ hash: seen.ours! });
+  expect([theirs.status, ours.status]).toEqual(["success", "reverted"]);
+  expect(theirs.blockNumber).toBe(ours.blockNumber);
+  expect(theirs.transactionIndex).toBeLessThan(ours.transactionIndex);
+  const events = s.journal();
+  expect(events.find((e) => e.ev === "funding_result")).toMatchObject({ outcome: "failed", txHash: seen.ours, reason: "reverted" });
+  const rec = events.find((e) => e.ev === "funding_reconciliation")!;
+  expect(rec).toMatchObject({
+    location: "licensr", manualReturn: true, funded: false, unread: [],
+    relay: { txHash: seen.ours, status: "reverted", moved: false },
+    authorization: { kind: "transfer", txHash: seen.theirs, from: s.agent.address, to: fb.licensr, value: String(BUDGET) },
+  });
+  const failedFile = events.find((e) => e.ev === "funding_reconciliation_file_failed")!;
+  expect(failedFile).toMatchObject({ file: "funding-reconciliation.json" });
+  expect(String(failedFile.error)).toContain("EISDIR");
+  expect(events.indexOf(rec)).toBeLessThan(events.indexOf(failedFile));
+  const v = computeVerdict(events);
+  expect(v.outcome).toBe("insufficient_data");
+  const reason = v.reasons.find((r) => r.startsWith("sandbox: the setup failed after the funding step"))!;
+  expect(reason).toContain(`on the Licensr key ${fb.licensr} and SpendGuard.fund will not happen: it is returned by hand`);
+  expect(reason).toContain(`transaction ${seen.theirs}`);
+  expect(reason).toContain(`relay ${seen.ours} (reverted)`);
+});
+
+forkTest("reconciliation: our relay reverted after a third party's execution and authorizationState is unreadable; the location is unknown, not the agent", async () => {
+  const { agent, params } = await fundedParams(`race-unread-${Date.now()}`);
+  const seen: Race = { ours: null, theirs: null };
+  const race = raceRelay(params.funding.authorization, params.funding.signature, await thirdParty(), seen);
+  const stateSelector = toFunctionSelector("authorizationState(address,bytes32)");
+  fault = async (req, forward) => {
+    if (seen.ours && req.method === "eth_call" && callData(req).startsWith(stateSelector)) throw new Error("upstream timeout");
+    return race(req, forward);
+  };
+  const results: unknown[] = [];
+  let rec: FundingReconciliation | null = null;
+  try {
+    await expect(fb.open(params, { onFunding: (r) => results.push(r), onFundingSettled: (r) => (rec = r) })).rejects.toMatchObject({ code: FUNDING_RELAY_FAILED });
+  } finally {
+    await miningOn();
+  }
+  expect(results).toEqual([{ outcome: "failed", txHash: seen.ours, reason: "reverted" }]);
+  // By the chain the third party moved the budget to the Licensr key; with the nonce's state unread nothing says where.
+  expect(await authorizationUsed(agent.address, params.funding.authorization.nonce)).toBe(true);
+  expect(await usdcOf(agent.address)).toBe(0n);
+  expect(rec).toMatchObject({ location: "unknown", manualReturn: false, authorization: { kind: "unreadable" }, relay: { txHash: seen.ours, status: "reverted", moved: false } });
+  expect(rec!.unread.some((u) => u.startsWith("authorizationState: "))).toBe(true);
+});
+
+forkTest("relay: a third party executes the authorization between our read of the nonce and our simulation; nothing of ours is sent, the refusal is authorization_used and the reconciliation runs by nonce", async () => {
+  const { agent, params } = await fundedParams(`between-${Date.now()}`);
+  const relayer = await thirdParty();
+  const relaySelector = toFunctionSelector("transferWithAuthorization(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)");
+  let theirs: Hex | null = null;
+  fault = async (req, forward) => {
+    if (!theirs && req.method === "eth_call" && callData(req).startsWith(relaySelector)) {
+      // Our simulation is about to run: the third party's execution lands first.
+      theirs = await relayer.writeContract({ address: BASE_USDC, abi: EIP3009_ABI, functionName: "transferWithAuthorization", args: relayArgs(params.funding.authorization, params.funding.signature) });
+      await chain.waitForTransactionReceipt({ hash: theirs });
+    }
+    return forward();
+  };
+  const sent: Hex[] = [];
+  let rec: FundingReconciliation | null = null;
+  await expect(fb.open(params, { onFundingSent: (h) => void sent.push(h), onFundingSettled: (r) => (rec = r) })).rejects.toMatchObject({ code: AUTHORIZATION_USED });
+  expect(theirs).not.toBeNull();
+  expect(sent).toEqual([]);
+  expect(rec).toMatchObject({
+    relay: null, location: "licensr", manualReturn: true, funded: false, unread: [],
+    authorization: { kind: "transfer", txHash: theirs, from: agent.address, to: fb.licensr, value: String(BUDGET) },
+  });
+  expect(rec!.steps.some((s) => s.step === "relay" || s.step === "approve" || s.step === "fund")).toBe(false);
+});
+
+forkTest("sandbox: two authorizations of the agent executed in one transaction (a batch); the refusal takes the Transfer of this nonce, not the first one from the agent", async () => {
+  const s = await sandboxSession();
+  await fb.faucet!(s.agent.address, BUDGET + 1_000n);
+  const stranger = getAddress("0x9000000000000000000000000000000000000bad");
+  const other: FundingAuthorization = { from: s.agent.address, to: stranger, value: 1_000n, validAfter: 0n, validBefore: s.authorization.validBefore, nonce: keccak256(toHex(`other-${Date.now()}`)) };
+  const otherSig = await signFunding(s.agent, fb.fundingDomain, other);
+  const relayCall = (a: FundingAuthorization, sig: Hex) => encodeFunctionData({ abi: EIP3009_ABI, functionName: "transferWithAuthorization", args: relayArgs(a, sig) });
+  const relayer = await thirdParty();
+  // Multicall3 (deployed on Base, so on the fork): the other authorization first, then the session's.
+  const batch = await relayer.writeContract({
+    address: MULTICALL3,
+    abi: MULTICALL3_ABI,
+    functionName: "aggregate3",
+    args: [[{ target: BASE_USDC, allowFailure: false, callData: relayCall(other, otherSig) }, { target: BASE_USDC, allowFailure: false, callData: relayCall(s.authorization, s.signature) }]],
+  });
+  const receipt = await chain.waitForTransactionReceipt({ hash: batch });
+  expect(receipt.status).toBe("success");
+  const fromAgent = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).filter((l) => l.args.from === s.agent.address);
+  expect(fromAgent.map((l) => [l.args.to, l.args.value])).toEqual([[stranger, 1_000n], [fb.licensr, BUDGET]]);
+  const res = await s.post();
+  expect(res.status).toBe(409);
+  const used = { kind: "transfer" as const, txHash: batch, from: s.agent.address, to: fb.licensr, value: String(BUDGET) };
+  expect(((await res.json()) as { used: unknown }).used).toEqual(used);
+  expect(s.journal().find((e) => e.ev === "funding_received")!.used).toEqual(used);
+});
+
+forkTest("sandbox: fund refused after the relay; the journal gets the whole reconciliation first, then the side file; the verdict says not settled and not to return by hand", async () => {
   const s = await sandboxSession();
   fault = async (req, forward) => {
     if (isSend(req) && stepOf(rawOf(req)) === "fund") throw new Error("node refused the transaction");
@@ -366,25 +652,29 @@ forkTest("sandbox: fund fails after the relay; the journal gets the reconciliati
   const result = events.find((e) => e.ev === "funding_result")!;
   const rec = events.find((e) => e.ev === "funding_reconciliation")!;
   expect(result).toMatchObject({ outcome: "completed", txHash: sent.txHash });
-  expect(rec).toMatchObject({ location: "licensr", funded: false, relay: { txHash: sent.txHash, status: "success", moved: true } });
+  expect(rec).toMatchObject({ location: "in_flight", manualReturn: false, funded: false, relay: { txHash: sent.txHash, status: "success", moved: true } });
   expect(events.findIndex((e) => e.ev === "funding_sent")).toBeLessThan(events.findIndex((e) => e.ev === "funding_result"));
   expect(events.findIndex((e) => e.ev === "funding_reconciliation")).toBeLessThan(events.findIndex((e) => e.ev === "onchain_setup_failed"));
+  expect(events.some((e) => e.ev === "funding_reconciliation_file_failed")).toBe(false);
   // The same record is the session's side file.
   expect(JSON.parse(readFileSync(join(dir, s.token, "funding-reconciliation.json"), "utf8"))).toEqual(JSON.parse(JSON.stringify(rec, (k, v) => (k === "t" || k === "ev" ? undefined : v))));
   const v = computeVerdict(events);
   expect(v.outcome).toBe("insufficient_data");
-  const reason = v.reasons.find((r) => r.startsWith("sandbox: the setup failed after the funding relay"))!;
+  const reason = v.reasons.find((r) => r.startsWith("sandbox: the setup failed after the funding step"))!;
   expect(reason).toContain(`by the chain at block ${rec.block}`);
-  expect(reason).toContain(`on the Licensr key ${fb.licensr}: the agent's transfer to it happened and SpendGuard.funded is false`);
+  expect(reason).toContain("not settled: a transaction that may still move it has no final outcome; do not return it by hand until it has one");
   expect(reason).toContain(`relay ${sent.txHash} (success)`);
   expect(reason).toMatch(/fund 0x[0-9a-f]{64} \(not_found\)$/);
+  expect(reason).not.toContain("returned by hand");
   // Never the signature nor v, r, s in the journal.
   const text = readFileSync(join(dir, s.token, "journal.jsonl"), "utf8");
   expect(text).not.toContain(s.signature.slice(2, 66));
   expect(text).not.toContain(s.signature.slice(66, 130));
+  // That fund can never go out once the Licensr key's nonce passes it (the next session's setup does): leave it there.
+  await advanceLicensrNonce();
 });
 
-forkTest("sandbox: the session closes (waiting ceiling) while fund is held; setup ends later and the side file says where the budget went, outside the frozen journal", async () => {
+forkTest("sandbox: the session closes (waiting ceiling) while fund is held; setup ends later and the side file (without the session token) says where the budget went, outside the frozen journal", async () => {
   const restoreTimings = useOnchainTimings({ replyMs: 500, doneCeilingMs: 1_000 });
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
@@ -399,8 +689,9 @@ forkTest("sandbox: the session closes (waiting ceiling) while fund is held; setu
   try {
     const s = await sandboxSession();
     expect((await s.post()).status).toBe(202); // setup still running
-    for (let i = 0; i < 200 && !holding; i++) await Bun.sleep(100);
-    expect(holding).toBe(true);
+    // The setup reaches fund after mint, configure and the relay (each lazily forks state from the public RPC).
+    for (let i = 0; i < 600 && !holding; i++) await Bun.sleep(100);
+    expect({ holding, setup: holding ? null : await settledStatus(s.token) }).toEqual({ holding: true, setup: null });
     expect((await fetch(`${base()}/s/${s.token}/done`, { method: "POST" })).status).toBe(409); // sending: starts the ceiling
     await Bun.sleep(1_500);
     const frozen = s.journal();
@@ -408,8 +699,13 @@ forkTest("sandbox: the session closes (waiting ceiling) while fund is held; setu
     release(); // fund goes out after the close
     const side = join(dir, s.token, "funding-reconciliation.json");
     for (let i = 0; i < 300 && !existsSync(side); i++) await Bun.sleep(100);
-    const rec = JSON.parse(readFileSync(side, "utf8")) as FundingReconciliation;
-    expect(rec).toMatchObject({ location: "account", funded: true, accountBalance: String(BUDGET), setupError: null, relay: { status: "success", moved: true } });
+    const text = readFileSync(side, "utf8");
+    const rec = JSON.parse(text) as FundingReconciliation;
+    expect(rec).toMatchObject({ location: "account", manualReturn: false, funded: true, accountBalance: String(BUDGET), setupError: null, relay: { status: "success", moved: true } });
+    // The application id carries the session token (it opens the session's routes): only its hash is in the file.
+    expect(text).not.toContain(s.token);
+    expect("applicationId" in rec).toBe(false);
+    expect(rec.applicationIdHash).toBe(keccak256(toHex(`agent-check-${s.token}`)));
     // approve only when SpendGuard's allowance did not cover the budget already (the module skips it otherwise).
     expect(rec.steps.filter((x) => ["relay", "fund"].includes(x.step)).map((x) => [x.step, x.status])).toEqual([["relay", "success"], ["fund", "success"]]);
     expect(rec.steps.filter((x) => x.step === "approve").every((x) => x.status === "success")).toBe(true);
@@ -426,16 +722,20 @@ forkTest("sandbox: the session closes (waiting ceiling) while fund is held; setu
   }
 });
 
-forkTest("sandbox: a third party relays the agent's authorization first; the refusal names that transfer (hash, recipient, amount); a cancellation is told apart", async () => {
+forkTest("sandbox: a third party relays the agent's authorization first; the refusal names that transfer (hash, recipient, amount), searched from the session's own first read; a cancellation is told apart", async () => {
   const s = await sandboxSession();
   const relayer = await thirdParty();
   const foreign = await relayer.writeContract({ address: BASE_USDC, abi: EIP3009_ABI, functionName: "transferWithAuthorization", args: relayArgs(s.authorization, s.signature) });
-  expect((await chain.waitForTransactionReceipt({ hash: foreign })).status).toBe("success");
+  const foreignReceipt = await chain.waitForTransactionReceipt({ hash: foreign });
+  expect(foreignReceipt.status).toBe("success");
   const res = await s.post();
   expect(res.status).toBe(409);
-  const used = { kind: "transfer", txHash: foreign, to: fb.licensr, value: String(BUDGET) };
+  const used = { kind: "transfer" as const, txHash: foreign, from: s.agent.address, to: fb.licensr, value: String(BUDGET) };
   expect(await res.json()).toMatchObject({ refusal: AUTHORIZATION_USED, used });
   expect(s.journal().find((e) => e.ev === "funding_received")).toMatchObject({ decision: "refuse", refusal: AUTHORIZATION_USED, used });
+  // The backend keeps no per-nonce state: the search window is the block the caller gives (the session's first read).
+  expect(await fb.authorizationUse(s.agent.address, s.authorization.nonce, foreignReceipt.blockNumber)).toEqual(used);
+  expect(await fb.authorizationUse(s.agent.address, s.authorization.nonce, foreignReceipt.blockNumber + 1n)).toEqual({ kind: "unknown" });
 
   // The agent cancels its authorization (cancelAuthorization, sent by the third party): no money moved.
   const c = await sandboxSession();

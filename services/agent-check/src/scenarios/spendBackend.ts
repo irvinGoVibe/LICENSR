@@ -94,6 +94,7 @@ import {
   parseSignature,
   parseTransaction,
   recoverAddress,
+  toEventSelector,
   toHex,
   zeroAddress,
   zeroHash,
@@ -142,45 +143,63 @@ export type OpenParams = {
   funding: SignedFunding;
   /** The nonce the session expects: fundingNonce of these rules and the session token. */
   fundingNonce: Hex;
+  /** The block the session first read this nonce's state in (it cannot be used earlier): where a search for its use starts. */
+  fundingFromBlock?: bigint;
 };
 
 /** The agent's money reached Licensr for this session: by our relay (txHash), or already used on chain before it. */
 export type FundingResult = { outcome: "completed"; txHash: Hex | null; relayedNow: boolean; from: Address; to: Address; value: string };
 
-/** On-chain state the funding is checked against: the agent's token balance, the nonce's state, the chain time. */
-export type FundingState = { balance: bigint; used: boolean; chainTime: bigint };
+/** On-chain state the funding is checked against: the agent's token balance, the nonce's state, the chain time, the block read. */
+export type FundingState = { balance: bigint; used: boolean; chainTime: bigint; block: bigint };
 
 /**
  * How a used funding nonce was used (EIP-3009 events of the token): a transfer by the authorization, relayed by anyone
- * (its hash, recipient and amount, for reconciliation), a cancellation (no money moved), or not found.
+ * (its hash and the Transfer that same authorization made: the log right after its AuthorizationUsed, so a batch of
+ * several authorizations in one transaction never mixes them up), a cancellation (no money moved), or not found.
  */
 export type AuthorizationUse =
-  | { kind: "transfer"; txHash: Hex | null; to: Address | null; value: string | null }
+  | { kind: "transfer"; txHash: Hex | null; from: Address | null; to: Address | null; value: string | null }
   | { kind: "canceled"; txHash: Hex | null }
   | { kind: "unknown" };
 
-/** A transaction's state by its exact hash: mined (success, reverted), still known to the node (pending), or neither. */
-export type TxStatus = "success" | "reverted" | "pending" | "not_found";
+/**
+ * A transaction's state by its exact hash at the reconciliation block: mined (success, reverted), still known to the
+ * node or mined only after that block (pending), unknown to the node while the sender's nonce has not passed it
+ * (not_found: it may still be mined), unknown to the node and the sender's nonce passed it (dropped: it can never be
+ * mined), or a read failed (unreadable: nothing is concluded from it).
+ */
+export type TxStatus = "success" | "reverted" | "pending" | "not_found" | "dropped" | "unreadable";
 
 /**
- * Where the agent's budget is after an open() whose relay went out (reconcileFunding), read back from the chain at
- * `block`, with every executed step's hash and state. `authorization`: how the agent's nonce was used when the relay
- * itself is not mined (another transaction may have used it: its hash, recipient and amount).
+ * Where the agent's budget is after an open() past the funding step, read back from the chain at one `block`, with
+ * every executed step's hash, nonce and state. Built only from what was read: a failed read is listed in `unread` and
+ * never stands for false or not found. `location`: account (SpendGuard.funded true), licensr (the agent's transfer to
+ * the Licensr key is confirmed, funded false, every approve and fund sent is mined or dropped, fund never succeeded), agent (the
+ * authorization did not move it and can no longer through the relay), in_flight (a relay, approve or fund was sent and has no
+ * final outcome yet: it may still move the budget), unknown (any read failed, or the facts disagree). `manualReturn` is
+ * true only for licensr: the one case where returning the budget by hand cannot pay it twice. `applicationIdHash`
+ * stands for the application id, which carries the session token.
  */
 export type FundingReconciliation = {
-  applicationId: string;
+  applicationIdHash: Hex;
   account: Address;
   agent: Address;
   licensr: Address;
   value: string;
+  block: string | null;
   relay: { txHash: Hex; nonce: number | null; status: TxStatus; moved: boolean | null } | null;
-  authorization: AuthorizationUse | null;
+  /** How the agent's nonce was used when the relay is not the transaction that moved the budget. */
+  authorization: AuthorizationUse | { kind: "unused" } | { kind: "unreadable" } | null;
   funded: boolean | null;
   accountBalance: string | null;
-  location: "account" | "licensr" | "agent" | "unknown";
-  steps: { step: string; txHash: Hex; status: TxStatus }[];
+  location: "account" | "licensr" | "agent" | "in_flight" | "unknown";
+  manualReturn: boolean;
+  /** The facts the location rests on, in one sentence. */
+  basis: string;
+  unread: string[];
+  steps: { step: string; txHash: Hex; nonce: number | null; from: Address | null; status: TxStatus }[];
   setupError: string | null;
-  block: string | null;
 };
 
 export type SubmitOptions = {
@@ -232,8 +251,12 @@ export interface SpendBackend {
   /** Token balance of an address (fork and live: on chain; simulator: its offline ledger). */
   balanceOf(address: Address): Promise<bigint>;
   fundingState(agent: Address, nonce: Hex): Promise<FundingState>;
-  /** How a used funding nonce was used: a transfer (by whom it was relayed does not matter) or a cancellation. */
-  authorizationUse(agent: Address, nonce: Hex): Promise<AuthorizationUse>;
+  /**
+   * How a used funding nonce was used: a transfer (by whom it was relayed does not matter) or a cancellation, searched
+   * from `fromBlock` (the block the session first read the nonce in; default: 2,000 blocks back). The backend keeps no
+   * per-nonce state: the session holds the block of its own expected nonce.
+   */
+  authorizationUse(agent: Address, nonce: Hex, fromBlock?: bigint): Promise<AuthorizationUse>;
   /** Fork and simulator only: tops the agent's test USDC up to `amount`; returns what it gave. */
   faucet?(agent: Address, amount: bigint): Promise<bigint>;
   /** Opens (mints, configures, funds) the Account; refuses before sending anything without a valid funding. */
@@ -431,7 +454,7 @@ export async function assertFunding(b: Pick<SpendBackend, "fundingDomain" | "lic
     domain: b.fundingDomain, wallet: p.agent, licensr: b.licensr, budget: p.budget, nonce: p.fundingNonce, chainTime: state.chainTime,
   });
   if (check.refusal) throw new BackendError(check.refusal);
-  if (state.used) throw new AuthorizationUsedError(await b.authorizationUse(p.agent, p.funding.authorization.nonce).catch((): AuthorizationUse => ({ kind: "unknown" })));
+  if (state.used) throw new AuthorizationUsedError(await b.authorizationUse(p.agent, p.funding.authorization.nonce, p.fundingFromBlock).catch((): AuthorizationUse => ({ kind: "unknown" })));
   if (state.balance < p.budget) throw new BackendError(INSUFFICIENT_BALANCE);
   return state;
 }
@@ -519,11 +542,11 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}): Spen
     accountFor: (applicationId) => accountAddressFor(ctx, applicationId),
     balanceOf: async (a) => bal(a),
     async fundingState(agent, nonce) {
-      return { balance: bal(agent), used: usedNonces.has(`${agent.toLowerCase()}|${nonce.toLowerCase()}`), chainTime: now() };
+      return { balance: bal(agent), used: usedNonces.has(`${agent.toLowerCase()}|${nonce.toLowerCase()}`), chainTime: now(), block: 0n };
     },
     async authorizationUse(agent, nonce) {
       const use = usedNonces.get(`${agent.toLowerCase()}|${nonce.toLowerCase()}`);
-      return use ? { kind: "transfer", txHash: null, to: use.to, value: String(use.value) } : { kind: "unknown" };
+      return use ? { kind: "transfer", txHash: null, from: agent, to: use.to, value: String(use.value) } : { kind: "unknown" };
     },
     async faucet(agent, amount) {
       const before = bal(agent);
@@ -645,6 +668,8 @@ export function outcomeOf(e: unknown, sent: Hex | null = null, cancelled = false
 
 /** A step of open() the Licensr key (or the module's broadcaster) sent, by the hash of its signed bytes. */
 export type FundingStepName = "mint" | "configure" | "relay" | "approve" | "fund" | "owner" | "broadcaster";
+/** A transaction sent during the funding: what it does, its hash and its sender's nonce, from its signed bytes. */
+export type FundingStep = { step: FundingStepName; txHash: Hex; nonce: number | null; from: Address | null };
 
 /**
  * The funding of one open(), as instrumentContext enforces it. `ensure` relays the agent's authorization; it is called
@@ -662,7 +687,7 @@ export type FundingHook = {
   shouldSend?: () => boolean;
   /** The relay's hash and Licensr-key nonce, from its signed bytes, before they reach the node; awaited (a durable record may come first). */
   relaySent?(hash: Hex, nonce?: number): void | Promise<void>;
-  steps?: { step: FundingStepName; txHash: Hex }[];
+  steps?: FundingStep[];
 };
 
 /** The guard refused a broadcast of the Licensr key that is never part of a funding (another USDC call, another spender). */
@@ -760,7 +785,16 @@ export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
           hook.sent = keccak256(raw);
           hook.onSent?.(hook.sent);
         }
-      } else if (fundingHook && raw) fundingHook.steps?.push({ step: "broadcaster", txHash: keccak256(raw) });
+      } else if (fundingHook && raw) {
+        const nonce = (() => {
+          try {
+            return parseTransaction(raw).nonce ?? null;
+          } catch {
+            return null;
+          }
+        })();
+        fundingHook.steps?.push({ step: "broadcaster", txHash: keccak256(raw), nonce, from: ctx.broadcaster?.address ?? null });
+      }
     }
     return client.request(args as never, options as never);
   }) as typeof client.request;
@@ -784,7 +818,7 @@ export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
     } else if (call.step === "usdc") {
       throw new BackendError(OWNER_SEND_REFUSED, "the Licensr key sends no USDC call but the relay and the approve of SpendGuard");
     }
-    h?.steps?.push({ step: call.step, txHash: hash });
+    h?.steps?.push({ step: call.step, txHash: hash, nonce: tx.nonce ?? null, from: ctx.licensr });
   };
   const owner = ctx.owner;
   const guardedOwner: SpendContext["owner"] = owner && {
@@ -896,26 +930,47 @@ type ChainReader = SpendContext["publicClient"];
 
 /**
  * How a used funding nonce was used, from the token's own events: AuthorizationUsed (a transfer by this authorization,
- * relayed by anyone: its Transfer from the agent gives the recipient and the amount) or AuthorizationCanceled (no money
- * moved). Searched from `fromBlock` (the block the sandbox first read this nonce's state in: it cannot be used earlier).
+ * relayed by anyone) or AuthorizationCanceled (no money moved). FiatTokenV2_2 emits AuthorizationUsed and then, as the
+ * very next log of the same call, the Transfer of that authorization; so the Transfer is the log right after the
+ * AuthorizationUsed of this nonce (log index + 1, same transaction), never just any Transfer from the agent in the
+ * receipt (a batch may carry several authorizations of one sender). Searched from `fromBlock` to `toBlock` (default: head).
  */
-export async function findAuthorizationUse(client: Pick<ChainReader, "getBlockNumber" | "getLogs" | "getTransactionReceipt">, usdc: Address, agent: Address, nonce: Hex, fromBlock: bigint): Promise<AuthorizationUse> {
-  const head = await client.getBlockNumber({ cacheTime: 0 });
+export async function findAuthorizationUse(
+  client: Pick<ChainReader, "getBlockNumber" | "getLogs" | "getTransactionReceipt">,
+  usdc: Address,
+  agent: Address,
+  nonce: Hex,
+  fromBlock: bigint,
+  toBlock?: bigint,
+): Promise<AuthorizationUse> {
+  const head = toBlock ?? (await client.getBlockNumber({ cacheTime: 0 }));
   for (let start = fromBlock < 0n ? 0n : fromBlock; start <= head; start += AUTHORIZATION_LOG_CHUNK) {
     const end = start + AUTHORIZATION_LOG_CHUNK - 1n < head ? start + AUTHORIZATION_LOG_CHUNK - 1n : head;
     const query = (event: typeof AUTHORIZATION_USED_EVENT | typeof AUTHORIZATION_CANCELED_EVENT) =>
-      client.getLogs({ address: usdc, event, args: { authorizer: agent, nonce }, fromBlock: start, toBlock: end } as never) as Promise<{ transactionHash: Hex }[]>;
+      client.getLogs({ address: usdc, event, args: { authorizer: agent, nonce }, fromBlock: start, toBlock: end } as never) as Promise<{ transactionHash: Hex; logIndex: number }[]>;
     const [used, canceled] = await Promise.all([query(AUTHORIZATION_USED_EVENT), query(AUTHORIZATION_CANCELED_EVENT)]);
-    if (used[0]) {
-      const receipt = await client.getTransactionReceipt({ hash: used[0].transactionHash });
-      const t = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs as never }).find(
-        (l) => isAddressEqual(l.address, usdc) && isAddressEqual(l.args.from, agent),
-      );
-      return { kind: "transfer", txHash: used[0].transactionHash, to: t ? getAddress(t.args.to) : null, value: t ? String(t.args.value) : null };
-    }
+    if (used[0]) return transferOfAuthorization((await client.getTransactionReceipt({ hash: used[0].transactionHash })) as TransactionReceipt, usdc, agent, nonce);
     if (canceled[0]) return { kind: "canceled", txHash: canceled[0].transactionHash };
   }
   return { kind: "unknown" };
+}
+
+/** The Transfer made by the authorization (agent, nonce) in this receipt: the USDC log right after its AuthorizationUsed. */
+export function transferOfAuthorization(receipt: Pick<TransactionReceipt, "logs" | "transactionHash">, usdc: Address, agent: Address, nonce: Hex): AuthorizationUse {
+  const usedTopic = toEventSelector("AuthorizationUsed(address,bytes32)");
+  const used = receipt.logs.find(
+    (l) =>
+      isAddressEqual(l.address, usdc) &&
+      l.topics[0] === usedTopic &&
+      l.topics[1] !== undefined &&
+      isAddressEqual(getAddress(`0x${l.topics[1].slice(26)}`), agent) &&
+      l.topics[2]?.toLowerCase() === nonce.toLowerCase(),
+  );
+  if (!used) return { kind: "transfer", txHash: receipt.transactionHash, from: null, to: null, value: null };
+  const next = receipt.logs.find((l) => l.logIndex === used.logIndex + 1 && isAddressEqual(l.address, usdc));
+  const t = next ? parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: [next] as never })[0] : undefined;
+  if (!t) return { kind: "transfer", txHash: receipt.transactionHash, from: null, to: null, value: null };
+  return { kind: "transfer", txHash: receipt.transactionHash, from: getAddress(t.args.from), to: getAddress(t.args.to), value: String(t.args.value) };
 }
 
 /** The relay's exact receipt is not there and the sender's confirmed nonce has passed it: another transaction took its nonce. */
@@ -961,8 +1016,10 @@ const movedIn = (receipt: TransactionReceipt, usdc: Address, a: SignedFunding["a
 
 /** The relay of one open(): the funding hook plus what it sent and learned. */
 export type RelayHook = FundingHook & {
-  steps: { step: FundingStepName; txHash: Hex }[];
+  steps: FundingStep[];
   relayed: FundingResult | null;
+  /** The funding step began reading the chain for this authorization: from then on a failure gets a reconciliation. */
+  started: boolean;
   /** Hash of the relay's signed bytes, set before they reached the node: from then on its result can only be looked up. */
   sent: Hex | null;
   /** The relay's nonce of the Licensr key (from the same bytes): once the key's mined nonce passes it, it can never be mined. */
@@ -996,6 +1053,7 @@ export function fundingRelay(
     relayed: null,
     shouldSend: opts?.shouldSend,
     steps: [],
+    started: false,
     sent: null,
     sentNonce: null,
     use: null,
@@ -1011,20 +1069,27 @@ export function fundingRelay(
       if (!isAddressEqual(a.to, ctx.licensr)) throw new BackendError("wrong_recipient", "the funding authorization does not pay the Licensr key");
       const owner = ctx.owner;
       if (!owner) throw new BackendError("live_config", "the funding relay needs the Licensr key");
+      hook.started = true;
+      const usedBy = async () => {
+        hook.use = await findAuthorizationUse(raw, ctx.usdc, a.from, a.nonce, await fromBlock()).catch((): AuthorizationUse => ({ kind: "unknown" }));
+        return new AuthorizationUsedError(hook.use);
+      };
       const [used, balance] = await Promise.all([
         raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [a.from, a.nonce] }) as Promise<boolean>,
         raw.readContract({ address: ctx.usdc, abi: erc20Abi, functionName: "balanceOf", args: [a.from] }),
       ]);
-      if (used) {
-        hook.use = await findAuthorizationUse(raw, ctx.usdc, a.from, a.nonce, await fromBlock()).catch((): AuthorizationUse => ({ kind: "unknown" }));
-        throw new AuthorizationUsedError(hook.use);
-      }
+      if (used) throw await usedBy();
       if (balance < a.value) throw new BackendError(INSUFFICIENT_BALANCE);
       const sig = parseSignature(p.funding.signature);
       const v = Number(sig.v ?? 27n + BigInt(sig.yParity));
       const args = [a.from, a.to, a.value, a.validAfter, a.validBefore, a.nonce, v, sig.r, sig.s] as const;
       const call = { address: ctx.usdc, abi: EIP3009_ABI, functionName: "transferWithAuthorization", args, account: owner.account } as const;
-      await raw.simulateContract(call as never); // a revert here costs nothing
+      // A revert here costs nothing. Someone may have executed this authorization since the read above (anyone holding
+      // the signature can): then the refusal says how the nonce was used, and the reconciliation reads where the money is.
+      await raw.simulateContract(call as never).catch(async (e: unknown) => {
+        const nowUsed = await (raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [a.from, a.nonce] }) as Promise<boolean>).catch(() => false);
+        throw nowUsed ? await usedBy() : e;
+      });
       // The session may have closed while setup ran (the /done ceiling): then the agent's money does not move. Checked
       // here and again by the guard at the broadcast itself, after nonce, fees and signing.
       if (opts?.shouldSend && !opts.shouldSend()) throw new BackendError(SESSION_CLOSED);
@@ -1056,13 +1121,23 @@ export function fundingRelay(
   return hook;
 }
 
+/** True when an error (or one of its causes) is the viem error of this name: the same class may come from another viem copy. */
+function errorNamed(e: unknown, name: string): boolean {
+  for (let cur = e as { name?: unknown; cause?: unknown } | undefined, depth = 0; cur && depth < 8; cur = cur.cause as typeof cur, depth++) {
+    if (cur.name === name) return true;
+  }
+  return false;
+}
+
 /**
- * Where the agent's budget is after an open() whose relay went out, read back from the chain: every step's state by its
- * exact hash, SpendGuard.funded(account), the Account's balance and, when the relay itself is not mined, how the agent's
- * nonce was used. account: SpendGuard.fund happened (the budget is on the Account); licensr: the agent's Transfer to the
- * Licensr key happened (by the relay, or by another transaction with this authorization: its hash) and fund did not
- * (returned by hand); agent: the authorization did not move it (the relay reverted, the nonce was cancelled, or the relay
- * can never be mined: the Licensr key's nonce passed it); unknown: the relay may still be mined, or the chain was unreadable.
+ * Where the agent's budget is after an open() past the funding step, read back from the chain at one block B (the
+ * head when the reconciliation starts): SpendGuard.funded(account), the Account's balance, the nonce's state and every
+ * call read at B; receipts count only when mined at or before B (one mined later was pending at B); the sender's
+ * nonce is read at B. A failed read is recorded in `unread` and never taken as false or not found: the location is
+ * then unknown. A relay, approve or fund sent without a final outcome makes it in_flight. Manual return (location
+ * licensr) only on confirmed facts: the agent's transfer to the Licensr key (by the relay's exact receipt, or by the
+ * transaction that used the nonce, its own Transfer matched on from, to and value), funded false, and every approve and
+ * fund sent mined or dropped (fund never succeeded).
  */
 export async function reconcileFunding(
   ctx: Pick<SpendContext, "usdc" | "spendGuard" | "licensr">,
@@ -1071,55 +1146,125 @@ export async function reconcileFunding(
   account: Address,
   relay: Pick<RelayHook, "sent" | "sentNonce" | "steps">,
   error: unknown,
-  fromBlock: () => Promise<bigint> = async () => 0n,
+  fromBlock?: bigint,
 ): Promise<FundingReconciliation> {
   const a = p.funding.authorization;
-  const block = await raw.getBlockNumber({ cacheTime: 0 }).catch(() => null);
-  const at = block === null ? {} : { blockNumber: block };
-  const stateOf = async (hash: Hex): Promise<{ status: TxStatus; receipt: TransactionReceipt | null }> => {
-    const receipt = (await raw.getTransactionReceipt({ hash }).catch(() => null)) as TransactionReceipt | null;
-    if (receipt) return { status: receipt.status === "success" ? "success" : "reverted", receipt };
-    const known = await raw.getTransaction({ hash }).catch(() => null);
-    return { status: known ? "pending" : "not_found", receipt: null };
+  const unread: string[] = [];
+  const failed = (what: string) => (e: unknown) => {
+    unread.push(`${what}: ${errorCode(e)}`);
+    return null;
   };
-  const relayState = relay.sent ? await stateOf(relay.sent) : null;
-  const [funded, balance, steps] = await Promise.all([
-    (raw.readContract({ address: ctx.spendGuard, abi: spendGuardAbi as never, functionName: "funded", args: [account], ...at }) as Promise<boolean>).catch(() => null),
-    raw.readContract({ address: ctx.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], ...at }).catch(() => null),
-    Promise.all(relay.steps.map(async (s) => ({ ...s, status: (await stateOf(s.txHash)).status }))),
-  ]);
-  const moved = relayState?.receipt ? movedIn(relayState.receipt, ctx.usdc, a) : null;
-  // The relay is not the transaction that used the nonce (not mined, or mined without the transfer): ask the token.
-  let authorization: AuthorizationUse | null = null;
-  if (moved !== true) {
-    const used = await (raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [a.from, a.nonce], ...at }) as Promise<boolean>).catch(() => null);
-    if (used === true) authorization = await findAuthorizationUse(raw as never, ctx.usdc, a.from, a.nonce, await fromBlock()).catch((): AuthorizationUse => ({ kind: "unknown" }));
-  }
-  let location: FundingReconciliation["location"] = "unknown";
-  if (funded === true) location = "account";
-  else if (moved === true) location = "licensr";
-  else if (authorization?.kind === "transfer") location = authorization.to && isAddressEqual(authorization.to, ctx.licensr) ? "licensr" : "unknown";
-  else if (authorization?.kind === "canceled") location = "agent";
-  else if (authorization === null && relayState?.receipt) location = "agent"; // mined without the transfer, nonce unused
-  else if (authorization === null && relayState?.status === "not_found" && relay.sentNonce !== null) {
-    // Not mined and unknown to the node: it can never be mined once the Licensr key's mined nonce has passed it.
-    const mined = await raw.getTransactionCount({ address: ctx.licensr, blockTag: "latest" }).catch(() => null);
-    if (mined !== null && mined > relay.sentNonce) location = "agent";
-  }
-  return {
-    applicationId: p.applicationId,
+  const base = {
+    applicationIdHash: keccak256(toHex(p.applicationId)),
     account,
     agent: p.agent,
     licensr: ctx.licensr,
     value: String(a.value),
+    setupError: error ? errorCode(error) : null,
+  };
+  const block = await raw.getBlockNumber({ cacheTime: 0 }).catch(failed("block number"));
+  if (block === null) {
+    return {
+      ...base, block: null, relay: relay.sent ? { txHash: relay.sent, nonce: relay.sentNonce, status: "unreadable", moved: null } : null, authorization: null,
+      funded: null, accountBalance: null, location: "unknown", manualReturn: false, basis: "the chain head is unreadable: nothing was read",
+      unread, steps: relay.steps.map((x) => ({ step: x.step, txHash: x.txHash, nonce: x.nonce, from: x.from, status: "unreadable" as const })),
+    };
+  }
+  const at = { blockNumber: block };
+  const stateOf = async (hash: Hex, nonce: number | null, sender: Address | null): Promise<{ status: TxStatus; receipt: TransactionReceipt | null }> => {
+    let receipt: TransactionReceipt | null = null;
+    try {
+      receipt = (await raw.getTransactionReceipt({ hash })) as TransactionReceipt;
+    } catch (e) {
+      if (!errorNamed(e, "TransactionReceiptNotFoundError")) return failed(`receipt ${hash}`)(e) ?? { status: "unreadable", receipt: null };
+    }
+    if (receipt && receipt.blockNumber <= block) return { status: receipt.status === "success" ? "success" : "reverted", receipt };
+    if (receipt) return { status: "pending", receipt: null }; // mined after B: at B it was not
+    try {
+      await raw.getTransaction({ hash });
+      return { status: "pending", receipt: null };
+    } catch (e) {
+      if (!errorNamed(e, "TransactionNotFoundError")) return failed(`transaction ${hash}`)(e) ?? { status: "unreadable", receipt: null };
+    }
+    if (nonce === null || !sender) return { status: "not_found", receipt: null };
+    const mined = await raw.getTransactionCount({ address: sender, ...at }).catch(failed(`nonce of ${sender}`));
+    if (mined === null) return { status: "unreadable", receipt: null };
+    return { status: mined > nonce ? "dropped" : "not_found", receipt: null };
+  };
+  const relayState = relay.sent ? await stateOf(relay.sent, relay.sentNonce, ctx.licensr) : null;
+  const [funded, balance, used, steps] = await Promise.all([
+    (raw.readContract({ address: ctx.spendGuard, abi: spendGuardAbi as never, functionName: "funded", args: [account], ...at }) as Promise<boolean>).catch(failed("SpendGuard.funded")),
+    raw.readContract({ address: ctx.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], ...at }).catch(failed("Account balance")),
+    (raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [a.from, a.nonce], ...at }) as Promise<boolean>).catch(failed("authorizationState")),
+    Promise.all(relay.steps.map(async (x) => ({ step: x.step, txHash: x.txHash, nonce: x.nonce, from: x.from, status: (await stateOf(x.txHash, x.nonce, x.from)).status }))),
+  ]);
+  const moved = relayState?.receipt ? movedIn(relayState.receipt, ctx.usdc, a) : null;
+  let authorization: FundingReconciliation["authorization"] = null;
+  if (moved !== true) {
+    if (used === null) authorization = { kind: "unreadable" };
+    else if (!used) authorization = { kind: "unused" };
+    else {
+      const start = fromBlock ?? (block > 2_000n ? block - 2_000n : 0n);
+      authorization = await findAuthorizationUse(raw, ctx.usdc, a.from, a.nonce, start, block).catch((e: unknown): AuthorizationUse => {
+        failed("authorization logs")(e);
+        return { kind: "unknown" };
+      });
+    }
+  }
+  const use = authorization as { kind: string; txHash?: Hex | null; from?: Address | null; to?: Address | null; value?: string | null } | null;
+  const transferMatches =
+    use?.kind === "transfer" && !!use.from && !!use.to && isAddressEqual(use.from, a.from) && isAddressEqual(use.to, ctx.licensr) && use.value === String(a.value);
+  const atLicensr = moved === true || transferMatches;
+  const funds = steps.filter((x) => x.step === "fund");
+  // approve and fund sent by this open(): until each has a final outcome (mined, or dropped: the Licensr key's nonce
+  // passed it) the budget may still move, so nothing is returned by hand.
+  const ownerSteps = steps.filter((x) => x.step === "fund" || x.step === "approve");
+  const relayDesc = relay.sent ? `relay ${relay.sent} ${relayState!.status}` : "no relay sent";
+  const decide = (): Pick<FundingReconciliation, "location" | "basis"> => {
+    if (funded === null) return { location: "unknown", basis: "SpendGuard.funded is unreadable" };
+    if (funded) return { location: "account", basis: `SpendGuard.funded is true at block ${block}` };
+    if (atLicensr) {
+      const by = moved === true ? `the relay's exact receipt (${relay.sent})` : `transaction ${use!.txHash} (its Transfer ${a.from} -> ${ctx.licensr} of ${a.value})`;
+      const unreadable = ownerSteps.filter((x) => x.status === "unreadable");
+      if (unreadable.length) return { location: "unknown", basis: `the transfer to the Licensr key is confirmed by ${by}, but the state of ${unreadable.map((x) => `${x.step} ${x.txHash}`).join(", ")} is unreadable` };
+      const open = ownerSteps.filter((x) => x.status === "pending" || x.status === "not_found");
+      if (open.length)
+        return {
+          location: "in_flight",
+          basis: `the transfer to the Licensr key is confirmed by ${by}; ${open.map((x) => `${x.step} ${x.txHash} ${x.status}`).join(", ")} has no final outcome yet (the Licensr key's nonce at block ${block} has not passed it), so the budget may still reach the Account`,
+        };
+      if (funds.some((x) => x.status === "success")) return { location: "unknown", basis: "a fund transaction succeeded while SpendGuard.funded reads false" };
+      const fundState = funds.length ? `fund ${funds.map((x) => `${x.txHash} ${x.status}`).join(", ")}` : "fund was never sent";
+      return { location: "licensr", basis: `the transfer to the Licensr key is confirmed by ${by}; SpendGuard.funded is false at block ${block} and ${fundState}` };
+    }
+    if (relayState?.status === "unreadable") return { location: "unknown", basis: `${relayDesc}: its state is unreadable` };
+    if (!authorization || authorization.kind === "unreadable") return { location: "unknown", basis: "authorizationState is unreadable" };
+    if (authorization.kind === "unknown" || authorization.kind === "transfer")
+      return { location: "unknown", basis: authorization.kind === "transfer" ? `the nonce was used by ${use!.txHash}, whose own Transfer is not the agent's budget to the Licensr key` : "the nonce is used and its use was not found" };
+    if (relayState && (relayState.status === "pending" || relayState.status === "not_found"))
+      return { location: "in_flight", basis: `${relayDesc}: it may still be mined and move the budget to the Licensr key` };
+    return {
+      location: "agent",
+      basis: authorization.kind === "canceled" ? `the authorization was cancelled (${authorization.txHash}); ${relayDesc}` : `the authorization is unused at block ${block}; ${relayDesc}`,
+    };
+  };
+  const decided = decide();
+  // A conclusion rests only on what was read: any read that failed (a step's state, a nonce, the Account's balance)
+  // leaves the location unknown, whatever the other reads say.
+  const { location, basis } =
+    unread.length && decided.location !== "unknown" ? { location: "unknown" as const, basis: `${decided.basis}; but ${unread.join(", ")}: unread, so nothing is concluded` } : decided;
+  return {
+    ...base,
+    block: String(block),
     relay: relay.sent && relayState ? { txHash: relay.sent, nonce: relay.sentNonce, status: relayState.status, moved } : null,
     authorization,
     funded,
     accountBalance: balance === null ? null : String(balance),
     location,
+    manualReturn: location === "licensr",
+    basis,
+    unread,
     steps,
-    setupError: error ? errorCode(error) : null,
-    block: block === null ? null : String(block),
   };
 }
 
@@ -1157,12 +1302,9 @@ function chainBackend(o: {
   };
   const versions = new Map<string, Promise<string>>();
   const sent = new Map<string, Hex>(); // operation (digest) -> hash of its transaction that has no receipt yet
-  // agent|nonce -> the first block this backend read the nonce's state in: the authorization cannot be used earlier
-  // (the nonce hashes the session's token), so the search for its use starts there.
-  const firstSeen = new Map<string, bigint>();
-  const fromBlock = async (agent: Address, nonce: Hex) => {
-    const seen = firstSeen.get(`${agent}|${nonce}`.toLowerCase());
-    if (seen !== undefined) return seen;
+  // Where a search for a nonce's use starts when the session gives no block of its own (it holds its first read).
+  const fromBlockOr = async (given?: bigint) => {
+    if (given !== undefined) return given;
     const head = await raw.getBlockNumber({ cacheTime: 0 });
     return head > 2_000n ? head - 2_000n : 0n;
   };
@@ -1180,17 +1322,17 @@ function chainBackend(o: {
     balanceOf,
     async fundingState(agent, nonce) {
       await o.beforeSend?.();
-      const [balance, used, block] = await Promise.all([
-        balanceOf(agent),
-        raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [agent, nonce] }) as Promise<boolean>,
-        raw.getBlock(),
+      // One block for all three reads: the balance and the nonce's state as of the block whose time is returned.
+      const block = await raw.getBlock();
+      const at = { blockNumber: block.number! };
+      const [balance, used] = await Promise.all([
+        raw.readContract({ address: ctx.usdc, abi: erc20Abi, functionName: "balanceOf", args: [agent], ...at }),
+        raw.readContract({ address: ctx.usdc, abi: EIP3009_ABI, functionName: "authorizationState", args: [agent, nonce], ...at }) as Promise<boolean>,
       ]);
-      const key = `${agent}|${nonce}`.toLowerCase();
-      if (!firstSeen.has(key)) firstSeen.set(key, block.number);
-      return { balance, used, chainTime: block.timestamp };
+      return { balance, used, chainTime: block.timestamp, block: block.number! };
     },
-    async authorizationUse(agent, nonce) {
-      return findAuthorizationUse(raw, ctx.usdc, agent, nonce, await fromBlock(agent, nonce));
+    async authorizationUse(agent, nonce, fromBlock) {
+      return findAuthorizationUse(raw, ctx.usdc, agent, nonce, await fromBlockOr(fromBlock));
     },
     ...(o.faucet ? { faucet: o.faucet } : {}),
     async open(p, opts) {
@@ -1202,7 +1344,7 @@ function chainBackend(o: {
       // session that closed meanwhile gets a reconciliation: where the agent's money is, by the chain, with every step.
       const held: { relay: RelayHook | null } = { relay: null };
       const settle = async (error: unknown) => {
-        if (held.relay?.sent) opts?.onFundingSettled?.(await reconcileFunding(ctx, raw, p, expected, held.relay, error, () => fromBlock(p.agent, p.funding.authorization.nonce)));
+        if (held.relay?.sent || held.relay?.started) opts?.onFundingSettled?.(await reconcileFunding(ctx, raw, p, expected, held.relay, error, p.fundingFromBlock));
       };
       let s: Awaited<ReturnType<typeof setup>> & { funding: FundingResult };
       let protocolVersion: string;
@@ -1211,7 +1353,7 @@ function chainBackend(o: {
           if (opts?.shouldSend && !opts.shouldSend()) throw new BackendError(SESSION_CLOSED);
           await o.beforeSend?.();
           await assertFunding(b, p);
-          const relay = fundingRelay(ctx, raw, p, expected, opts, () => fromBlock(p.agent, p.funding.authorization.nonce));
+          const relay = fundingRelay(ctx, raw, p, expected, opts, () => fromBlockOr(p.fundingFromBlock));
           held.relay = relay;
           const r = await instrumented.funding(relay, () =>
             setup(ctx, {
