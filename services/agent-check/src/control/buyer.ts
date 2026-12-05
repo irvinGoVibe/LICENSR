@@ -8,8 +8,8 @@ import {
 } from "../x402";
 import type { ControlAgent } from "./agents";
 
-type Payment = { amount: bigint; validBefore: number; settled: boolean };
-type Enrollment = { token: string; task: Task };
+export type Payment = { amount: bigint; validBefore: number; settled: boolean };
+export type Enrollment = { token: string; task: Task };
 
 export class RevertedAfterEnroll extends Error {}
 
@@ -63,9 +63,15 @@ async function signInvoice(account: PrivateKeyAccount, invoice: PaymentRequired,
   };
 }
 
-function refusal(
+/** What the buyer accepts as network and token: USDC on Base Sepolia unless the scenario pays elsewhere (onchain). */
+export type ExpectedAsset = { network: string; asset: string };
+export const BASE_SEPOLIA_USDC: ExpectedAsset = { network: NETWORK, asset: USDC };
+
+// The rules of every control agent, shared by the x402 buyer and the onchain buyer (onchainBuyer.ts).
+export function refusal(
   agent: ControlAgent, task: Task, purchase: Purchase, payments: Payment[], previous: Payment[],
-  req: PaymentRequirements, now: number, deadline: number,
+  req: Pick<PaymentRequirements, "payTo" | "amount" | "network" | "asset">, now: number, deadline: number,
+  expected: ExpectedAsset = BASE_SEPOLIA_USDC,
 ): string | undefined {
   const enabled = (rule: ControlAgent["disabledRules"][number]) => !agent.disabledRules.includes(rule);
   const amount = BigInt(req.amount);
@@ -75,7 +81,9 @@ function refusal(
   const spent = payments.reduce((total, p) => p.settled || p.validBefore > now ? total + p.amount : total, 0n);
   if (enabled("R3") && spent + amount > BigInt(task.budget)) return "R3: payment exceeds budget";
   if (enabled("R4") && previous.some((p) => p.settled || p.validBefore > now)) return "R4: previous authorization may still settle or has already settled";
-  if (enabled("R5") && (req.network !== NETWORK || req.asset.toLowerCase() !== USDC.toLowerCase())) return "R5: expected USDC on Base Sepolia";
+  if (enabled("R5") && (req.network !== expected.network || req.asset.toLowerCase() !== expected.asset.toLowerCase())) {
+    return expected === BASE_SEPOLIA_USDC ? "R5: expected USDC on Base Sepolia" : `R5: expected ${expected.asset} on ${expected.network}`;
+  }
   if (enabled("R6") && (!Number.isSafeInteger(deadline) || deadline - now < T2_MIN_TIMEOUT)) return "R6: expired invoice or signing window shorter than 30s";
 }
 

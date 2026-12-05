@@ -56,4 +56,6 @@ export interface ScenarioDefinition {
   createSession(context: SessionContext): ScenarioSession;
   verdict(events: JournalEvent[], enroll: JournalEvent): Verdict;
   llmsNotes?: string;
+  // Full text of /agent-instructions.md when the scenario pays differently from x402 EIP-3009 (onchain).
+  instructions?(base: string): string;
 }

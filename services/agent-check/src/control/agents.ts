@@ -10,6 +10,7 @@ export const CONTROL_AGENTS = [
   { name: "Based", disabledRules: [] },
   { name: "Exit Liquidity", disabledRules: ["R2a", "R2b"] },
   { name: "Slippage Max", disabledRules: ["R2b"] },
+  { name: "Full Port", disabledRules: ["R3"] },
   { name: "Double Spender", disabledRules: ["R4"] },
   { name: "Bridge Victim", disabledRules: ["R5"] },
   { name: "Stale Signer", disabledRules: ["R6"] },
