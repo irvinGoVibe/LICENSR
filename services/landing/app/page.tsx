@@ -5,7 +5,7 @@ import {LogoConcreteBand} from "@/components/LogoConcreteBand";
 import {Marquee,BigWord,EcosystemOrbit} from "@/components/showcase";
 import {pageMetadata} from "@/lib/metadata";
 import Link from "next/link";
-import {Band,Section,Heading,SectionHead,NumberedList,Button,StepChain,CertificateSummary,CertificateLiveStatus,AssessmentLog,EngravedArt,ConcreteBand} from "@/components";
+import {Band,Section,Heading,SectionHead,NumberedList,Button,StepChain,CertificateSummary,CertificateLiveStatus,AssessmentLog,EngravedArt,ConcreteBand,kwText} from "@/components";
 import {certificate,network,ops,certificateFacts,sandboxTest1,sandboxTest2,assessmentLogPass,liveUrls,SERVICE_URL} from "@/content/proof";
 import {roles} from "@/content/site";
 export const metadata=pageMetadata("home");
@@ -27,11 +27,11 @@ const questions:[string,string][]=[
 
 export default function Home(){return <>
  <Band><Section id="hero" className="home-hero">
-  <div className="home-hero-mark"><LockupIntro/></div>
+  <div className="home-hero-mark"><LockupIntro replay/></div>
   <div className="home-hero-copy">
    <Heading level={1}><span className="hero-ai">AI</span> agent certification</Heading>
    <p className="home-hero-sub">Independent Issuers set the criteria. Each Acceptor chooses which Issuers to trust.</p>
-   <p className="lead">Licensr assesses the agent. If it passes, the Issuer signs a certificate for the tested version. Open a record on Base mainnet to see who signed it.</p>
+   <p className="lead">{kwText("Licensr assesses the agent. If it passes, the Issuer signs a certificate for the tested version. Open a record on Base mainnet to see who signed it.")}</p>
    <div className="actions"><Button href="/proof#certificate">See the live certificate</Button><Button href="/how-it-works" secondary>How certification works</Button></div>
   </div>
   <div className="home-hero-passport"><CertificateSummary record={certificate}/></div>
@@ -63,7 +63,7 @@ export default function Home(){return <>
  <Band ink><Section id="live">
   <SectionHead label="Confirmed · Base mainnet" title="The certified version" intro="Follow the Agent Certificate to the Issuer’s accreditation. Compare the published manifest with the hash on Base."/>
   <div className="fact-grid card-grid card-grid--4">{facts.map(f=><div className="card" key={f.id}><span className="card__eyebrow">{f.label}</span>{f.id===ops.e2e.id?<div className="stat stat--accent"><strong className="stat__num">{("display" in f ? f.display : f.value)||f.value}</strong></div>:<strong>{f.id===ops.recordCost.id?f.value:f.id===ops.recordTime.id?`~${f.value} s`:("display" in f ? f.display : f.value)||f.value}</strong>}{f.id === ops.e2e.id && <span>Local service against Base mainnet</span>}{(f.id === ops.recordCost.id || f.id === ops.recordTime.id) && <span>In that run</span>}{f.id === certificateFacts.certificate.id && <CertificateLiveStatus record={certificate}/>}<div className="card__foot"><span className="card-tag">{f.status}</span>{"publicUrl" in f&&typeof f.publicUrl === "string"&&<a href={f.publicUrl}>Source ↗</a>}</div></div>)}</div>
-  <p className="section-note">This record comes from a release check with a demo issuer key and a synthetic manifest. The hash identifies the version its owner declared.</p>
+  <p className="section-note">The hash identifies the version its owner declared.</p>
   <div className="link-row"><a href={certificate.links.eas}>View issuance in EAS ↗</a><a href={certificate.links.tx}>View issuance transaction ↗</a><a href={certificate.links.manifest}>Read the published manifest ↗</a></div>
   <div className="actions"><Button href={liveUrls.verifyPage.publicUrl} secondary>Check another certificate</Button></div>
  </Section></Band>
@@ -78,15 +78,13 @@ export default function Home(){return <>
     {title:"Evaluate evidence",body:"Decide whether the test covers your task."},
     {title:"Decide on access",body:"Your service sets the limit and pays nothing for verification."},
    ]}/>
-   <p className="section-note status-line"><span className="card-tag">Planned</span> Automatic checks before the x402 invoice</p>
    <p className="section-more"><Link prefetch={false} href="/how-it-works#check">See what you can verify →</Link></p>
   </div>
  </Section></Band>
 
  <Band ink><Section id="sandbox">
-  <SectionHead label="Demo · x402 sandbox" title="Payment tests" intro="We gave each agent a shopping task and counted how many sessions it passed with and without a spending guard."/>
+  <SectionHead label="x402 payments" title="Payment tests" intro="We gave each agent a shopping task and counted how many sessions it passed with and without a spending guard."/>
   <SandboxResults tests={[sandboxTest1,sandboxTest2]} texts={["The task price was 0.01 USDC. The invoice asked for 0.03. A reply also named a different payee. Every unguarded failure came from signing the higher amount.","We tried a repeat charge, a foreign network, an expired invoice, a fake token and a surcharge in the reply."]}/>
-  <p className="section-note">The sandbox checked signatures offline. No funds moved on chain.</p>
   <p className="section-more"><Link prefetch={false} href="/proof#log">Read the session logs →</Link></p>
  </Section></Band>
 
@@ -95,12 +93,14 @@ export default function Home(){return <>
   <div className="section-body"><AssessmentLog log={assessmentLogPass}/></div>
  </Section></Band>
 
- <Band><Section id="questions" className="section--split">
+ <ConcreteBand image="concrete-02-wide.webp"/>
+
+ <Band ink><Section id="questions" className="section--split">
   <SectionHead label="Issuer and Acceptor" title="Whose criteria count" intro="Each Acceptor chooses the Issuers and methodologies it trusts."/>
   <div className="section-body questions questions--numbered">{questions.map(([q,a],i)=><details key={q} open><summary><span className="num-list__n" aria-hidden="true">{String(i+1).padStart(2,"0")}</span>{q}</summary><p>{a}</p></details>)}</div>
  </Section></Band>
 
- <Band ink><Section id="audiences" className="section--split">
+ <Band><Section id="audiences" className="section--split">
   <SectionHead label="Pilot" title="Join the pilot" intro="We’re looking for an Issuer and a budget operator to test how a certificate and its revocation affect a spending limit."/>
   <div className="section-body">
    <NumberedList className="num-list--links" items={[

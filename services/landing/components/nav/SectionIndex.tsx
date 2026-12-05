@@ -11,11 +11,11 @@ const sections: Record<string, [string, string][]> = {
   ],
   "/proof": [
     ["certificate", "Certificate"], ["chain", "Chain"], ["contracts", "Contracts"], ["e2e", "End-to-end"],
-    ["sandbox", "Sandbox"], ["log", "Assessment log"], ["planned", "Planned"], ["source", "Source"],
+    ["test-runs", "Test runs"], ["log", "Assessment log"], ["source", "Source"],
   ],
   "/how-it-works": [
     ["roles", "Roles"], ["journey", "Journey"], ["records", "Records"], ["agent-version", "Agent version"],
-    ["check", "Verification"], ["access", "Access"], ["demo", "Demo"], ["glossary", "Glossary"],
+    ["check", "Verification"], ["access", "Access"], ["run", "See it run"], ["glossary", "Glossary"],
   ],
 };
 

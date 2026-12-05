@@ -4,6 +4,7 @@ import { LogoIntroMark } from "./motion/LogoIntroMark";
 import { FooterNavigation } from "./nav/FooterNavigation";
 import { SiteHeader } from "./nav/SiteHeader";
 import { SectionIndex } from "./nav/SectionIndex";
+import { StickySplitGuard } from "./nav/StickySplitGuard";
 
 function Brand({ name }: { name: string }) {
   const endorsement = name === "evallens-logo";
@@ -24,6 +25,7 @@ export function Header() {
       </span>
     </SiteHeader>
     <SectionIndex />
+    <StickySplitGuard />
   </>;
 }
 

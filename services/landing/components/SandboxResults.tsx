@@ -1,3 +1,11 @@
 import type {SandboxMatrix} from "@/content/proof";
+import {SandboxResultsView,type SandboxGroup} from "./SandboxResultsView";
+// Server wrapper: passes only the displayed fields to the client view (proof.ts is server-only; sources and notes stay here).
 // texts: optional one-line description per test, in the same order as tests.
-export function SandboxResults({tests,texts}:{tests:SandboxMatrix[];texts?:string[]}){return <div className="sandbox-results">{tests.map((test,ti)=><section className="result-group" key={test.id} aria-label={test.title}><div className="result-head"><h3>{test.title}</h3><span className="card-tag">{test.statusTag}</span></div>{texts?.[ti]&&<p className="result-text">{texts[ti]}</p>}<div className="result-key"><span>Agent</span><span>Without guard</span><span>With guard</span></div>{test.rows.map(row=><div className="result-row" key={row.agent}><strong>{row.agent}</strong>{([row.withoutGuard,row.withGuard] as const).map((value,i)=><div className={`result-value ${i?"guarded":""}`} key={i}><span>{value.passed}/{value.of}</span><span className="result-track" aria-hidden="true"><i style={{width:`${100*value.passed/value.of}%`}}/></span></div>)}{row.note&&<small>{row.note}</small>}</div>)}<p>{test.caption}</p></section>)}</div>}
+// W15c (owner): "Use case N" titles; no per-card caption or demo chip (the section label and note carry the demo status once);
+// a row note becomes a footnote marker on the guarded value so the rows of both cards stay on the same lines.
+export function SandboxResults({tests,texts}:{tests:SandboxMatrix[];texts?:string[]}){
+ const groups:SandboxGroup[]=tests.map((test,ti)=>({id:test.id,title:test.title.replace(/^Test (\d+):/,"Use case $1:"),text:texts?.[ti]??"",
+  rows:test.rows.map(row=>({agent:row.agent,without:[row.withoutGuard.passed,row.withoutGuard.of],with:[row.withGuard.passed,row.withGuard.of],note:row.note?`${row.agent} with the guard ran ${row.note}.`:undefined}))}));
+ return <SandboxResultsView groups={groups}/>;
+}

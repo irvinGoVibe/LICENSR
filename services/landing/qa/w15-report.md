@@ -70,3 +70,64 @@ Checks
 - `ROUTES=/ node qa/w15-check.cjs 3416`: no overflow; only the known 320 px CTA H2 on 3 lines.
 - Screenshots: `qa/screenshots/w15b/home-fold-{1440x900,1280x800,1078x880,1024x768,390x844}-{light,dark}.png` (and `-before` versions).
 - Not done: no second-agent review (worker rule: no helper agents). Nothing committed.
+
+## W15c: owner round on the home page (base 94b8a34, not committed)
+
+Home hero
+- Big `LockupIntro` top left. It is a `<button type="button" aria-label="Replay the Licensr logo animation">`, the video is muted with no controls, plays once when 50% of it enters the viewport, replays on click, Enter and Space. Without JS or under reduced motion it is a plain block with the static frame.
+- Size by ratio: frame width = 8.68 × H1 size, so the wordmark cap height (0.378 of the frame height) is 1.5 × the H1 cap height (Mona 0.729 em) at every breakpoint. Measured at 1440×900: H1 92.57 px, cap 67.5 px; lockup 804×268, wordmark cap 101.3 px; ratio 1.50.
+- Fit (`SIZES=… node qa/w15b-check.cjs 3417 -w15c-final`, output `qa/screenshots/w15c/hero-check.json`): hero band bottom equals the viewport and scrollWidth equals the viewport at 1440×900 (H1 92.6), 1280×800 (80), 1078×880 (69), 1024×768 (65.5), light and dark. 390: H1 42.9, lockup 372×124. Only flags outside the viewport: the passport frame corner svg (decorative, no scroll).
+- H1 "AI" colour unchanged.
+
+Marquee: pause button removed. Pauses on hover, on focus inside and off screen (IntersectionObserver sets `data-offscreen`); static under reduced motion.
+
+Sandbox results (now "Use case 1/2"): no per-card caption or chips; equal-height cards via subgrid, rows on the same y in both cards; "*" footnote on the guarded value; count-up from threshold 0.35, 900 ms ease-out cubic, 90 ms stagger, once per page view, setTimeout fallback to final values. Screen readers get final values (`sr-only`), the animated digits are `aria-hidden`; reduced motion and no JS show final values.
+
+Colours: light `--ink-2 #5A5A58`, `--line #D9D9D6`; dark `--ink #F3F3F2`. No other blue-greys found. `--ink-2` contrast: 6.23:1 on #F3F3F2, 6.91:1 on #fff, 5.59:1 on #E8E7E4.
+
+FAQ: plus/minus icon 30 px (28 on phones), 2 px `--accent-text`, centred vertically, right aligned, 180 ms rotate, whole summary row clickable.
+
+Orbit: inner nodes with line glyphs (Agents triangle, Issuers rosette, Services gate); outer nodes with official logos (EAS, Base, ENS, x402) as an ink mask, orange on the active node, original colours on hover and focus. The orbit pauses only on node hover or focus. Base ships as the blocky official wordmark; x402 has no colour file, so it stays ink.
+
+Centre mark animation (code, `AnimatedMark`), 7 s loop: route draws 4–30%, holds to 82%, clears 82–95%; arrowhead lands 29–33% (−2 px, overshoot 0.6 px, settle), fades 90–95%; star scales to 1.08 at 40–46%, back by 56%; rosette turns once per 40 s. Pauses with the orbit and off screen; static under reduced motion. Size about 1.3× (clamp 94–156 px).
+
+Letter spacing (HarfBuzz gap check `python3 qa/w15c-tracking.py`, minimum gap between glyphs): home H1 +0.005em 0.75 px at 92.6 and 1.0 px at 42.9; inner H1 0 0.75 px; H2 +0.01em 0.75 px (56) and 1.0 px (32); BigWord +0.005em 3.5 px; marquee +0.005em 1.25 px; proof figures −0.01em 1.5 px. SITE-RULES §2 updated.
+
+/methodology: edge masks removed from `.hero-mark` and `.lockup-intro`; frames at 0.5, 1.5, 3 s in `qa/screenshots/w15c/`. The video field matches the page in both themes. Remaining softness at about 3 s is motion blur baked into the video (wordmark sliding in) and needs a re-render, not CSS. Version/Draft/Author line and Draft labels removed.
+
+## W15d: owner site-wide round
+
+1. Sticky split heading from 1280 px: the heading block sticks at header + 24 px (measured top 112 px while the section top is at −151 px) and leaves with the section; `StickySplitGuard` sets `.no-sticky` when the block is taller than the viewport minus header and 48 px. Shots: `qa/screenshots/w15d/methodology-sticky-1440-{light,dark}.png`.
+2. "Not real" markers removed. Visible-text scan of every built page (styleguide and motion excluded) for draft, demo, synthetic, sample, sandbox, mock, placeholder, "not production", planned: 0 hits (`python3 markers.py | wc -l` → 0); meta descriptions: 0 hits. Data fields kept (`sample`, `planned` in proof.ts untouched); sample rows filtered out of the public registry table; planned items dropped, never relabelled. Removed or rewritten strings:
+   - Status chips: "Demo", "Demo, on the stand", "Demo · x402 sandbox", "Planned", "Planned for live use", "Draft v0.3 design", "Version 0.3 · Draft · Author and issuer: …".
+   - Journey statuses "Demo for criteria with thresholds…", "Demo for enrolment in the sandbox…", "Demo for the journal and the outcome computed by code." → "On the stand: …".
+   - "Records shown on this site live on Base mainnet. Demo records use a demo issuer key and a synthetic manifest…" → first sentence only.
+   - "This record comes from a release check with a demo issuer key and a synthetic manifest." and "Demo issuer key, synthetic manifest" → removed; "the current demo uses a demo issuer key and says so on every record" → removed.
+   - "Rows marked Sample illustrate statuses…" → removed.
+   - "Runs in the demo service or the local sandbox. Shown with its caption.", "Local sandbox run, 10 sessions per cell", "One mini-0.2 session from the local sandbox" → removed or "One mini-0.2 session".
+   - "Sandbox", "Sandbox results →", "See the sandbox results", `/proof#sandbox` → "Test runs", "See the results →", `/proof#test-runs`.
+   - "The demo stand runs…", "Open the demo stand", "so we run it as a guided demo", "work today on the demo stand; the AI methodology builder is planned" → "The stand runs…", "Open the stand", "so we walk you through it", "work today on the stand".
+   - "The sandbox checked signatures offline. No funds moved on chain…", "in this sandbox only", "the sandbox charged nothing", "the service, the sandbox and the records" → "in these test runs only", "the test service charged nothing", "the test services".
+   - "The draft specifies…", "Each situation in the draft tests one requirement.", "The local x402 sandbox runs two simplified versions…" → "Version 0.3 specifies…", "Each situation tests one requirement.", "Two simplified versions of this methodology run today on x402."
+   - Planned clauses: "Signed presentation with each request is planned.", "Signing each request (RFC 9421) is planned.", "signed presentation and monitoring after issuance are planned", "Issuer review of disputes is planned", "…disputed results and feedback about missing evidence are planned", "a drop-in SDK and a check before the x402 invoice are planned", "with each request and the check before the x402 invoice are planned", "Planned. This is how a paid x402 service will admit agents" → removed; the /proof Planned section and the AI assessor glossary entry are not rendered. The how-it-works #access section keeps its future tense.
+3. Dark card `.card--ink` (cards.css section 10): no fill, 1 px #2B2B2B, corners 2 px #F3F3F2 top left and #FF650F bottom right, arms min(112 px, 40%) × min(80 px, 40%), radius 12. Applies on ink bands and in the dark theme; `.card--ink` on the light field fills #0D0D0D. Shots: `ink-cards-1440-{light,dark}.png`. SITE-RULES §8 and `site-contract/card-kit/README.md` updated.
+4. `.kw` key terms: `--accent-text`, 500, mono 0.95em for file names, first mention, at most 3 per paragraph, never in headings, buttons or links (`Kw`, `kwText()`). Contrast: #A83200 on #F3F3F2 6.06:1, on #fff 6.73:1; #FF8547 on #050505 8.44:1, on #0D0D0D 8.05:1.
+5. /methodology stand section: "How the stand checks", present tense, "Version 0.3 specifies 20 sessions…", `llms.txt` in mono.
+6. /proof: legend, demo note and Planned section removed; section renamed "Test runs" (`#test-runs`); Demo/Planned chips dropped site-wide (ProofStat shows a chip only for confirmed).
+7. Rhythm. Band order after (L light, I ink, conc concrete, wall engraved, ACC accent; section index nav omitted):
+   - home: L,I,L,I(marquee),L,wall,I,conc,L,I,L,conc,I,L,I,logo-conc,L(bigword),ACC
+   - how-it-works: L,I,L,wall,I,L,conc,I,L,I,conc,I
+   - methodology: L,I,L,I,conc,L,I,conc,L,ACC
+   - proof: L,I,L,I,wall,L,I,conc,L,ACC
+   - about: L,I,L,conc,I,L,wall,I
+   No two light bands in a row; concrete images 01–04 rotate, square crops under 560 px. Persona and pricing pages are one hero plus the engraved wall (items 9 and 10). Thumbnails: `qa/screenshots/w15d/rhythm-*-{before,after}.png`. Components moved onto ink use the dark palette (tables, chips, cards, the certificate plate keeps its featured frame).
+8. Persona document objects (`components/DocObject.tsx`, passport classes): /issuers "Issuer Application" (flag, steps 01–04, current step orange), /agents "Agent Version" (star, "Bound to one version" chip), /acceptors "Access Decision" (route split, status and Admit/Refuse computed on the client by the passport helper). Values only from proof.ts and page copy. Deviation: the Access Decision policy row reads "Issuers you trust", not RFC 9421, because request signing is not live. Shots: `{issuers,agents,acceptors}-hero-{1440,390}-{light,dark}.png`.
+9. /agents: stub photo `stage-assessment.webp` and wall `band-seals-wall` (band-agents-wall is already on home). The three persona pages share one structure.
+10. /pricing: "Who pays" object (Free as an ink chip with the orange star, no numbers), photo `stage-certificate.webp`, wall `band-seals-wall` (band-route-wall is on /about, its neighbour in the footer). Copy: "The model:", the "Payment terms are not decided yet…" sentence removed. Shots: `pricing-hero-1440-{light,dark}.png`, `pricing-hero-390-light.png`.
+11. /about founders: photos 360×360 shown at 160 px, radius 12, alt = name, name Mona 700, role caps label, card outline works in both themes; copy unchanged. Shots: `about-founders-1440-{light,dark}.png`, `about-founders-390-light.png`.
+
+Checks (this round, port 3417)
+- `npx tsc --noEmit`: passed. `npm run build`: passed. Leak grep on `.next/static`: 0. Visible em/en dashes in built pages: 0.
+- `node qa/w15-check.cjs 3417` (16 routes × 320/390/768/1024/1440 × themes, `qa/screenshots/w15d/check.json`): no overflow; problems only the known 320 px H2 on 3 lines on / and /about.
+- Persona heroes: gap H1 to document 48 px, scrollWidth equals the viewport at 1440 and 390.
+- Known limits: video motion blur (needs re-render); Base logo is the blocky wordmark; styleguide and motion pages not cleaned of markers; no second-agent review (worker rule). Nothing committed.

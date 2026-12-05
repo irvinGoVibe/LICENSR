@@ -169,7 +169,6 @@ h1{letter-spacing:-.01em}
 .result-row .result-value>span:first-child,.stat-pair strong{font-family:Mona,sans-serif;font-weight:700;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 @media(max-width:1023px){.hero-copy{display:contents}.hero-intro{order:0}.hero-visual{order:1}.hero-copy .hero-plate{order:2;max-width:540px;width:100%;margin:0}}
 #live .fact-grid .card>span:not(.card__eyebrow){font-size:13px;line-height:1.35}
-.hero-mark{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent),linear-gradient(0deg,transparent,#000 6%,#000 94%,transparent);mask-composite:intersect}
 
 /* Display figures: proportional lining digits read lighter than tabular glyphs (slashed zero, footed one). */
 .stat-pair strong,.result-row .result-value>span:first-child{font-variant-numeric:lining-nums proportional-nums;font-feature-settings:normal}
@@ -180,9 +179,8 @@ h1{letter-spacing:-.01em}
 .methodology-hero-visual{grid-column:7/-1;min-width:0;display:flex;justify-content:flex-end}
 .methodology-hero h1{max-width:none;font-size:clamp(56px,6.1vw,88px);overflow-wrap:normal}
 .methodology-hero .lead{margin:24px 0 0;max-width:34ch}
-.methodology-meta{margin:16px 0 0;font-size:16px;color:var(--ink-2)}
 .methodology-hero .actions{margin-top:32px}
-.lockup-intro{position:relative;width:100%;max-width:640px;aspect-ratio:3/1;background:center/contain no-repeat url(/video/lockup-intro-light-poster.webp);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent),linear-gradient(0deg,transparent,#000 8%,#000 92%,transparent);mask-composite:intersect;-webkit-mask-composite:source-in}
+.lockup-intro{position:relative;width:100%;max-width:640px;aspect-ratio:960/422;background:center/contain no-repeat url(/video/lockup-intro-light-poster.webp)}
 [data-theme=dark] .lockup-intro{background-image:url(/video/lockup-intro-dark-poster.webp)}
 .lockup-intro video{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
 .lockup-intro video.lockup-video-poster{opacity:0}
@@ -269,5 +267,5 @@ h1{letter-spacing:-.01em}
 /* Light theme: the H.264 field decodes a few levels off #F3F3F2 (lighter on the mark, darker on the lockup).
    Lift the box by about 1% so its field is never darker than the page, then darken-blend the whole box
    so the field takes the page colour and the darker logo strokes keep their colours. Blend sits on the box,
-   not the video, because the box mask isolates its children. Dark theme and ink/orange bands stay as they are. */
+   not the video. W15c: the edge fade masks are gone (owner: the logo looked blurred at the edges), so the box edges are hard. Dark theme and ink/orange bands stay as they are. */
 :root:not([data-theme=dark]) .band:not(.ink-band):not(.accent-band) :is(.hero-mark,.lockup-intro){filter:brightness(1.012);mix-blend-mode:darken}

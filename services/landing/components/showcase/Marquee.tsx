@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {StarOutline} from "./marks";
 
 const PHRASES=["Methodology","Assessment","Certificate","Checked on Base"];
@@ -9,18 +9,15 @@ function Group({hidden}:{hidden?:boolean}){
 }
 
 // Midlife-style divider. The loop moves only with JS (data-ready), so without JS and under
-// prefers-reduced-motion the line is static. WCAG 2.2.2: hover pauses, the button pauses and plays.
+// prefers-reduced-motion the line is static. Hover and keyboard focus inside pause it; it stops while off screen.
+// W15c (owner): no pause button.
 export function Marquee(){
- const [ready,setReady]=useState(false);const [paused,setPaused]=useState(false);
- useEffect(()=>setReady(true),[]);
- return <div className="band sc-marquee" data-ready={ready||undefined} data-paused={paused||undefined}>
+ const [ready,setReady]=useState(false);const [offscreen,setOffscreen]=useState(false);const box=useRef<HTMLDivElement>(null);
+ useEffect(()=>{setReady(true);const el=box.current;if(!el)return;const io=new IntersectionObserver(([entry])=>setOffscreen(!entry.isIntersecting));io.observe(el);return()=>io.disconnect()},[]);
+ return <div ref={box} className="band ink-band sc-marquee" data-ready={ready||undefined} data-offscreen={offscreen||undefined}>
   <p className="sr-only">{PHRASES.join(". ")}.</p>
   <div className="sc-marquee__viewport" aria-hidden="true">
    <div className="sc-marquee__track"><Group/><Group hidden/></div>
   </div>
-  {ready&&<button type="button" className="sc-marquee__toggle" aria-pressed={paused} onClick={()=>setPaused(v=>!v)}>
-   <span aria-hidden="true" className={`sc-marquee__icon ${paused?"is-play":"is-pause"}`}/>
-   <span>{paused?"Play":"Pause"}</span><span className="sr-only"> moving text</span>
-  </button>}
  </div>;
 }

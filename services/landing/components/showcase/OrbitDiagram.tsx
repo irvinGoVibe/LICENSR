@@ -1,8 +1,10 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
-import {LicensrMark} from "./marks";
+import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {AnimatedMark,OrbitGlyph} from "./marks";
 
-export type OrbitNode={id:string;label:string;caption:string};
+// glyph: line glyph name for a role node. logo: partner logo; mono is any one-colour file (used as a CSS mask, filled with ink
+// or, on the active node, orange), color is the original-colour file shown on hover or keyboard focus (none: stays mono).
+export type OrbitNode={id:string;label:string;caption:string;glyph?:string;logo?:{mono:string;color?:string;ratio:number}};
 type Ring={id:string;name:string;rx:number;ry:number;angles:number[];nodes:OrbitNode[];period:number};
 
 // Diagram space matches the CSS aspect ratio of .sc-orbit__stage (1200 x 640).
@@ -15,8 +17,9 @@ function place(rx:number,ry:number,deg:number){const p=point(rx,ry,deg);return {
 // below that size (narrow tablets) the orbit stays still.
 const MAX_NODE_UNITS=104;
 // W15b: inner ring turns clockwise once in 70 s, outer ring counter-clockwise once in 105 s, linear. Transform only, one rAF loop.
-// Paused while the pointer is over the diagram, while a node has focus, while the section is off screen, on phones (list view)
-// and with prefers-reduced-motion (static layout as before).
+// W15c: paused only while the pointer is over a node or a node has keyboard focus (the diagram keeps turning under the pointer
+// elsewhere), while the section is off screen, on phones (list view) and with prefers-reduced-motion (static layout as before).
+// The centre mark (AnimatedMark) starts on the first entry into view and pauses with hover/focus on a node and off screen.
 export function OrbitDiagram({roles,stack}:{roles:OrbitNode[];stack:OrbitNode[]}){
  const rings:Ring[]=[{id:"roles",name:"Roles",rx:300,ry:150,angles:[205,330,92],nodes:roles,period:70},{id:"stack",name:"Built on",rx:540,ry:262,angles:[160,248,18,300],nodes:stack,period:-105}];
  const all=[...roles,...stack];const [active,setActive]=useState(all[0].id);const current=all.find(n=>n.id===active)??all[0];
@@ -30,23 +33,30 @@ export function OrbitDiagram({roles,stack}:{roles:OrbitNode[];stack:OrbitNode[]}
   const draw=()=>{items.forEach((it,i)=>{const {r,a0}=meta[i];const p0=point(r.rx,r.ry,a0),p=point(r.rx,r.ry,a0+turn*360/r.period);it.style.transform=`translate3d(${((p.x-p0.x)*scale).toFixed(2)}px,${((p.y-p0.y)*scale).toFixed(2)}px,0) translate(-50%,-50%)`})};
   const frame=(t:number)=>{if(last)turn+=Math.min(t-last,100)/1000;last=t;draw();raf=requestAnimationFrame(frame)};
   const sync=()=>{const run=onScreen&&fits&&!hover&&!focus&&!reduced.matches&&!phone.matches;
+   if(onScreen)el.dataset.live="";if(!onScreen||hover||focus)el.dataset.markPaused="";else delete el.dataset.markPaused;
    if(run&&!raf){last=0;raf=requestAnimationFrame(frame)}else if(!run&&raf){cancelAnimationFrame(raf);raf=0}
    if(reduced.matches||phone.matches||!fits)clear()};
   const ro=new ResizeObserver(()=>{scale=el.clientWidth/W;const node=el.querySelector<HTMLElement>(".sc-orbit__node");fits=!!node&&scale>0&&node.offsetWidth/scale<=MAX_NODE_UNITS;if(fits&&!reduced.matches&&!phone.matches)draw();sync()});ro.observe(el);
   const io=new IntersectionObserver(([e])=>{onScreen=e.isIntersecting;sync()});io.observe(el);
-  const enter=()=>{hover=true;sync()},leave=()=>{hover=false;sync()},fin=()=>{focus=true;sync()},fout=(e:FocusEvent)=>{focus=el.contains(e.relatedTarget as Node);sync()};
-  el.addEventListener("pointerenter",enter);el.addEventListener("pointerleave",leave);el.addEventListener("focusin",fin);el.addEventListener("focusout",fout);
+  const onNode=(t:EventTarget|null)=>t instanceof Element&&!!t.closest(".sc-orbit__node");
+  const enter=(e:PointerEvent)=>{const h=onNode(e.target);if(h!==hover){hover=h;sync()}},leave=(e:PointerEvent)=>{const h=onNode(e.relatedTarget);if(h!==hover){hover=h;sync()}};
+  const fin=(e:FocusEvent)=>{focus=onNode(e.target);sync()},fout=(e:FocusEvent)=>{focus=onNode(e.relatedTarget)&&el.contains(e.relatedTarget as Node);sync()};
+  el.addEventListener("pointerover",enter);el.addEventListener("pointerout",leave);el.addEventListener("focusin",fin);el.addEventListener("focusout",fout);
   reduced.addEventListener("change",sync);phone.addEventListener("change",sync);
-  return()=>{cancelAnimationFrame(raf);ro.disconnect();io.disconnect();el.removeEventListener("pointerenter",enter);el.removeEventListener("pointerleave",leave);el.removeEventListener("focusin",fin);el.removeEventListener("focusout",fout);reduced.removeEventListener("change",sync);phone.removeEventListener("change",sync)};
+  return()=>{cancelAnimationFrame(raf);ro.disconnect();io.disconnect();el.removeEventListener("pointerover",enter);el.removeEventListener("pointerout",leave);el.removeEventListener("focusin",fin);el.removeEventListener("focusout",fout);reduced.removeEventListener("change",sync);phone.removeEventListener("change",sync)};
  },[]);
  return <div className="sc-orbit">
   <div className="sc-orbit__stage" ref={stage}>
    <svg className="sc-orbit__rings" viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">{rings.map(r=><ellipse key={r.id} cx={CX} cy={CY} rx={r.rx} ry={r.ry} transform={`rotate(${TILT*180/Math.PI} ${CX} ${CY})`} vectorEffect="non-scaling-stroke"/>)}</svg>
-   <LicensrMark className="sc-orbit__mark"/>
+   <AnimatedMark className="sc-orbit__mark" id="orbit-mark"/>
    {rings.map(r=><div className="sc-orbit__group" key={r.id}>
     <p className="sc-orbit__group-name" id={`orbit-${r.id}`}>{r.name}</p>
     <ul className="sc-orbit__list" aria-labelledby={`orbit-${r.id}`}>{r.nodes.map((n,i)=><li className="sc-orbit__item" key={n.id} style={place(r.rx,r.ry,r.angles[i]??i*90)} data-active={n.id===active||undefined}>
-     <button type="button" className="sc-orbit__node" data-node={n.id} aria-describedby={`orbit-cap-${n.id}`} onMouseEnter={()=>setActive(n.id)} onFocus={()=>setActive(n.id)} onClick={()=>setActive(n.id)}>{n.label}</button>
+     <button type="button" className="sc-orbit__node" data-node={n.id} aria-describedby={`orbit-cap-${n.id}`} onMouseEnter={()=>setActive(n.id)} onFocus={()=>setActive(n.id)} onClick={()=>setActive(n.id)}>{n.logo?<>
+      <span className="sc-orbit__logo" aria-hidden="true" style={{"--logo":`url(${n.logo.mono})`,"--logo-ratio":n.logo.ratio} as CSSProperties}/>
+      {n.logo.color&&<img className="sc-orbit__logo-color" src={n.logo.color} alt="" aria-hidden="true" width={Math.round(60*n.logo.ratio)} height={60} loading="lazy" decoding="async" style={{"--logo-ratio":n.logo.ratio} as CSSProperties}/>}
+      <span className="sr-only">{n.label}</span></>
+     :<>{n.glyph&&<OrbitGlyph name={n.glyph} className="sc-orbit__glyph"/>}<span className="sc-orbit__label">{n.label}</span></>}</button>
      <span className="sc-orbit__item-caption" id={`orbit-cap-${n.id}`}>{n.caption}</span>
     </li>)}</ul>
    </div>)}
