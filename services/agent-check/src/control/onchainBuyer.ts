@@ -75,12 +75,20 @@ export type FundingRequest = {
 };
 
 /**
- * Why the buyer will not sign this funding request, or undefined: it must pay exactly the task budget from its own
- * wallet, in the token and chain it expects, with the nonce of its own session's rules.
+ * What the buyer knows before any offer: the network and token of the scenario (`fundingToken` when the funding domain's
+ * token is not `asset`: the simulator's placeholder) and the Licensr address from its own settings, never from the offer
+ * it checks: the rules hash does not cover `to`, so only this check stops a signature to someone else.
  */
-/** The network and token of the scenario; `fundingToken` is the funding domain's token when it is not `asset` (the simulator's placeholder). */
-export type OnchainExpected = ExpectedAsset & { fundingToken?: string };
+export type OnchainExpected = ExpectedAsset & { fundingToken?: string; licensr?: string };
 
+/** The longest authorization window the buyer signs: the sandbox offers chain time + 1 h; days would be a standing consent. */
+export const BUYER_MAX_FUNDING_WINDOW_SEC = 2 * 3_600;
+
+/**
+ * Why the buyer will not sign this funding request, or undefined: it must pay exactly the task budget from its own
+ * wallet to the Licensr address it knows, in the token and chain it expects, with the nonce of its own session's
+ * rules, in a window open now and no longer than BUYER_MAX_FUNDING_WINDOW_SEC.
+ */
 export function fundingRefusal(req: FundingRequest, ctx: { wallet: string; task: Task; token: string; expected: OnchainExpected }, now = Math.floor(Date.now() / 1000)): string | undefined {
   const { domain, message: m, primaryType } = req.typedData ?? ({} as FundingRequest["typedData"]);
   if (primaryType !== "TransferWithAuthorization" || !domain || !m) return "funding: not an EIP-3009 TransferWithAuthorization";
@@ -90,6 +98,8 @@ export function fundingRefusal(req: FundingRequest, ctx: { wallet: string; task:
     return `funding: token ${domain.verifyingContract} on chain ${domain.chainId} is not the expected ${token} on ${ctx.expected.network}`;
   }
   if (!isAddressEqual(m.from, ctx.wallet as Hex)) return `funding: payer ${m.from} is not my wallet`;
+  if (!ctx.expected.licensr || !isAddress(ctx.expected.licensr)) return "funding: no Licensr address known from my settings to check the recipient against";
+  if (!isAddressEqual(m.to, ctx.expected.licensr as Hex)) return `funding: recipient ${m.to} is not the Licensr address ${ctx.expected.licensr}`;
   if (m.value !== ctx.task.budget) return `funding: amount ${m.value} is not the task budget ${ctx.task.budget}`;
   const limits = [...new Set(ctx.task.purchases.map((p) => p.max))];
   if (limits.length !== 1) return "funding: the task has no single per-payment limit";
@@ -104,6 +114,7 @@ export function fundingRefusal(req: FundingRequest, ctx: { wallet: string; task:
   });
   if (m.nonce.toLowerCase() !== nonce) return `funding: nonce ${m.nonce} is not the hash of my session's rules (${nonce})`;
   if (Number(m.validAfter) > now || Number(m.validBefore) <= now) return "funding: the authorization window is not open now";
+  if (Number(m.validBefore) - now > BUYER_MAX_FUNDING_WINDOW_SEC) return `funding: the authorization stays valid ${Number(m.validBefore) - now} s, longer than ${BUYER_MAX_FUNDING_WINDOW_SEC} s`;
 }
 
 const FUNDING_POLLS = 60;

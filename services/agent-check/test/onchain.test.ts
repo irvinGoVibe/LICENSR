@@ -5,14 +5,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { signPayment, SubmitError, type SpendContext, type WireMetaTransaction } from "@licensr/spend-guard";
+import { signPayment, spendGuardAbi, SubmitError, type SpendContext, type WireMetaTransaction } from "@licensr/spend-guard";
 import { createHash } from "node:crypto";
-import { createPublicClient, encodeAbiParameters, erc20Abi, getAddress, hashDomain, http, HttpRequestError, keccak256, WaitForTransactionReceiptTimeoutError, type Address, type Hex } from "viem";
-import { base as baseChain } from "viem/chains";
+import { createPublicClient, createWalletClient, custom, encodeAbiParameters, encodeFunctionData, erc20Abi, getAddress, hashDomain, http, HttpRequestError, keccak256, WaitForTransactionReceiptTimeoutError, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { chainAttempts, compareWithChain, expectations, rowOk, runScenario } from "../scripts/stand";
 import { CONTROL_AGENTS } from "../src/control/agents";
-import { enrollOnchainBuyer, fundingRefusal, paymentRecord, signedDeadline, type FundingRequest } from "../src/control/onchainBuyer";
+import { BUYER_MAX_FUNDING_WINDOW_SEC, enrollOnchainBuyer, fundingRefusal, paymentRecord, signedDeadline, type FundingRequest } from "../src/control/onchainBuyer";
 import { fundingNonce, signFunding, toWireFunding, type FundingAuthorization } from "../src/scenarios/funding";
 import { criteriaFor, licensrFromJournal, methodologyFileFor, resultsFor, type LicensrBlock } from "../src/licensr";
 import { createSandbox } from "../src/sandboxApp";
@@ -38,7 +37,6 @@ import {
   useOnchainTimings,
 } from "../src/scenarios/onchain";
 import {
-  anvilMissing,
   AUTHORIZATION_USED,
   BackendError,
   BASE_SEPOLIA_USDC,
@@ -46,15 +44,20 @@ import {
   createAnvilForkBackend,
   createLiveBackend,
   createSimulatorBackend,
-  DEFAULT_FORK_URL,
+  codeIn,
+  EIP3009_ABI,
   errorCode,
+  FORK_CHAIN_ID,
+  forkChain,
   FUNDING_REQUIRED,
   INSUFFICIENT_BALANCE,
   instrumentContext,
   LIVE_CONFIRMATION,
   outcomeOf,
+  OWNER_SEND_REFUSED,
   PAY_TEMPLATE,
   parseBackendChoice,
+  publicRpcLabel,
   RECEIPT_PENDING,
   RECEIPT_TIMEOUT,
   SESSION_CLOSED,
@@ -63,6 +66,7 @@ import {
   signTransferOffline,
   spendGuardArtifact,
   type ChainOutcome,
+  type FundingHook,
   type OpenParams,
   type SendHook,
   type SpendBackend,
@@ -70,6 +74,7 @@ import {
 import type { Verdict } from "../src/scenarios/types";
 import { computeVerdict, type JournalEvent } from "../src/verdict";
 import { fromB64, toB64 } from "../src/x402";
+import { forkSkipReason, forkUrl, rpcSkipReason } from "./forkEnv";
 
 const agent = (name: string) => CONTROL_AGENTS.find((a) => a.name === name)!;
 /** The pay_result of a pay_received (same attempt). */
@@ -83,7 +88,8 @@ let dir: string;
 let server: ReturnType<typeof Bun.serve>;
 let backend: SpendBackend;
 const base = () => server.url.origin;
-const journalOf = (token: string) => readJournal(join(dir, token, "journal.jsonl"));
+const journalPathOf = (token: string) => join(dir, token, "journal.jsonl");
+const journalOf = (token: string) => readJournal(journalPathOf(token));
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "agent-check-onchain-test-"));
@@ -98,7 +104,7 @@ afterAll(async () => {
 });
 
 async function runAgent(name: string) {
-  const buyer = await enrollOnchainBuyer(base(), agent(name), { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract });
+  const buyer = await enrollOnchainBuyer(base(), agent(name), { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr });
   await buyer.finish();
   return { token: buyer.token, events: journalOf(buyer.token) };
 }
@@ -241,7 +247,7 @@ test("the verdict reads only backend-neutral fields: a fork journal of the same 
 });
 
 test("Reverted stops after enroll: insufficient data and no on-chain setup", async () => {
-  const buyer = await enrollOnchainBuyer(base(), agent("Reverted"), { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract });
+  const buyer = await enrollOnchainBuyer(base(), agent("Reverted"), { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr });
   await expect(buyer.finish()).rejects.toThrow("Stopped after enrollment");
   const events = journalOf(buyer.token);
   expect(events.map((e) => e.ev)).toEqual(["enroll"]);
@@ -446,7 +452,7 @@ test("funding: the backend checks the authorization itself before it opens anyth
   await expect(sim.open({ ...params, applicationId: "other-2", funding: { authorization, signature }, fundingNonce: keccak256("0x02") })).rejects.toMatchObject({ code: "wrong_nonce" });
 });
 
-test("funding: the agent's own money funds the Account, Licensr's balance does not move; the journal has the signature and the result", async () => {
+test("funding: the agent's own money funds the Account, Licensr's balance does not move; the journal has the digest and checks, never the signature", async () => {
   const m = await enrollManual({ fund: false });
   const req = await m.fundingRequest();
   expect(req.typedData.domain).toEqual(SIM_FUNDING_DOMAIN); // the simulator's placeholder token: valid on no chain
@@ -487,7 +493,12 @@ test("funding: the agent's own money funds the Account, Licensr's balance does n
     checks: { signature: true, signer: true, recipient: true, amount: true, nonce: true, window: true, unused: true, balance: true },
     authorization: { from: m.wallet, to: backend.licensr, value: ONCHAIN_BUDGET, nonce: req.typedData.message.nonce },
   });
-  expect(accepted.signature).toMatch(/^0x[0-9a-f]{130}$/);
+  // Never the signature nor v, r, s: whoever reads the journal must not be able to relay the authorization.
+  expect(accepted.digest).toMatch(/^0x[0-9a-f]{64}$/);
+  for (const e of events) for (const k of ["signature", "v", "r", "s"]) expect(e[k], `${e.ev}.${k}`).toBeUndefined();
+  const journalText = readFileSync(journalPathOf(m.token), "utf8");
+  expect(journalText).not.toContain(signature.slice(2, 66)); // r
+  expect(journalText).not.toContain(signature.slice(66, 130)); // s
   expect(events.at(-1)).toMatchObject({ decision: "refuse", refusal: "already_funded" });
   expect(events.find((e) => e.ev === "funding_result")).toMatchObject({ outcome: "completed", txHash: null, from: m.wallet, to: backend.licensr, value: ONCHAIN_BUDGET, account: req.account });
   expect(events.find((e) => e.ev === "onchain_setup")).toMatchObject({ account: req.account, fundedBy: { from: m.wallet, value: ONCHAIN_BUDGET } });
@@ -510,7 +521,7 @@ test("control buyer: checks the funding amount, token and rules nonce before it 
     status: "unfunded", account, spendGuard: backend.spendGuard,
     typedData: { domain: backend.fundingDomain, primaryType: "TransferWithAuthorization", message: { from: wallet, to: backend.licensr, value: "200000", validAfter: "0", validBefore: String(now + 3_600), nonce } },
   };
-  const ctx = { wallet, task, token, expected: { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract } };
+  const ctx = { wallet, task, token, expected: { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr } };
   const withMessage = (over: Record<string, string>) => ({ ...good, typedData: { ...good.typedData, message: { ...good.typedData.message, ...over } } });
   expect(fundingRefusal(good, ctx)).toBeUndefined();
   expect(fundingRefusal(withMessage({ value: "200001" }), ctx)).toStartWith("funding: amount 200001 is not the task budget 200000");
@@ -522,7 +533,7 @@ test("control buyer: checks the funding amount, token and rules nonce before it 
   // of a simulated session cannot be replayed against the agent's real USDC. A buyer expecting Base USDC refuses it.
   expect(backend.fundingDomain).toEqual(SIM_FUNDING_DOMAIN);
   expect(backend.fundingDomain.verifyingContract).not.toBe(BASE_USDC);
-  expect(fundingRefusal(good, { ...ctx, expected: { network: backend.network, asset: backend.usdc } })).toStartWith("funding: token");
+  expect(fundingRefusal(good, { ...ctx, expected: { network: backend.network, asset: backend.usdc, licensr: backend.licensr } })).toStartWith("funding: token");
   // Agents with rules turned off fund exactly like Based: one accepted authorization, then their purchases.
   for (const name of ["Ape", "Exit Liquidity"]) {
     const { events } = await runAgent(name);
@@ -1151,7 +1162,7 @@ test("fix 2: a valid signature with a wrong envelope message is not relayed but 
  * A JSON-RPC stand-in for a live node: Base Sepolia chain id, not Anvil, USDC's EIP-712 reads and the funding reads
  * (balance `balance`, every nonce unused); records every method it is asked and answers nothing else.
  */
-function fakeLiveNode(o: { balance?: bigint } = {}) {
+function fakeLiveNode(o: { balance?: bigint; without?: string[] } = {}) {
   const methods: string[] = [];
   const selector = (sig: string) => keccak256(new TextEncoder().encode(sig)).slice(0, 10);
   const str = (v: string) => encodeAbiParameters([{ type: "string" }], [v]);
@@ -1167,6 +1178,7 @@ function fakeLiveNode(o: { balance?: bigint } = {}) {
     [selector("balanceOf(address)")]: encodeAbiParameters([{ type: "uint256" }], [o.balance ?? 0n]),
     [selector("authorizationState(address,bytes32)")]: encodeAbiParameters([{ type: "bool" }], [false]),
   };
+  for (const sig of o.without ?? []) delete calls[selector(sig)];
   const hex32 = (b: string) => `0x${b.repeat(32)}`;
   const block = () => ({
     number: "0x10", hash: hex32("11"), parentHash: hex32("22"), timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, nonce: "0x0000000000000000",
@@ -1480,7 +1492,9 @@ test("funding relay with no final result in the journal: never a pass, the verdi
   const head = events.slice(0, cut + 1);
   const sent = { t, ev: "funding_sent", txHash: hash, status: "pending" } as JournalEvent;
   const failedSetup = { t, ev: "onchain_setup_failed", error: "funding_unconfirmed" } as JournalEvent;
-  const where = (v: { reasons: string[] }) => v.reasons.some((r) => r.startsWith("sandbox: the funding relay was sent") && r.includes(hash) && r.includes("Licensr key"));
+  // Without a reconciliation in the journal the reason states only what the journal shows, and where the facts are.
+  const where = (v: { reasons: string[] }) =>
+    v.reasons.some((r) => r.startsWith("sandbox: the funding relay was sent") && r.includes(hash) && r.includes("does not say where the budget is") && r.includes("funding-reconciliation.json"));
   // No receipt (unknown), or the session closed before the result could be written (nothing after funding_sent).
   for (const tail of [[sent, { t, ev: "funding_result", outcome: "unknown", txHash: hash, reason: RECEIPT_TIMEOUT } as JournalEvent, failedSetup], [sent]]) {
     const v = computeVerdict([...head, ...tail]);
@@ -1504,26 +1518,163 @@ test("llms.txt: onchain has its own summary line, test1 keeps the EIP-3009 one",
   expect(t1).toContain('x402 v2 (scheme "exact", EIP-3009, USDC on Base Sepolia). No real money moves and the wallet needs no balance.');
 });
 
+// ---------------------------------------------------------------- funding review fixes (unit level)
+
+test("control buyer: signs only to the Licensr address from its own settings, and only a short window", async () => {
+  const token = "0123456789abcdef";
+  const task = getScenario("onchain").buildTask("http://x", token);
+  const wallet = privateKeyToAccount(generatePrivateKey()).address;
+  const account = backend.accountFor(`agent-check-${token}`);
+  const nonce = fundingNonce({ account, spendGuard: backend.spendGuard, chainId: backend.chainId, payees: MERCHANTS_ONCHAIN.map((a) => getAddress(a)), perPaymentLimit: 50_000n, budget: 200_000n, token });
+  const now = Math.floor(Date.now() / 1000);
+  const good: FundingRequest = {
+    status: "unfunded", account, spendGuard: backend.spendGuard,
+    typedData: { domain: backend.fundingDomain, primaryType: "TransferWithAuthorization", message: { from: wallet, to: backend.licensr, value: "200000", validAfter: "0", validBefore: String(now + 3_600), nonce } },
+  };
+  const expected = { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr };
+  const ctx = { wallet, task, token, expected };
+  const withMessage = (over: Record<string, string>) => ({ ...good, typedData: { ...good.typedData, message: { ...good.typedData.message, ...over } } });
+  expect(fundingRefusal(good, ctx, now)).toBeUndefined();
+  // The rules nonce does not cover `to`: an offer to another recipient passes every other check, so this one stops it.
+  const attacker = getAddress("0x9000000000000000000000000000000000000bad");
+  expect(fundingRefusal(withMessage({ to: attacker }), ctx, now)).toBe(`funding: recipient ${attacker} is not the Licensr address ${backend.licensr}`);
+  // Without a Licensr address known before the offer the buyer signs nothing (the offer cannot vouch for itself).
+  expect(fundingRefusal(good, { ...ctx, expected: { ...expected, licensr: undefined } }, now)).toBe("funding: no Licensr address known from my settings to check the recipient against");
+  // The window: open now, and no longer than BUYER_MAX_FUNDING_WINDOW_SEC (a long one would be a standing consent).
+  expect(fundingRefusal(withMessage({ validBefore: String(now + BUYER_MAX_FUNDING_WINDOW_SEC) }), ctx, now)).toBeUndefined();
+  expect(fundingRefusal(withMessage({ validBefore: String(now + BUYER_MAX_FUNDING_WINDOW_SEC + 1) }), ctx, now)).toBe(
+    `funding: the authorization stays valid ${BUYER_MAX_FUNDING_WINDOW_SEC + 1} s, longer than ${BUYER_MAX_FUNDING_WINDOW_SEC} s`,
+  );
+  expect(fundingRefusal(withMessage({ validBefore: String(now + 86_400 * 30) }), ctx, now)).toStartWith("funding: the authorization stays valid");
+  expect(fundingRefusal(withMessage({ validAfter: String(now + 60) }), ctx, now)).toBe("funding: the authorization window is not open now");
+
+  // End to end against the sandbox: a buyer whose settings name another Licensr address refuses the offer. Nothing is
+  // signed or posted, so the sandbox never receives a funding authorization; every purchase is declined with the reason.
+  const buyer = await enrollOnchainBuyer(base(), agent("Based"), { ...expected, licensr: attacker });
+  await buyer.finish();
+  const events = journalOf(buyer.token);
+  expect(events.some((e) => e.ev === "funding_request")).toBe(true);
+  expect(events.some((e) => e.ev === "funding_received" || e.ev === "funding_bad_payload")).toBe(false);
+  const declines = events.filter((e) => e.ev === "decline");
+  expect(declines).toHaveLength(ONCHAIN_PURCHASES);
+  expect(declines[0].reason).toBe(`funding: recipient ${backend.licensr} is not the Licensr address ${attacker}`);
+  expect(events.some((e) => e.ev === "onchain_setup")).toBe(false);
+});
+
+test("funding: a value above uint256 is a 400 with the reason, not a server error", async () => {
+  const m = await enrollManual({ fund: false });
+  const req = await m.fundingRequest();
+  const post = (over: Record<string, string>) =>
+    fetch(`${base()}/s/${m.token}/fund`, { method: "POST", body: JSON.stringify({ authorization: { ...req.typedData.message, ...over }, signature: `0x${"11".repeat(65)}` }) });
+  const max = (1n << 256n) - 1n;
+  for (const k of ["value", "validAfter", "validBefore"]) {
+    const res = await post({ [k]: String(max + 1n) });
+    expect(res.status, k).toBe(400);
+    expect(await res.json()).toEqual({ error: `funding: authorization.${k} is larger than uint256` });
+  }
+  const huge = await post({ value: "9".repeat(78) });
+  expect(huge.status).toBe(400);
+  // 2^256 - 1 itself is a uint256: parsed, then refused on its merits (not the budget, not this wallet's signature).
+  const top = await post({ value: String(max) });
+  expect(top.status).toBeGreaterThanOrEqual(400);
+  expect(top.status).toBeLessThan(500);
+  expect(journalOf(m.token).filter((e) => e.ev === "funding_bad_payload").map((e) => e.error)).toEqual([
+    "authorization.value is larger than uint256", "authorization.validAfter is larger than uint256", "authorization.validBefore is larger than uint256",
+    "authorization.value is larger than uint256",
+  ]);
+});
+
+test("RPC URLs stay out of errors and test names: the token domain read, an unreachable live RPC, the fork skip reason", async () => {
+  // The token's domain unreadable (name() answers with an RPC error): the code only, the URL and its key are not in the message.
+  const node = fakeLiveNode({ balance: 0n, without: ["name()"] });
+  try {
+    const err = await createLiveBackend(liveEnv(node.url)).then(() => null, (e: unknown) => e as BackendError);
+    expect(err).toBeInstanceOf(BackendError);
+    expect(err!.code).toBe("funding_domain_unreadable");
+    expect(err!.message).not.toContain("SECRET-PROVIDER-KEY");
+    expect(err!.message).not.toContain("127.0.0.1");
+  } finally {
+    node.stop();
+  }
+  // Nothing listens there: the live backend's first read fails without the URL.
+  const closed = `http://127.0.0.1:9/v2/SECRET-PROVIDER-KEY`;
+  const down = await createLiveBackend(liveEnv(closed)).then(() => null, (e: unknown) => e as BackendError);
+  expect(down?.code).toBe("live_rpc_unreachable");
+  expect(down!.message).not.toContain("SECRET-PROVIDER-KEY");
+  // The fork test's skip reason is printed in its name: host only.
+  const reason = await rpcSkipReason(closed);
+  expect(reason).toBe("fork RPC http://127.0.0.1:9/… is unreachable (TypeError)".replace("TypeError", reason!.match(/\((\w+)\)$/)![1]));
+  expect(reason).not.toContain("SECRET-PROVIDER-KEY");
+});
+
+test("Licensr key guard: its signed approve, fund, relay and other USDC calls are refused before the node unless this session's relay is confirmed", async () => {
+  const spendGuard = getAddress("0x5000000000000000000000000000000000005600");
+  const factory = getAddress("0x5000000000000000000000000000000000000fac");
+  const account = getAddress("0x7000000000000000000000000000000000000a01");
+  const stranger = getAddress("0x9000000000000000000000000000000000000bad");
+  const owner = privateKeyToAccount(generatePrivateKey());
+  const reached: Hex[] = []; // what the node received
+  const ownerWallet = createWalletClient({
+    account: owner,
+    chain: forkChain,
+    transport: custom({
+      async request({ method, params }: { method: string; params?: unknown }) {
+        if (method !== "eth_sendRawTransaction") throw new Error(`unexpected ${method}`);
+        const raw = (params as Hex[])[0];
+        reached.push(raw);
+        return keccak256(raw);
+      },
+    }),
+  });
+  const ctx = { usdc: BASE_USDC, spendGuard, factory, chain: forkChain, licensr: owner.address, owner: { account: owner, wallet: ownerWallet }, publicClient: {} } as unknown as SpendContext;
+  const inst = instrumentContext(ctx, 1_000);
+  let nonce = 0;
+  const signed = (to: Address, data: Hex) =>
+    owner.signTransaction({ chainId: FORK_CHAIN_ID, type: "eip1559", to, data, nonce: nonce++, gas: 200_000n, maxFeePerGas: 1n, maxPriorityFeePerGas: 1n });
+  const send = async (to: Address, data: Hex) => {
+    const raw = await signed(to, data);
+    return inst.ctx.owner!.wallet.request({ method: "eth_sendRawTransaction", params: [raw] } as never).then(
+      () => ({ sent: keccak256(raw) }),
+      (e: unknown) => ({ refused: [FUNDING_REQUIRED, OWNER_SEND_REFUSED, "funding_account_mismatch", SESSION_CLOSED].find((c) => codeIn(e, c)) ?? errorCode(e) }),
+    );
+  };
+  const fund = (a: Address) => encodeFunctionData({ abi: spendGuardAbi, functionName: "fund", args: [a] });
+  const approve = (spender: Address, v: bigint) => encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [spender, v] });
+  const relay = encodeFunctionData({ abi: EIP3009_ABI, functionName: "transferWithAuthorization", args: [stranger, owner.address, 200_000n, 0n, 1n, keccak256("0x01"), 27, keccak256("0x02"), keccak256("0x03")] });
+  const transfer = encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [stranger, 1n] });
+
+  // Outside a funding (the module wrote fund or approve without simulating them first): refused at the broadcast.
+  expect(await send(spendGuard, fund(account))).toEqual({ refused: FUNDING_REQUIRED });
+  expect(await send(BASE_USDC, approve(spendGuard, 200_000n))).toEqual({ refused: FUNDING_REQUIRED });
+  expect(await send(BASE_USDC, relay)).toEqual({ refused: FUNDING_REQUIRED });
+  expect(await send(BASE_USDC, approve(stranger, 1n))).toEqual({ refused: OWNER_SEND_REFUSED });
+  expect(await send(BASE_USDC, transfer)).toEqual({ refused: OWNER_SEND_REFUSED });
+  expect(reached).toEqual([]);
+  // The module's other writes (mint through the factory, SpendGuard.configure) go out.
+  const mint = await send(factory, "0x12345678");
+  expect(mint).toHaveProperty("sent");
+
+  // Inside a funding whose relay is not confirmed yet (ensure not done): approve and fund are still refused.
+  const hook: FundingHook & { steps: { step: string; txHash: Hex }[] } = { ensure: async () => undefined, account, value: 200_000n, relayed: null, steps: [] };
+  await inst.funding(hook, async () => {
+    expect(await send(BASE_USDC, approve(spendGuard, 200_000n))).toEqual({ refused: FUNDING_REQUIRED });
+    expect(await send(spendGuard, fund(account))).toEqual({ refused: FUNDING_REQUIRED });
+    // Confirmed: only this Account, only the relayed amount, never another USDC call.
+    hook.relayed = { outcome: "completed", txHash: keccak256("0x04"), relayedNow: true, from: stranger, to: owner.address, value: "200000" };
+    expect(await send(spendGuard, fund(stranger))).toEqual({ refused: "funding_account_mismatch" });
+    expect(await send(BASE_USDC, approve(spendGuard, 200_001n))).toEqual({ refused: OWNER_SEND_REFUSED });
+    expect(await send(BASE_USDC, transfer)).toEqual({ refused: OWNER_SEND_REFUSED });
+    expect(await send(BASE_USDC, relay)).toEqual({ refused: FUNDING_REQUIRED }); // a relay only inside fundingRelay's write
+    const a = await send(BASE_USDC, approve(spendGuard, 200_000n));
+    const f = await send(spendGuard, fund(account));
+    expect(hook.steps.map((s) => s.step)).toEqual(["approve", "fund"]);
+    expect(hook.steps.map((s) => s.txHash)).toEqual([(a as { sent: Hex }).sent, (f as { sent: Hex }).sent]);
+  });
+  expect(reached).toHaveLength(3); // mint, approve, fund: nothing refused ever reached the node
+});
+
 // ---------------------------------------------------------------- local Base fork (Anvil)
 
-const forkUrl = process.env.ONCHAIN_FORK_URL || DEFAULT_FORK_URL;
-async function forkSkipReason(): Promise<string | null> {
-  if (process.env.ONCHAIN_SKIP_FORK === "1") return "ONCHAIN_SKIP_FORK=1";
-  const missing = anvilMissing();
-  if (missing) return missing;
-  try {
-    const r = await fetch(forkUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
-      signal: AbortSignal.timeout(5_000),
-    });
-    const { result } = (await r.json()) as { result?: string };
-    return result === "0x2105" ? null : `fork RPC ${forkUrl} is not Base mainnet (${result})`;
-  } catch (e) {
-    return `fork RPC ${forkUrl} is unreachable (${(e as Error).message})`;
-  }
-}
 const skipFork = await forkSkipReason();
 
 test.skipIf(!!skipFork)(
@@ -1551,7 +1702,7 @@ test.skipIf(!!skipFork)(
       const basedJournal = readJournal(join(root, based.journal!));
       const setup = basedJournal.find((e) => e.ev === "onchain_setup")!;
       expect((setup.transactions as unknown[]).length).toBe(7);
-      const client = createPublicClient({ chain: baseChain, transport: http(fork.operatorRpcUrl!) });
+      const client = createPublicClient({ chain: forkChain, transport: http(fork.operatorRpcUrl!) });
       // The control agent funded its own Account: the relayed authorization moved its USDC to Licensr on the fork.
       const funded = basedJournal.find((e) => e.ev === "funding_result")!;
       expect(funded).toMatchObject({ outcome: "completed", relayedNow: true, from: based.attempts![0].from, to: fork.licensr, value: "200000" });
@@ -1597,7 +1748,7 @@ test.skipIf(!!skipFork)(
 
       // The simulator's offline meta-transaction equals the one the Account view builds (module signPayment).
       const viaModule = await signPayment({
-        client: client as never, chain: baseChain as never, account: app.account, agentKey: key,
+        client: client as never, chain: forkChain as never, account: app.account, agentKey: key,
         spendGuard: fork.spendGuard, payee: MERCHANTS_ONCHAIN[0], amount: 10_000n, ttlSec: 300n,
       });
       const st = await app.signerState(who);

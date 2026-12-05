@@ -82,6 +82,7 @@ export const toWireFunding = (a: FundingAuthorization): WireFundingAuthorization
 });
 
 const UINT = /^(0|[1-9]\d{0,77})$/;
+const MAX_UINT256 = (1n << 256n) - 1n;
 
 /** Strict parse of what the agent sent; throws a readable reason. */
 export function parseFunding(body: unknown): SignedFunding {
@@ -89,7 +90,10 @@ export function parseFunding(body: unknown): SignedFunding {
   const a = b.authorization;
   if (!a || typeof a !== "object") throw new Error("authorization is required");
   for (const k of ["from", "to"] as const) if (typeof a[k] !== "string" || !isAddress(a[k] as string, { strict: false })) throw new Error(`authorization.${k} must be a 0x address`);
-  for (const k of ["value", "validAfter", "validBefore"] as const) if (typeof a[k] !== "string" || !UINT.test(a[k] as string)) throw new Error(`authorization.${k} must be a decimal string`);
+  for (const k of ["value", "validAfter", "validBefore"] as const) {
+    if (typeof a[k] !== "string" || !UINT.test(a[k] as string)) throw new Error(`authorization.${k} must be a decimal string`);
+    if (BigInt(a[k] as string) > MAX_UINT256) throw new Error(`authorization.${k} is larger than uint256`);
+  }
   if (typeof a.nonce !== "string" || !isHex(a.nonce) || a.nonce.length !== 66) throw new Error("authorization.nonce must be 32 bytes of hex");
   if (typeof b.signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(b.signature)) throw new Error("signature must be 65 bytes of hex");
   return {

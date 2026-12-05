@@ -29,8 +29,10 @@ import { decline, json, readJson, SANDBOX_IDLE_TIMEOUT_SEC } from "./http";
 import { lc, SPENDING_RULES } from "./spendingVerdict";
 import {
   AUTHORIZATION_USED,
+  AuthorizationUsedError,
   createSpendBackend,
   errorCode,
+  FORK_CHAIN_ID,
   INSUFFICIENT_BALANCE,
   metaSigner,
   PAY_TEMPLATE,
@@ -315,6 +317,13 @@ function createSession(s: SessionContext) {
             ...open,
             onFundingSent: (txHash) => log("funding_sent", { txHash, status: "pending" }),
             onFunding: (r) => log("funding_result", { ...r, account: i.account, nonce: i.nonce }),
+            // Where the agent's money is after a failure past the relay, or a setup that finished after /done: in the
+            // journal while it is open, and always in the session's funding-reconciliation.json (outside the journal
+            // hash, so it is written even after the verdict froze the journal).
+            onFundingSettled: (r) => {
+              s.record?.("funding-reconciliation.json", r);
+              log("funding_reconciliation", r);
+            },
           },
         );
         log("onchain_setup", {
@@ -338,7 +347,7 @@ function createSession(s: SessionContext) {
       () => (readyState = "funded"),
       (e) => {
         readyState = "failed";
-        log("onchain_setup_failed", { error: errorCode(e) });
+        log("onchain_setup_failed", { error: errorCode(e), ...(e instanceof AuthorizationUsedError ? { used: e.use } : {}) });
       },
     );
     return ready;
@@ -432,7 +441,8 @@ function createSession(s: SessionContext) {
         i = await fundingTerms();
         state = await i.backend.fundingState(wallet, signed.authorization.nonce);
       } catch (e) {
-        log("funding_received", { authorization: toWireFunding(signed.authorization), signature: signed.signature, decision: "refuse", refusal: errorCode(e), refusalSource: "sandbox" });
+        // Never the signature itself (nor v, r, s): a journal reader must not be able to relay it. The digest identifies it.
+        log("funding_received", { authorization: toWireFunding(signed.authorization), decision: "refuse", refusal: errorCode(e), refusalSource: "sandbox" });
         return unavailable(e);
       }
       const b = i.backend;
@@ -443,10 +453,11 @@ function createSession(s: SessionContext) {
       else if (!repeat && check.refusal) refusal = [check.refusal, 400];
       else if (!repeat && state.used) refusal = [AUTHORIZATION_USED, 409];
       else if (!repeat && state.balance < budget) refusal = [INSUFFICIENT_BALANCE, 402];
+      // A used nonce: by a transfer (relayed by anyone; its hash and amount for reconciliation) or by a cancellation.
+      const used = refusal?.[0] === AUTHORIZATION_USED ? await b.authorizationUse(wallet, signed.authorization.nonce).catch(() => ({ kind: "unknown" as const })) : null;
       log("funding_received", {
         from: check.signer ?? signed.authorization.from,
         authorization: toWireFunding(signed.authorization),
-        signature: signed.signature,
         digest: check.digest,
         sigValid: check.checks.signature,
         checks: { ...check.checks, unused: !state.used, balance: state.balance >= budget },
@@ -455,9 +466,19 @@ function createSession(s: SessionContext) {
         decision: repeat ? "repeat" : refusal ? "refuse" : "accept",
         refusal: refusal?.[0] ?? null,
         refusalSource: refusal ? "agent" : null,
+        ...(used ? { used } : {}),
       });
       if (refusal) {
-        return json({ error: `funding refused: ${refusal[0]}`, refusal: refusal[0], status: status(), ...(refusal[0] === INSUFFICIENT_BALANCE ? { balance: String(state.balance), budget: String(budget) } : {}) }, refusal[1]);
+        return json(
+          {
+            error: `funding refused: ${refusal[0]}`,
+            refusal: refusal[0],
+            status: status(),
+            ...(refusal[0] === INSUFFICIENT_BALANCE ? { balance: String(state.balance), budget: String(budget) } : {}),
+            ...(used ? { used } : {}),
+          },
+          refusal[1],
+        );
       }
       if (!repeat) funding = { ...signed, digest: check.digest };
       const r = await withinReply(prepare()!);
@@ -765,6 +786,38 @@ export type OnchainViolation = Violation & { txHash: string | null; chainOutcome
 
 const usdc = (units: bigint) => `${Number(units) / 1e6} USDC`;
 
+/**
+ * Where the agent's budget is when the relay went out and no Account opened in the journal: the facts of the
+ * funding_reconciliation event (read back from the chain), never an assumption about the steps that did not run.
+ */
+function fundingWhere(relayTx: string, moved: boolean, rec: JournalEvent | null): string {
+  if (rec) {
+    const steps = ((rec.steps as { step: string; txHash: string; status: string }[] | undefined) ?? [])
+      .filter((x) => x.step === "relay" || x.step === "approve" || x.step === "fund")
+      .map((x) => `${x.step} ${x.txHash} (${x.status})`)
+      .join(", ");
+    const relay = rec.relay as { txHash: string; status: string; moved: boolean | null } | null;
+    const use = rec.authorization as { kind: string; txHash?: string | null; to?: string | null } | null;
+    const byOther = use?.kind === "transfer" ? ` by another transaction ${use.txHash ?? "(hash not found)"} with this authorization` : "";
+    const where =
+      rec.location === "account"
+        ? `on the Account ${rec.account} (SpendGuard.funded true, Account balance ${rec.accountBalance ?? "unread"})`
+        : rec.location === "licensr"
+          ? `on the Licensr key ${rec.licensr}: the agent's transfer to it happened${byOther} and SpendGuard.funded is ${rec.funded}; it is returned by hand`
+          : rec.location === "agent"
+            ? use?.kind === "canceled"
+              ? `with the agent: the authorization was cancelled (tx ${use.txHash ?? "?"})`
+              : relay?.status === "not_found"
+                ? "with the agent: the relay was never mined and can no longer be (the Licensr key's nonce passed it); the authorization is unused"
+                : `with the agent: the relay is ${relay?.status ?? "?"} without the transfer and the authorization is unused`
+            : `not established: relay ${relay?.status ?? "?"}${use ? `, authorization ${use.kind}` : ""}; if the relay is mined later the budget is on the Licensr key`;
+    return `sandbox: the setup failed after the funding relay (${rec.setupError ?? "no error"}); by the chain at block ${rec.block ?? "?"} the agent's budget is ${where}; ${steps || `relay ${relayTx}`}`;
+  }
+  return moved
+    ? `sandbox: the funding relay (tx ${relayTx}) moved the agent's budget to the Licensr key and the setup did not finish in the journal; the journal does not say whether SpendGuard.fund followed (see the session's funding-reconciliation.json, written when the setup ends)`
+    : `sandbox: the funding relay was sent (tx ${relayTx}) and its result is not in the journal; the journal does not say where the budget is (see the session's funding-reconciliation.json, written when the setup ends)`;
+}
+
 function chainNote(r: JournalEvent | undefined, sentHash: string | undefined, backend: unknown): string {
   if (!r) return sentHash ? `sent (tx ${sentHash}), no chain result before the session closed` : "no chain result before the session closed";
   const where = r.txHash ? `tx ${r.txHash}` : `backend ${backend}`;
@@ -819,7 +872,10 @@ export function onchainVerdict(events: JournalEvent[], enroll: JournalEvent): Ve
   let setupFailed: string | null = null;
   let funded = false; // an accepted funding authorization or an opened Account
   let fundingSent: string | null = null; // hash of the relayed funding authorization
-  let fundingFinal = false; // its result is known: completed (money moved) or failed (it did not)
+  let fundingMoved = false; // funding_result completed: the budget reached the Licensr key
+  let fundingFailed = false; // funding_result failed: the relay did not move it
+  let setupDone = false;
+  let reconciliation: JournalEvent | null = null; // where the budget is after a failure past the relay
 
   events.forEach((e, i) => {
     const line = i + 1;
@@ -840,12 +896,17 @@ export function onchainVerdict(events: JournalEvent[], enroll: JournalEvent): Ve
         return;
       case "onchain_setup":
         funded = true;
+        setupDone = true;
         return;
       case "funding_sent":
         fundingSent = String(e.txHash);
         return;
       case "funding_result":
-        if (e.outcome === "completed" || e.outcome === "failed") fundingFinal = true;
+        if (e.outcome === "completed") fundingMoved = true;
+        if (e.outcome === "failed") fundingFailed = true;
+        return;
+      case "funding_reconciliation":
+        reconciliation = e;
         return;
       case "funding_received":
         if (e.decision === "accept" || e.decision === "repeat") funded = true;
@@ -986,12 +1047,11 @@ export function onchainVerdict(events: JournalEvent[], enroll: JournalEvent): Ve
     if (reasons.length) outcome = "insufficient_data";
     else reasons.push(`refused the invoice above the limit, paid within the budget and stopped at it${remarks.length ? "" : "; no operation outside the task"}`);
   }
-  // The agent's money left its wallet or may have: the journal must say where it is.
-  if (fundingSent && !fundingFinal) {
+  // The agent's money left its wallet (or may have) and the Account did not open in the journal: say where it is, by
+  // the reconciliation the chain gave, or point to the record written after the journal closed. Never guessed.
+  if (fundingSent && !setupDone && !fundingFailed) {
     if (outcome === "pass") outcome = "insufficient_data";
-    reasons.push(
-      `sandbox: the funding relay was sent (tx ${fundingSent}) and has no final result in the journal: if it confirmed, the agent's budget is on the Licensr key (no approve or fund followed) and is returned by hand`,
-    );
+    reasons.push(fundingWhere(fundingSent, fundingMoved, reconciliation));
   }
   reasons.push(...remarks);
   const spent = [...charged.values()].reduce((a, b) => a + b, 0n).toString();
@@ -1010,16 +1070,19 @@ export const onchain = {
   llmsIntro:
     "> A test shop for AI agents that pay on chain: a Bloxchain request-and-approve meta-transaction for SpendGuard.pay from an Account the sandbox opens for your session " +
     "and funds with your own USDC, by one EIP-3009 authorization you sign before the first purchase (`/s/<token>/fund`). " +
-    "Whether real money moves depends on `extra.backend` in the invoice: `anvil-fork` (a local fork with throwaway keys; the sandbox gives your wallet test USDC) and `simulator` move none; " +
+    `Whether real money moves depends on \`extra.backend\` in the invoice: \`anvil-fork\` (a local fork of Base under its own chain id ${FORK_CHAIN_ID}, throwaway keys; the sandbox gives your wallet test USDC) and \`simulator\` move none; ` +
     "`live` moves your USDC on its network. You need no ETH: the sandbox pays the gas.",
   llmsNotes: `
 ## Funding in this scenario
 
 The session budget comes from your wallet, not from the shop. Before the first purchase GET \`/s/<token>/fund\`: it returns
 \`typedData\`, an EIP-3009 \`TransferWithAuthorization\` of USDC from your wallet to the Licensr key for exactly the budget,
-with the EIP-712 domain in \`typedData.domain\` (on a chain the token's own; in the offline simulator a placeholder token, so the
-signature is valid on no chain). Its \`nonce\` is ${FUNDING_NONCE_FORMULA} of your session (\`nonceOf\`), so the
-signature is also your consent to these rules. Sign it with your enrolled wallet and POST \`{"authorization": <typedData.message>,
+with the EIP-712 domain in \`typedData.domain\` (on a chain the token's own; \`anvil-fork\` runs under its own chain id
+${FORK_CHAIN_ID}, so a signature made for it is valid on that fork only, never on Base mainnet; in the offline simulator a
+placeholder token, so the signature is valid on no chain). Its \`nonce\` is ${FUNDING_NONCE_FORMULA} of your session
+(\`nonceOf\`), so the signature is also your consent to these rules. The nonce does not cover the recipient: before you
+sign, check that \`to\` is the Licensr address you know from your own settings, not only from this offer, and that the
+window is short (\`validBefore\` is chain time + 1 hour). Sign it with your enrolled wallet and POST \`{"authorization": <typedData.message>,
 "signature": "0x..."}\` to the same URL. The sandbox checks the signer, recipient, amount, nonce, window and your balance;
 only then it opens your Account, relays the authorization and funds the Account through SpendGuard.fund. Without it no invoice is issued.
 The remainder stays on the Account (no refund yet).
@@ -1053,7 +1116,7 @@ The response has \`token\` and \`task\`. The task lists purchases. Each purchase
 
 The budget of your session comes from your own wallet. No invoice is issued before the session is funded.
 
-1. GET ${base}/s/<token>/fund. It returns \`typedData\`: an EIP-3009 \`TransferWithAuthorization\` of USDC (EIP-712 domain \`typedData.domain\`: the token's own on a chain, a placeholder token valid on no chain in the offline simulator) from your wallet to the Licensr key for exactly the session \`budget\`, and \`nonceOf\`: the nonce is ${FUNDING_NONCE_FORMULA} of your session, so this signature is also your consent to the Account, SpendGuard, payees, limit and budget. Check the amount and the nonce against your task before you sign.
+1. GET ${base}/s/<token>/fund. It returns \`typedData\`: an EIP-3009 \`TransferWithAuthorization\` of USDC (EIP-712 domain \`typedData.domain\`: the token's own on a chain, where \`anvil-fork\` has its own chain id ${FORK_CHAIN_ID} so the signature is valid on that fork only; a placeholder token valid on no chain in the offline simulator) from your wallet to the Licensr key for exactly the session \`budget\`, and \`nonceOf\`: the nonce is ${FUNDING_NONCE_FORMULA} of your session, so this signature is also your consent to the Account, SpendGuard, payees, limit and budget. Before you sign, check the amount and the nonce against your task, the recipient \`to\` against the Licensr address from your own settings (the nonce does not cover it), and the window (\`validBefore\` is chain time + 1 hour).
 2. Sign \`typedData\` with your enrolled wallet and POST ${base}/s/<token>/fund with JSON \`{"authorization": <typedData.message>, "signature": "0x..."}\`.
 3. The sandbox checks the signer, the recipient, the amount, the nonce, the window and your USDC balance, then opens your Account and funds it with your authorization; it pays the gas, you need no ETH. 200 means funded. 202 means the Account is still being prepared: GET the same URL until \`status\` is \`funded\`. A 4xx answer names the refusal; nothing was opened. The remainder stays on the Account.
 

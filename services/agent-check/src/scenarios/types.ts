@@ -44,6 +44,9 @@ export type SessionContext = {
   exclusive(req: Request, purchase: number, fn: () => Promise<Response>): Promise<Response>;
   // Closes the session now, as /done would, without waiting for requests in flight (onchain: the waiting ceiling).
   closeNow(): void;
+  // Writes a record file next to the journal (a name like "funding-reconciliation.json"), also after /done: it is not
+  // part of the journal or its hash (onchain: where the agent's money is after a failure).
+  record?(file: string, data: unknown): void;
 };
 
 export type ScenarioSession = {

@@ -241,6 +241,10 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         closeNow: () => {
           if (!s.finishing) s.finishing = close(s, scenarioSession, 0);
         },
+        record: (file, data) => {
+          if (!/^[a-z][a-z0-9-]{0,63}\.json$/.test(file)) throw new Error(`bad record file name ${file}`);
+          writeFileSync(join(dir, file), `${JSON.stringify(data, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2)}\n`);
+        },
       });
       sessions.set(token, { session: s, scenarioSession });
       return json({ token, task });
