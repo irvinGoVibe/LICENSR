@@ -1,6 +1,6 @@
 ---
 schema_version: 2
-id: "NOTE-0026"
+id: "NOTE-0027"
 project: "licensr"
 kind: "note"
 title: "Кабинет эмитента Licensr — карта покрытия офлайн-прототипа"
