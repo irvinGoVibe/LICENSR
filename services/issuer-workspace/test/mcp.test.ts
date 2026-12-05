@@ -4,6 +4,7 @@ import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { ACCESS_TOKEN_TTL_MS, CODE_TTL_MS } from "../src/oauth";
+import { RateLimiter } from "../src/service";
 import { randomToken } from "../src/wallet";
 import { approveIssuer, login, newAccount, PUBLIC_URL, setupService, type TestService } from "./helpers";
 
@@ -563,5 +564,23 @@ describe("review fixes: OAuth and MCP transport", () => {
     }
     const spoofed = await t.call("/oauth/register", { data: { redirect_uris: [REDIRECT] }, headers: { "x-forwarded-for": "203.0.113.99" } });
     expect(spoofed.status).toBe(429);
+  });
+});
+
+describe("rate limiter capacity", () => {
+  test("a full table keeps live counters and refuses new keys until a window expires", () => {
+    let now = 1_000_000;
+    const limiter = new RateLimiter(() => now, 2, 60_000);
+    expect(limiter.take("a", 1)).toBeNull();
+    expect(limiter.take("b", 1)).toBeNull();
+    expect(limiter.take("a", 1)).toBeGreaterThan(0);
+    const refused = limiter.take("c", 1);
+    expect(refused).toBeGreaterThan(0);
+    expect(refused).toBeLessThanOrEqual(60);
+    // The exhausted counter for "a" survives the refused new key.
+    expect(limiter.take("a", 1)).toBeGreaterThan(0);
+    now += 60_000;
+    expect(limiter.take("c", 1)).toBeNull();
+    expect(limiter.take("a", 1)).toBeNull();
   });
 });

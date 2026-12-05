@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { canonicalJson, hashAssessment, lineDiff, MAX_DOCUMENT_BYTES, packageDigest, sha256, type PackageManifest } from "../src/domain";
 import { openDatabase } from "../src/db";
+import { OAuthServer } from "../src/oauth";
 import { createApp } from "../src/server";
 import { stubStand, type StandAdapter } from "../src/stand";
 import { Workspace, type WorkspaceOptions } from "../src/workspace";
@@ -33,6 +34,17 @@ function createProject(workspace: Workspace) {
 }
 
 const base = (id: string) => `/studio/projects/${id}`;
+
+/** Creates the OAuth tables and a live MCP authorization for the project, as the OAuth server would. */
+function mcpGrant(workspace: Workspace, projectId: string, address = issuer) {
+  new OAuthServer(workspace, { publicUrl: "https://workspace.test" });
+  const grantId = crypto.randomUUID();
+  workspace.db.query(`INSERT OR IGNORE INTO oauth_client (client_id, auth_method, name, redirect_uris, created_at)
+    VALUES ('test-client', 'none', 'Test client', '[]', 0)`).run();
+  workspace.db.query(`INSERT INTO oauth_grant (id, client_id, issuer_address, project_id, scopes, resource, created_at)
+    VALUES (?, 'test-client', ?, ?, '["project:propose"]', 'https://workspace.test/mcp', 0)`).run(grantId, address, projectId);
+  return grantId;
+}
 
 async function readyToRun(workspace: Workspace, id: string, expectations = workspace.version(id).parameters.expectations) {
   const draft = workspace.version(id);
@@ -178,9 +190,10 @@ describe("workspace workflow", () => {
   test("proposals require a human, the current revision, and explicit confirmation of sensitive fields", async () => {
     const { workspace } = setup();
     const id = createProject(workspace);
+    const grantId = mcpGrant(workspace, id);
     const app = createApp(workspace, {
       resolveIssuer: req => req.headers.has("x-mcp")
-        ? { kind: "mcp", address: issuer, projectId: id, scopes: ["project:propose"] }
+        ? { kind: "mcp", address: issuer, projectId: id, scopes: ["project:propose"], grantId }
         : { kind: "human", address: issuer },
     });
     const call = (path: string, data: unknown, mcp: boolean) => app(new Request(`http://workspace.test${base(id)}${path}`, {
@@ -205,6 +218,43 @@ describe("workspace workflow", () => {
     const pending = workspace.propose(id, revision + 1, { kind: "methodology", parameters }, "Restore", "test");
     workspace.createDocument(id, "new.md", "source", "Upload");
     expect(() => workspace.review(id, pending.id, "accepted", pending.sensitiveFields, issuer)).toThrow("Current revision");
+  });
+
+  test("MCP proposals need their authorization: none at creation, unknown at first acceptance", async () => {
+    const { workspace } = setup();
+    const id = createProject(workspace);
+    const withoutGrant = createApp(workspace, {
+      resolveIssuer: () => ({ kind: "mcp", address: issuer, projectId: id, scopes: ["project:propose"] }),
+    });
+    const human = createApp(workspace, { resolveIssuer: () => ({ kind: "human", address: issuer }) });
+    const post = (app: typeof human, path: string, data: unknown) => app(new Request(`http://workspace.test${base(id)}${path}`, {
+      method: "POST", body: JSON.stringify(data), headers: { "content-type": "application/json" },
+    }));
+    const { revision, parameters } = workspace.version(id);
+    parameters.rules.R1.remediationDays += 1;
+    const change = { kind: "methodology" as const, parameters };
+    const refused = await post(withoutGrant, "/proposals", { revision, change, reason: "No grant" });
+    expect(refused.status).toBe(403);
+    expect((await refused.json() as { error: { code: string } }).error.code).toBe("authorization_required");
+    expect(() => workspace.propose(id, revision, change, "No grant", `mcp:${issuer}`)).toThrow("requires its OAuth authorization");
+    expect(workspace.proposals(id)).toEqual([]);
+
+    // A pending row from before grant binding: grant_id is NULL.
+    const legacy = workspace.propose(id, revision, change, "Legacy", `mcp:${issuer}`, mcpGrant(workspace, id));
+    workspace.db.query("UPDATE change_proposal SET grant_id = NULL WHERE id = ?").run(legacy.id);
+    const rejected = await post(human, `/proposals/${legacy.id}/review`, { decision: "accepted" });
+    expect(rejected.status).toBe(403);
+    expect((await rejected.json() as { error: { code: string } }).error.code).toBe("authorization_revoked");
+    expect(workspace.version(id).revision).toBe(revision);
+    expect(workspace.proposal(id, legacy.id).status).toBe("pending");
+
+    // An already accepted decision is still returned as stored.
+    const accepted = workspace.propose(id, revision, change, "Bound", `mcp:${issuer}`, mcpGrant(workspace, id));
+    const stored = workspace.review(id, accepted.id, "accepted", [], issuer);
+    workspace.db.query("UPDATE change_proposal SET grant_id = NULL WHERE id = ?").run(accepted.id);
+    const repeat = await post(human, `/proposals/${accepted.id}/review`, { decision: "accepted" });
+    expect(repeat.status).toBe(200);
+    expect(await repeat.json()).toEqual(stored);
   });
 });
 

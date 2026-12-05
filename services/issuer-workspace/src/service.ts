@@ -28,23 +28,39 @@ export const RATE_LIMITS = { register: 5, nonce: 20 } as const;
 const RATE_WINDOW_MS = 60_000;
 const MAX_BUCKETS = 50_000;
 
-class RateLimiter {
+/**
+ * Fixed-window counters per key. When the table is full, only expired windows are dropped; live counters are kept
+ * and new keys are refused until a window expires, so a flood of addresses cannot reset exhausted limits.
+ */
+export class RateLimiter {
   private readonly buckets = new Map<string, { count: number; resetAt: number }>();
-  constructor(private readonly now: () => number) {}
+  private nextPruneAt = 0;
+  private earliestReset = 0;
 
-  /** Counts one request. Returns the seconds to wait when the limit is exhausted, otherwise null. */
+  constructor(private readonly now: () => number, private readonly capacity = MAX_BUCKETS, private readonly windowMs = RATE_WINDOW_MS) {}
+
+  /** Counts one request. Returns the seconds to wait when the limit or the table is exhausted, otherwise null. */
   take(key: string, limit: number) {
     const now = this.now();
-    if (this.buckets.size >= MAX_BUCKETS) {
-      for (const [entry, bucket] of this.buckets) if (bucket.resetAt <= now) this.buckets.delete(entry);
-      if (this.buckets.size >= MAX_BUCKETS) this.buckets.clear();
-    }
+    const wait = (until: number) => Math.max(1, Math.ceil((until - now) / 1000));
     let bucket = this.buckets.get(key);
+    if (!bucket && this.buckets.size >= this.capacity) {
+      if (now >= this.nextPruneAt || now >= this.earliestReset) {
+        // Bounded cost under load: prune at most once per second unless a known window has expired.
+        this.nextPruneAt = now + 1000;
+        this.earliestReset = Infinity;
+        for (const [entry, item] of this.buckets) {
+          if (item.resetAt <= now) this.buckets.delete(entry);
+          else this.earliestReset = Math.min(this.earliestReset, item.resetAt);
+        }
+      }
+      if (this.buckets.size >= this.capacity) return wait(this.earliestReset);
+    }
     if (!bucket || bucket.resetAt <= now) {
-      bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
+      bucket = { count: 0, resetAt: now + this.windowMs };
       this.buckets.set(key, bucket);
     }
-    if (bucket.count >= limit) return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+    if (bucket.count >= limit) return wait(bucket.resetAt);
     bucket.count += 1;
     return null;
   }
