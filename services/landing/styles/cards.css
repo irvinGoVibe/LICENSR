@@ -1,0 +1,319 @@
+/* Licensr card kit · W12 · 05.12.2026 · status: draft, authored_by: agent
+   Drop-in for services/landing. Load after styles/global.css.
+   Built only on site tokens: --bg --surface --ink --ink-2 --line --line-strong
+   --accent --accent-text --accent-tint --on-accent. The few literal hex values below are
+   the dark-palette values from SITE-RULES §3 for contexts where global.css leaves a token
+   on its light value (.ink-band does not redefine --accent-tint; --on-accent must be #050505).
+   Sources: brandbook ch. "Diagrams, cards, tables" rules 2, 3, 4, 8, 9; logobook
+   licensr-mark-frame-example; compact badge masters; SITE-RULES §1-§4, §6-§7. */
+
+/* ---------- 1. Base card ---------- */
+.card {
+  --card-r: 12px;                       /* SITE-RULES §4: objects 12 px */
+  --card-r-eff: var(--card-r);          /* becomes 19.2 px under corner-shape, see §9 */
+  --card-pad: 24px;                     /* inner text axis, same for every card */
+  --card-title-fs: clamp(22px, 1.25rem + .5vw, 28px);  /* H3: 22 / 24 / 28 */
+  --card-bg: var(--surface);
+  --card-line: var(--line-strong);      /* contrast >= 3:1 on every field, see README */
+  --card-ink: var(--ink);
+  --card-ink-2: var(--ink-2);
+  --card-accent: var(--accent);
+  --card-accent-text: var(--accent-text);
+  --card-tint: var(--accent-tint);
+  --card-on-accent: var(--on-accent);
+  --card-ease: cubic-bezier(.2, .7, .2, 1);
+  --card-t: 180ms;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: var(--card-pad);
+  background: var(--card-bg);
+  color: var(--card-ink);
+  border: 1px solid var(--card-line);
+  border-radius: var(--card-r-eff);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) { .card { --card-pad: 20px; } }
+
+/* Dark palette where global.css does not supply it: ink bands, dark theme, explicit .card--ink. */
+.ink-band .card,
+[data-theme="dark"] .card,
+.card.card--ink {
+  --card-accent: #FF650F;
+  --card-accent-text: #FF8547;
+  --card-tint: #35261E;
+  --card-on-accent: #050505;
+}
+/* .card--ink: a dark object on the light field (e.g. the single "record" plate). Inside an
+   ink band or the dark theme it changes nothing beyond the block above. */
+.card.card--ink {
+  --card-bg: #0D0D0D;
+  --card-line: #8A8A8A;
+  --card-ink: #F3F3F2;
+  --card-ink-2: #C4C4C4;
+  color-scheme: dark;
+}
+[data-theme="dark"] .card.card--ink,
+[data-theme="dark"] .ink-band .card { --card-bg: #171717; }
+
+/* ---------- 2. Card parts ---------- */
+.card__head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.card__eyebrow {
+  margin: 0;
+  font: 500 12px/1.3 Inter, system-ui, sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--card-ink-2);
+}
+.card__title {
+  margin: 0;
+  font: 600 var(--card-title-fs)/1.2 Inter, system-ui, sans-serif;
+  letter-spacing: -.01em;
+  color: var(--card-ink);
+  text-wrap: balance;
+}
+.card__text {
+  margin: 0;
+  max-width: 64ch;
+  font-size: clamp(16px, .9rem + .25vw, 18px);
+  line-height: 1.55;
+  color: var(--card-ink-2);
+}
+.card__meta { margin: 0; font-size: 14px; line-height: 1.45; color: var(--card-ink-2); font-variant-numeric: tabular-nums; }
+/* Foot: actions and statuses of a row sit on one shared line (SITE-RULES §1). */
+.card__foot {
+  margin-top: auto;
+  padding-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font: 500 14px/1.45 Inter, system-ui, sans-serif;
+  color: var(--card-ink);
+}
+.card__media { margin: 0 0 8px; border-radius: max(4px, calc(var(--card-r) - var(--card-pad) / 3)); overflow: hidden; }
+@media (min-width: 1280px) { .card__eyebrow { font-size: 13px; } }
+
+/* ---------- 3. card--accent: the key item of a set ----------
+   One orange element: the 3 px left bar from the brandbook key table row (rule 8), drawn
+   over the left outline between the corner tangents, round ends like the mark's bars.
+   It replaces the left line, so there is never a double border. Max one per row. */
+.card--accent::before {
+  content: "";
+  position: absolute;
+  left: -2px;                                    /* centred on the 1 px border */
+  top: calc(var(--card-r-eff) - 1px);
+  bottom: calc(var(--card-r-eff) - 1px);
+  width: 3px;
+  border-radius: 3px;
+  background: var(--card-accent);
+  pointer-events: none;
+}
+
+/* ---------- 4. card--featured: the mark frame with gaps, once per page ----------
+   Markup: put .card__frame (see README) as the card's first child.
+   Geometry from logobook licensr-mark-frame-example: orange branch from 1/3 W along the top
+   and down the right side to 32/68 H; contrast branch from 12/68 H down the left side and
+   along the bottom to 52/72 W; gaps top-left and bottom-right; round ends; light orange
+   fill inside. Frame line 2 px, 9 px outside the card edge, concentric radius 22 px.
+   Percent coordinates inside nested <svg> keep the stroke constant at any card size. */
+.card--featured {
+  background: var(--card-tint);
+  border-color: transparent;          /* the frame is the outline; no double line */
+}
+.card__frame {
+  position: absolute;
+  left: -12px;                        /* 1 px border + 9 px gap + 2 px line */
+  top: -12px;
+  width: calc(100% + 24px);
+  height: calc(100% + 24px);
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke-width: 2;
+}
+.card__frame .fr-route { stroke: var(--card-accent, var(--accent)); }
+.card__frame .fr-corner { stroke: var(--card-ink, var(--ink)); }
+.card__frame .fr-cap-route { fill: var(--card-accent, var(--accent)); stroke: none; }
+.card__frame .fr-cap-corner { fill: var(--card-ink, var(--ink)); stroke: none; }
+
+/* ---------- 5. card--hover: clickable cards ----------
+   Whole card is the hit area via .card__link (stretched link). On hover/focus the outline
+   turns ink (opacity of an overlay ring) and the brand arrowhead shifts 4 px and turns
+   orange (crossfade). 180 ms, transform and opacity only. */
+.card--hover { cursor: pointer; }
+.card--hover::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--card-ink);
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity var(--card-t) var(--card-ease);
+  pointer-events: none;
+}
+.card__link { color: inherit; text-decoration: none; }
+.card__link::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.card__link:focus-visible { outline: none; }
+.card--hover:has(.card__link:focus-visible) { outline: 2px solid var(--focus, var(--card-accent)); outline-offset: 2px; }
+.card__go { display: inline-flex; align-items: center; gap: 8px; font: 500 14px/1.45 Inter, system-ui, sans-serif; }
+/* Mark arrowhead turned right: width 14 : length 12, shown at 11.67 × 10 next to 14 px text. */
+.card__arrow { width: 10px; height: 11.667px; flex: none; overflow: visible; transition: transform var(--card-t) var(--card-ease); }
+.card__arrow .ar-rest { fill: var(--card-ink); }
+.card__arrow .ar-hot { fill: var(--card-accent); opacity: 0; transition: opacity var(--card-t) var(--card-ease); }
+@media (hover: hover) and (pointer: fine) {
+  .card--hover:hover::after { opacity: 1; }
+  .card--hover:hover .card__arrow { transform: translateX(4px); }
+  .card--hover:hover .ar-hot { opacity: 1; }
+}
+.card--hover:focus-within::after { opacity: 1; }
+.card--hover:focus-within .card__arrow { transform: translateX(4px); }
+.card--hover:focus-within .ar-hot { opacity: 1; }
+
+/* ---------- 6. Step circle ----------
+   Brandbook rule 9 + owner 15:40: no fill beyond the card colour, ink outline, orange digit.
+   30 px, 1.5 px border (constant at any size), centre on the first line of the H3. */
+.step-circle {
+  --sz: 30px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--sz);
+  height: var(--sz);
+  margin-top: calc((var(--card-title-fs, 28px) * 1.2 - var(--sz)) / 2);
+  border: 1.5px solid var(--card-ink, var(--ink));
+  border-radius: 50%;
+  background: var(--card-bg, var(--surface));
+  color: var(--card-accent-text, var(--accent-text));
+  font: 700 14px/1 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.step-circle--sm { --sz: 28px; font-size: 13px; }
+.step-circle--lg { --sz: 32px; font-size: 15px; }
+
+/* ---------- 7. Tag ----------
+   Brandbook tag/status pair: neutral outline, "note" (tint + accent text), "black" status.
+   Radius 4 px: SITE-RULES has no third radius, nested objects get 12 - padding, min 4. */
+.card-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--card-line, var(--line-strong));
+  border-radius: 4px;
+  font: 600 13px/1.2 Inter, system-ui, sans-serif;
+  color: var(--card-ink, var(--ink));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  align-self: flex-start;
+}
+.card-tag--accent { background: var(--card-tint, var(--accent-tint)); border-color: transparent; color: var(--card-accent-text, var(--accent-text)); }
+.card-tag--solid { background: var(--card-ink, var(--ink)); border-color: transparent; color: var(--card-bg, var(--bg)); }
+.card-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- 8. Stat block ----------
+   Number Mona 700 48 / 56 / 72 (proportional, see below), caps label 12-13 px on the same left axis.
+   In a group only the first .stat--accent is orange; later ones fall back to ink. */
+.stat { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.stat__num {
+  margin: 0;
+  font: 700 clamp(48px, 2.4rem + 2.2vw, 72px)/1 Mona, Inter, system-ui, sans-serif;
+  letter-spacing: -.01em;
+  /* Proportional figures: Mona's tnum set swaps to monospaced glyphs (slashed zero, serifed 1).
+     Use .stat--tabular only where numbers are compared in a column. */
+  font-variant-numeric: lining-nums;
+  color: var(--card-ink, var(--ink));
+  white-space: nowrap;
+}
+.stat--tabular .stat__num { font-family: Inter, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.stat__unit { font-size: .5em; font-weight: 700; letter-spacing: 0; margin-left: .08em; }
+.stat__label {
+  margin: 0;
+  font: 500 12px/1.3 Inter, system-ui, sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--card-ink-2, var(--ink-2));
+}
+@media (min-width: 1280px) { .stat__label { font-size: 13px; } }
+.stat--accent .stat__num { color: var(--card-accent, var(--accent)); }
+.stat-group .stat--accent ~ .stat--accent .stat__num,
+.stat-group .card:has(.stat--accent) ~ .card .stat--accent .stat__num { color: var(--card-ink, var(--ink)); }
+
+/* ---------- 9. Compact badge "Certified on Licensr" ----------
+   Always the logobook master file (h24 in cards, h20 in dense rows), never rebuilt in CSS.
+   Always a link to the certificate check page, or next to the certificate ID. */
+.card-badge { display: inline-flex; align-self: flex-start; line-height: 0; border-radius: 12px; }
+.card-badge img { display: block; height: 24px; width: auto; }
+.card-badge--h20 img { height: 20px; }
+.card-badge .badge-dark { display: none; }
+[data-theme="dark"] .card-badge .badge-light,
+.ink-band .card-badge .badge-light,
+.card--ink .card-badge .badge-light { display: none; }
+[data-theme="dark"] .card-badge .badge-dark,
+.ink-band .card-badge .badge-dark,
+.card--ink .card-badge .badge-dark { display: block; }
+
+/* ---------- 10. Layout helpers ---------- */
+.card-grid {
+  --cols: 3;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 24px;
+  align-items: stretch;
+}
+.card-grid--2 { --cols: 2; }
+.card-grid--4 { --cols: 4; }
+@media (max-width: 1100px) { .card-grid--4 { --cols: 2; } }
+@media (max-width: 899px) { .card-grid { --cols: 2; } }
+@media (max-width: 560px) { .card-grid { --cols: 1; gap: 16px; } }
+/* Featured keeps its grid cell (text axis unchanged); the frame sits in the 24 px gap.
+   Stacked on a phone it gets 12 px above and below so the frame clears its neighbours. */
+@media (max-width: 560px) { .card-grid > .card--featured { margin-block: 12px; } }
+
+/* Denser sections (owner 05.12: "air, but less than now"). */
+.section--dense { padding-block: 72px; }
+.section--dense .section-heading { margin-bottom: 32px; }
+@media (min-width: 1280px) { .section--dense.section--wide { padding-block: 96px; } }
+@media (max-width: 899px) { .section--dense { padding-block: 64px; } }
+@media (max-width: 560px) { .section--dense { padding-block: 48px; } .section--dense .section-heading { margin-bottom: 24px; } }
+
+/* ---------- 11. Smooth corners (owner 15:40, brandbook rule 4) ----------
+   Superellipse where supported; the radius grows by (1 + 0.6) as in brandbook components.css.
+   Elsewhere the plain 12 px radius stays. */
+@supports (corner-shape: squircle) {
+  .card { --card-r-eff: calc(var(--card-r) * 1.6); corner-shape: squircle; }
+  .card--hover::after { corner-shape: squircle; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card--hover::after, .card__arrow, .card__arrow .ar-hot { transition: none; }
+}
+/* Owner: rich black replaces the source kit's brown tint on dark fields. */
+.ink-band .card,[data-theme="dark"] .card{--card-tint:#171717}
+[data-theme="dark"] .card{--card-bg:#171717}
+.card--featured{border-color:var(--card-line)}
+.certificate.card{padding:0;gap:0}
+.fact-grid.card-grid{border:0;background:transparent;gap:24px}
+.fact-grid.card-grid>.card{background:var(--card-bg);padding:var(--card-pad)}
+.ink-band .fact-grid .card{--card-bg:#171717}
+.ink-band .card--featured{--card-ink:#F3F3F2;--card-ink-2:#C4C4C4}
+.stat__num{font-variant-numeric:tabular-nums}
+.section--dense .steps,.section--dense .fact-grid,.section--dense .people{margin-top:32px}
+.questions details{padding:20px 0;border-radius:0}
+@media(max-width:560px){.fact-grid.card-grid{gap:16px}.section--dense .steps,.section--dense .fact-grid,.section--dense .people{margin-top:24px}.questions details{padding:16px 0}}
+/* Connector routes need vertical clearance between rows. */
+.steps.card-grid,.roles.card-grid{row-gap:40px}
+@media(min-width:561px){.steps-fork.card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.steps-fork.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.fact-grid .stat__num{font-size:clamp(48px,5vw,72px)}
+.fact-grid.card-grid>.card{display:flex;flex-direction:column}
+
+.card__frame>svg{overflow:hidden}
+.questions summary:after{color:var(--accent-text)}
