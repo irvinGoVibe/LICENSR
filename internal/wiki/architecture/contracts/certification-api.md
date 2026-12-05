@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/acceptor-receipts.ts"]
+sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/acceptor-receipts.ts", "services/certification/src/receipt-service.ts", "services/certification/src/receipt-store.ts", "services/certification/src/api.ts"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003", "FEAT-0006"]
@@ -217,7 +217,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 ### `GET /holders/:address/certificates` — публичный
 Agent Certificate, выпущенные на ключ предъявления `address`: последние 50, новые первыми.
 Источник — индексатор EAS GraphQL сети (Base: `https://base.easscan.org/graphql`), поиск по `recipient` и схеме Agent Certificate.
-Индексатор отстаёт от сети примерно на минуту. Статус сертификатов не проверяется: каждый UID проверяют через `/verify`.
+Адрес индексатора в этом маршруте не зависит от `CHAIN_ID`. Индексатор отстаёт от сети примерно на минуту. Статус сертификатов не проверяется: каждый UID проверяют через `/verify`.
 ```json
 { "certificates": [ { "uid": "0x…", "issuedAt": 0 } ] }
 ```
@@ -257,19 +257,34 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 
 ## Квитанции акцептора
 
-> **Целевое поведение, не выпущено.** Реализация
-> [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#api) в работе.
-> На `676d676` этих маршрутов в сервисе нет; есть только клиент `POST /receipts`
-> ([SDK](acceptor-sdk.md#sdk-акцептора)).
+Реализовано в коде [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#api)
+([`receipt-service.ts`](../../../../services/certification/src/receipt-service.ts)),
+проверено без сети. **Не выпущено: в Base Sepolia и Base mainnet функция квитанций
+не развёрнута, её схемы EAS [не зарегистрированы](eas-schemas.md#схемы-квитанций-и-счётчиков).**
 
-Формат квитанции, дерева и файла эпохи — в [DOC-0015](acceptor-sdk.md#квитанция),
-записи EAS — в [DOC-0006](eas-schemas.md#схемы-квитанций-и-счётчиков). Из общих
-правил выше к `POST /receipts` не относится ожидание транзакции: приём квитанций
-в сеть не пишет.
+Формат квитанции, дерева, файла эпохи и поведение повторов — в
+[DOC-0015](acceptor-sdk.md#квитанция), записи EAS — в
+[DOC-0006](eas-schemas.md#схемы-квитанций-и-счётчиков). Из общих правил выше к
+`POST /receipts` не относится ожидание транзакции: приём квитанций в сеть не пишет.
+
+Маршруты квитанций работают, когда заданы `SCHEMA_UID_RECEIPT_BATCH` и оба токена
+хранилищ ([deployment](../deployment.md#квитанции-акцептора-в-story-0010)). Иначе все
+пять маршрутов ниже отвечают `503 receipts_unavailable` (cron — после проверки токена).
+
+| HTTP | `code` | Когда |
+|---|---|---|
+| 400 | `invalid_request` | `POST /receipts`: тело не JSON, `receipts` не массив или в нём больше 100 элементов. `GET /certificates/:uid/receipts`: `uid` не `bytes32` или неверный формат `epoch` |
+| 401 | `unauthorized` | Cron: нет или неверный `CRON_SECRET` |
+| 404 | `receipt_not_found` | Неизвестный или неверно записанный `receiptId`; эпохи нет или в ней нет квитанций сертификата |
+| 413 | `payload_too_large` | Тело `POST /receipts` больше 128 КиБ (131 072 байта) |
+| 503 | `receipts_unavailable` | Квитанции не настроены; сбой хранилища квитанций или в нём нет нужной записи; для cron Stats не заданы схемы Stats |
+
+Cron-маршруты также возвращают общие `502 chain_unavailable` (RPC, EAS) и, для
+Stats, `502 indexer_unavailable`.
 
 ### `POST /receipts` — акцептор
 
-Полномочие даёт подпись каждой квитанции и allowlist акцепторов.
+Полномочие даёт подпись каждой квитанции и allowlist акцепторов (`RECEIPT_ACCEPTORS`).
 
 ```json
 { "receipts": [ { "certificateUid": "0x…", "acceptor": "0x…", "kind": 1,
@@ -277,43 +292,69 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
   "receiptId": "0x…", "timestamp": 1796562000, "acceptorSig": "0x…" } ] }
 ```
 
-Успешный (2xx) ответ:
+`200`:
 
 ```json
 { "results": [ { "receiptId": "0x…", "status": "accepted" },
-  { "receiptId": "0x…", "status": "invalid", "reason": "string" } ] }
+  { "receiptId": "0x…", "status": "invalid", "reason": "bad_signature" } ] }
 ```
 
-- **[receipts-post]** Тело — до 100 [подписанных квитанций](acceptor-sdk.md#квитанция).
-  По каждой ответ содержит `receiptId` из пакета, `status` `accepted`,
-  `duplicate` или `invalid` и необязательную строку `reason` (для `invalid` —
-  причина). Основания `invalid` и идемпотентность — `STORY-0010/receipt-intake`.
+- **[receipts-post]** Тело — до 100 [подписанных квитанций](acceptor-sdk.md#квитанция);
+  пустой массив даёт пустой `results`. Результаты идут в порядке квитанций запроса.
+  `status` — `accepted`, `duplicate` или `invalid`; `reason` есть только у `invalid`.
+  Негодная квитанция не отклоняет остальные. `presented` и итоги одного предъявления
+  внутри пакета обрабатываются в порядке массива, поэтому `presented` должна идти
+  раньше итога. Лимита частоты запросов в сервисе нет.
+- Проверки идут в порядке таблицы, возвращается первая причина:
 
-Эту форму тела и ответа ожидает клиент SDK; как он ведёт себя при HTTP 4xx и 5xx —
-`DOC-0015/sdk-retry`.
+| `reason` | Когда |
+|---|---|
+| `malformed` | Нарушен [`[receipt-json]`](acceptor-sdk.md#eip-712) или [`[receipt-id]`](acceptor-sdk.md#eip-712). `receiptId` в ответе — из запроса в нижнем регистре, а если он не `bytes32`, то нулевой |
+| `bad_signature` | Подпись не восстанавливается в `acceptor` |
+| `acceptor_not_allowed` | Акцептора нет в allowlist |
+| `stale_timestamp` | `timestamp` старше времени сервиса более чем на 24 часа |
+| `future_timestamp` | `timestamp` впереди времени сервиса более чем на 5 минут |
+| `outcome_without_presented` | Для итога не принята `presented` этого акцептора с тем же `requestHash` |
+| `outcome_mismatch` | `certificateUid`, `jobIdHash` или `agentSigHash` итога расходятся с `presented` |
+| `conflicting_receipt` | Под этим `receiptId` уже принята другая `presented` |
+| `conflicting_outcome` | Уже принят другой итог этого предъявления |
+
+Точный повтор принятой квитанции (все поля и подпись) даёт `duplicate`; он проверяется
+после подписи и allowlist и до окна времени, поэтому не устаревает. Существование и
+действительность сертификата при приёме не проверяются.
 
 ### `GET /certificates/:uid/receipts?epoch=` — публичный
 
-- **[receipts-by-epoch]** Возвращает квитанции сертификата в указанной эпохе с
-  подписями акцепторов и доказательствами Меркла и UID записи `Receipt Batch`.
+Без `epoch`: `200 { "epochs": ["2026-12-06T13"] }` — ID опубликованных эпох с
+квитанциями сертификата по возрастанию; для неизвестного UID список пуст.
+
+`epoch` — [ID эпохи](acceptor-sdk.md#эпоха): `YYYY-MM-DDTHH`, возможно с суффиксом
+`-` и 16 цифрами.
+
+- **[receipts-by-epoch]** С `epoch` возвращает
+  `200 { epochId, batchUid, root, dataUri, receipts }`; каждый элемент `receipts` —
+  подписанная квитанция с добавленными `leaf` и `proof` (массив `bytes32`).
 
 ### `GET /receipts/:receiptId/proof` — публичный
 
-- **[proof-query]** После публикации эпохи возвращает `epochId`, UID
-  `Receipt Batch`, `root` и доказательство; до публикации — `pending`
-  (`STORY-0010/receipt-proof`).
+- **[proof-query]** После публикации эпохи:
+  `200 { "status": "published", epochId, batchUid, root, leaf, proof, dataUri }`.
+  Принятая, но ещё не опубликованная квитанция: `200 { "status": "pending" }`.
 
 ### `GET /internal/receipts/epoch`, `GET /internal/receipts/stats` — cron
 
-- **[receipts-cron]** Внутренние маршруты запуска публикации эпохи и суточных
-  Stats; требуют `Authorization: Bearer <CRON_SECRET>`, как существующий
-  `/internal/manifest-publication/retry`. Действия — `STORY-0010/epoch-batch` и
-  `STORY-0010/daily-stats`.
+- **[receipts-cron]** Требуют `Authorization: Bearer <CRON_SECRET>`; в отличие от
+  `/internal/manifest-publication/retry`, admin-токен не принимается. Без заданного
+  `CRON_SECRET` отвечают `401`.
 
-Not decided: [receipts-api-details] Какие точные JSON-формы ответов двух GET и
-cron-маршрутов (в том числе `pending`), формат параметра `epoch`, ответы на
-неизвестные UID, `receiptId` и эпоху, коды ошибок пакета целиком и лимиты
-запросов? Story их не задаёт; зафиксировать по реализации.
+| Маршрут | `200`, опубликовано | `200`, публиковать нечего |
+|---|---|---|
+| `epoch` | `{ "published": true, epochId, batchUid, count }` | `{ "published": false }` |
+| `stats` | `{ "published": true, upToEpoch, txHashes }` | `{ "published": false }` |
+
+Действия — `STORY-0010/epoch-batch` и `STORY-0010/daily-stats`, повторы после
+сбоя — [DOC-0015](acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr), расписание —
+[deployment](../deployment.md#квитанции-акцептора-в-story-0010).
 
 ## Входные данные
 
@@ -406,6 +447,24 @@ JSON с `assessmentHash`, а также идентификатор, версию
 ### Данные карточки `/verify`
 
 Поиск по адресу использует `GET /holders/:address/certificates` и проверку по UID. Обе проверки возвращают `chain.agent.issuedAt` из EAS. При `include=transaction` сервис запрашивает `chain.agent.txHash` в индексаторе Base для того же UID. Если индексатор не вернул хеш, поле равно `null`, а карточка показывает ссылку на EAS Explorer по UID и результат проверки цепочки.
+
+С `include=transaction` ответы `/certificates/:uid/verify` и `/names/:name/verify`
+содержат также `workHistory` и `workChainId`. В `/names/:name/issuer` оба поля есть
+всегда, в каждом элементе `masterCertificates`. `workChainId` — строка с сетью EAS
+(`"8453"` или `"84532"`). `workHistory` принимает одну из форм:
+
+| Значение | Когда |
+|---|---|
+| `{ "stats": { … } }` | Есть опубликованные Stats |
+| `{ "stats": null }` | Записей Stats ещё нет либо квитанции в сервисе не настроены |
+| `{ "unavailable": true }` | Не прочитано хранилище квитанций; остальные данные ответа возвращаются |
+
+`stats` сертификата агента: `{ presented, completed, failed, byAcceptor, upToEpoch, statsUid }`,
+где `byAcceptor` — `{ адрес в нижнем регистре: { presented, completed, failed } }`.
+`stats` Master Certificate: `{ presented, completed, failed, issued, statsUid }`.
+Счётчики — числа. Сервис берёт их из своего хранилища, куда записывает после
+подтверждения `multiAttest`; EAS при этом запросе для Stats не читается. Карточка
+показывает при `stats: null` нули, при `unavailable` — сообщение о временной недоступности.
 
 ## Основания и ограничения
 Контракт выведен из STORY-0001 и STORY-0002; изменения STORY-0002 (манифест, согласие держателя, список по ключу)

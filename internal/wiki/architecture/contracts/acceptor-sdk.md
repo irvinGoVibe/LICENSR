@@ -9,12 +9,12 @@ authored_by: "agent"
 owner: null
 updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/receipts.ts", "services/certification/src/acceptor-receipts.ts", "services/certification/test/receipts.test.ts", "internal/wiki/architecture/contracts/presentation-signatures.md", "internal/wiki/product/features/feat-0006-post-issuance-monitoring.md", "https://eips.ethereum.org/EIPS/eip-712", "https://docs.attest.org/docs/developer-tools/eas-sdk"]
+sources: ["internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/receipts.ts", "services/certification/src/acceptor-receipts.ts", "services/certification/test/receipts.test.ts", "services/certification/src/receipt-service.ts", "services/certification/src/receipt-store.ts", "services/certification/src/receipt-recount.ts", "internal/wiki/architecture/contracts/presentation-signatures.md", "internal/wiki/product/features/feat-0006-post-issuance-monitoring.md", "https://eips.ethereum.org/EIPS/eip-712", "https://docs.attest.org/docs/developer-tools/eas-sdk"]
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0004", "FEAT-0006"]
 related_ids: ["STORY-0008", "STORY-0010", "DOC-0005", "DOC-0006", "DOC-0008"]
-code_refs: ["services/certification/src/receipts.ts", "services/certification/src/acceptor-receipts.ts", "services/certification/test/receipts.test.ts"]
+code_refs: ["services/certification/src/receipts.ts", "services/certification/src/receipt-service.ts", "services/certification/src/receipt-store.ts", "services/certification/src/receipt-recount.ts", "services/certification/src/acceptor-receipts.ts", "services/certification/test/receipts.test.ts"]
 ---
 
 # Контракт SDK акцептора, квитанций и сигнала эмитенту
@@ -24,12 +24,12 @@ code_refs: ["services/certification/src/receipts.ts", "services/certification/sr
 (проверка и сигнал эмитенту). Потребители — HTTP-сервис акцептора, Licensr,
 независимый проверяющий, карточка сертификата и сервис доставки сигналов.
 
-**Состояние.** Формат квитанции, дерево Меркла, файл эпохи и клиент отправки есть
-в коде ([`receipts.ts`](../../../../services/certification/src/receipts.ts),
-[`acceptor-receipts.ts`](../../../../services/certification/src/acceptor-receipts.ts),
-коммиты `16daa98`, `676d676`). Приём квитанций, хранение, cron эпох и Stats и
-proof API — целевое поведение: реализация STORY-0010 в работе. Ничего из этого
-не выпущено. Middleware проверки и сигнал эмитенту не реализованы.
+**Состояние.** Формат квитанции, дерево Меркла, файл эпохи и клиент отправки
+([`receipts.ts`](../../../../services/certification/src/receipts.ts),
+[`acceptor-receipts.ts`](../../../../services/certification/src/acceptor-receipts.ts)),
+приём, хранение, cron эпох и Stats и proof API есть в коде. Состояние выпуска и
+HTTP-маршруты — в [контракте API](certification-api.md#квитанции-акцептора).
+Middleware проверки и сигнал эмитенту не реализованы.
 
 ## Проверка
 
@@ -147,7 +147,9 @@ SDK принимает `jobIdHash`, `requestHash` и `agentSigHash` готовы
   там другой корень. Проверять нужно доказательство от листа к корню, а корень
   пересобирать по `[merkle-tree]`.
 - **[epoch-file]** Файл эпохи называется `epoch-<ISO-час>.jsonl.gz`, где ISO-час —
-  начало эпохи в UTC вида `2026-12-06T13`. Внутри — JSONL в UTF-8: по одной
+  начало эпохи в UTC вида `2026-12-06T13`; это же ID эпохи. Если предыдущая эпоха
+  началась в тот же час, к ID добавляется `-` и `epochStart`, дополненный нулями
+  до 16 цифр. Внутри — JSONL в UTF-8: по одной
   квитанции с подписью на строку в порядке листьев, каждая строка завершается
   `\n`. JSON без пробелов, ключи строго в порядке `certificateUid`, `acceptor`,
   `kind`, `jobIdHash`, `requestHash`, `agentSigHash`, `receiptId`, `timestamp`,
@@ -156,6 +158,51 @@ SDK принимает `jobIdHash`, `requestHash` и `agentSigHash` готовы
   Проверяющий хеширует скачанные по `dataUri` байты как есть, а не распакованный
   и сжатый заново текст.
 
+## Хранение и повторы на стороне Licensr
+
+Реализация — [`receipt-service.ts`](../../../../services/certification/src/receipt-service.ts)
+и [`receipt-store.ts`](../../../../services/certification/src/receipt-store.ts).
+
+- **[receipt-storage]** Состояние лежит в закрытом Vercel Blob под префиксом
+  `receipts/<chainId>/`; объекты создаются один раз, удаляются только маркеры `pending/`.
+  Файлы эпох — в публичном Blob.
+
+| Путь под префиксом | Содержимое |
+|---|---|
+| `by-id/<receiptId>.json` | Принятая квитанция |
+| `pending/<receiptId>` | Маркер: квитанция ещё не опубликована |
+| `proofs/<receiptId>.json` | Эпоха, UID Batch, корень, лист, доказательство, `dataUri` |
+| `epoch-drafts/<ID прошлой эпохи или initial>.json` | Зафиксированный состав и границы следующей эпохи |
+| `epochs/<epochId>.json` | Эпоха с подтверждённой записью `Receipt Batch` |
+| `epoch-finalized/<epochId>.json` | Доказательства и индекс эпохи записаны |
+| `certificates/<certificateUid>/<epochId>.json` | Индекс эпох сертификата |
+| `stats/plans/<прошлый checkpoint или initial>.json` | Зафиксированный план суточной публикации |
+| `stats/transactions/<epochId>/<смещение>.json` | UID и `txHash` подтверждённой части плана |
+| `stats/certificate/<uid>/<epochId>.json`, `stats/issuer/<uid>/<epochId>.json` | Опубликованные значения и UID записи Stats |
+| `stats/checkpoints/<epochId>.json` | Эпохи по эту включительно учтены в Stats |
+| `epochs/epoch-<epochId>.jsonl.gz` (**публичный** Blob) | [Файл эпохи](#эпоха) |
+
+- **[epoch-bounds]** `epochEnd` — время запуска cron, собравшего черновик, `epochStart` —
+  `epochEnd` предыдущей эпохи. У первой эпохи `epochStart = epochEnd − RECEIPT_EPOCH_SECONDS`.
+  Квитанция, принятая после фиксации черновика, попадает в одну из следующих эпох.
+- **[epoch-retry]** Повтор после сбоя продолжает тот же черновик: тот же состав,
+  границы и постоянный URL. Уже загруженный файл переиспользуется, если в нём те же
+  квитанции; `dataHash` считается по сохранённым байтам. Если подтверждённая эпоха
+  сохранена, но не завершена, следующий запуск дописывает доказательства без новой
+  транзакции и новую эпоху в этом запуске не начинает.
+- **[duplicate-batch]** Если `Receipt Batch` подтверждён, а `epochs/<epochId>.json`
+  сохранить не удалось (или тот же черновик одновременно обработали два экземпляра),
+  в EAS может появиться вторая запись той же эпохи. Сервис ссылается на сохранённую.
+  Проверяющий считает записи с одним `dataHash` одной эпохой; различие у них границ,
+  `root` или `count` — ошибка проверки.
+- **[stats-retry]** План суточной публикации отправляется частями до 200 записей,
+  каждая часть — отдельная транзакция `multiAttest`. Повтор пропускает части с
+  сохранённым результатом. Сбой между подтверждением и сохранением результата
+  может создать повторные записи Stats с теми же значениями
+  ([`[stats-latest]`](eas-schemas.md#схемы-квитанций-и-счётчиков): значения не складываются).
+- Stats получают только записи схемы Agent Certificate, чей родитель — Master
+  Certificate того же эмитента; прочие `certificateUid` в счётчики не входят.
+
 ## Счётчики и независимая проверка
 
 Значения полей, `recipient` и `refUID` — в
@@ -163,7 +210,8 @@ SDK принимает `jobIdHash`, `requestHash` и `agentSigHash` готовы
 задаёт `STORY-0010/daily-stats`, шаги пересчёта —
 [сценарий 6 STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#сценарии).
 При пересчёте применяются `[receipt-json]`, `[receipt-id]`, `[receipt-signature]`,
-`[merkle-leaf]`, `[merkle-tree]` и `[epoch-data-hash]`.
+`[merkle-leaf]`, `[merkle-tree]`, `[epoch-data-hash]` и `[duplicate-batch]`.
+Скрипт — [`verify-receipts`](../development.md).
 
 ## Тестовый вектор
 
