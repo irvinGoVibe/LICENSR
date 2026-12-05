@@ -21,3 +21,19 @@ Keep the hero object intact at native resolution; allow room around the silhouet
 ## Palette and production checks
 
 Inspect every image for unwanted colors, legible marks, stray logos and subject clarity. The palette script in `../qa/imagery/` reports saturated orange and yellow pixels by hue, and compares orange hue with the two brand colors. Darker pixels on the orange surface can arise from light and compression, so check both hue and a representative bright sample; inspect any yellow result visually. Textures must tile without obvious edge seams. Export WebP or AVIF, preserving a PNG master in the ignored `qa/imagery/masters/` folder. Keep non-hero files at or below 120 KB, textures at or below 60 KB. For the hero, prefer native 1536px at quality 60–75 and accept up to 240 KB when needed.
+
+## Engraved brand signs
+
+Generate blank monochrome concrete with a hard upper-left key light. Rasterize the approved accent SVG paths at high resolution and use their alpha as the footprint of a deboss. Use a depth map for the walls of the recess, then add directional highlights, inner shadow and a little concrete texture. Mix the pigment into the floor of the recess using `#D83E00` on light and `#FF650F` on dark. Keep each image to one pigmented element. Use the outline agent from the accent icon set for the hero and wall. Use the two open frame paths from the logobook frame example for the edge of the hero slab.
+
+The [engraved WebPs](../public/images/engraved/) carry explicit `-light` and `-dark` suffixes. Use the named theme in the matching site theme. Keep the entire hero visible so its perimeter grooves and openings read on both page fields. Center-crop the agent wall around the orange star.
+
+| Image | Source sign | Export per theme | Suggested placement |
+|---|---|---|---|
+| `hero-agent-slab` | Agent and logobook frame | 2000 × 1500, ≤180 KB | Home hero |
+| `role-issuer`, `role-agent`, `role-acceptor`, `role-licensr` | Issuer, agent, acceptor, Licensr | 1200 × 1200, ≤90 KB | Home and How it works roles |
+| `stage-methodology-engraved`, `stage-assessment-engraved`, `stage-certificate-engraved`, `stage-access-engraved` | Criteria, assessment, certificate, admission | 1200 × 1200, ≤90 KB | Home methodology-to-access chain in place of its current photos. Use the original still lifes on detailed pages. |
+| `band-agents-wall` | Repeated agent outline | 2400 × 1029, ≤140 KB | Home divider before “Agents already hold wallets” |
+| `proof-seal` | Certificate and abstract hash notches | 1600 × 1200, ≤110 KB | Proof certificate section, next to the live record |
+
+Use the [engraving QA report](../qa/imagery/w8-engraving-report.md) for the palette, source comparisons at 400%, and side-by-side comparison with the earlier images.
