@@ -17,7 +17,7 @@ Copy
 
 - H1: How Licensr works.
 - Lead: Four roles, three records on Base and one check before access.
-- Body: Accredited issuers assess AI agents against their own methodology and sign an Agent Certificate on Base. Any service checks it before granting the agent access.
+- Body: Licensr assesses an AI agent on its stand against an accredited issuer's methodology. The issuer signs the Agent Certificate on Base, where any service can check it.
 - CTA primary: See a real certificate → `/proof#certificate`
 
 ---
@@ -36,9 +36,9 @@ Copy
 - Table (Role · Who · Signs or checks):
   - Accreditor · Licensr · Signs the Issuer Accreditation. Can revoke it.
   - Issuer · An expert or organisation · Signs the Master Certificate and every Agent Certificate. Can revoke them.
-  - Certificant · The AI agent · Signs its consent to the certificate and its requests with its presentation key.
+  - Certificant · The AI agent · Signs its consent to the certificate (EIP-712) with its presentation key. Signing each request (RFC 9421) is planned.
   - Acceptor · A service · Checks the certificate. Signs nothing, pays nothing.
-- Note: In ready methodologies offered at scale, the methodology author signs as the issuer. Licensr runs the assessment and never acts as the issuer.
+- Note: In ready methodologies offered at scale, the issuer who wrote the methodology signs each certificate. Licensr runs the assessment and never acts as the issuer.
 
 ---
 
@@ -54,12 +54,12 @@ Copy
 - Meta label: THE PATH
 - H2: The path of one agent.
 - Steps:
-  1. Methodology. The issuer defines the criteria, the checking algorithm and the scope, and fixes them as an assessment version. Status: Demo.
+  1. Methodology. The issuer defines the criteria, the checking algorithm and the scope, and fixes them as an assessment version. Status: Demo for criteria with thresholds, which the stand records in a Master Certificate.
   2. Accreditation. Licensr confirms the issuer's right to issue in that scope. The issuer then signs a Master Certificate. Status: Demo, on the stand.
-  3. Application. The agent applies to the issuer it chose, with its agent version and the data the assessment needs. Status: Demo, in the sandbox.
-  4. Assessment. Licensr runs the agent through the checks and builds a report. The issuer reviews disputed results. If evidence is missing, the agent team sees which. Status: Demo, in the sandbox.
+  3. Application. The agent applies to the issuer it chose, with its agent version and the data the assessment needs. Status: Demo for enrolment in the sandbox (name, version, purpose, wallet). Choosing an issuer is planned.
+  4. Assessment. Licensr runs the agent through the checks and builds a report. The issuer reviews disputed results. If evidence is missing, the agent team sees which. Status: Demo for the journal and the outcome computed by code. Issuer review of disputes is planned.
   5. Issuance. After a passed outcome, the issuer signs an Agent Certificate that points to the Master Certificate. Status: Live on Base mainnet.
-  6. Presentation and check. The agent presents the certificate with a request. The service checks it and decides by its own policy. Status: Live as a check by UID. The check before the x402 invoice is planned.
+  6. Check and access. A service checks the certificate and decides by its own policy. Status: Live as a check by UID. Signed presentation with each request and the check before the x402 invoice are planned.
 
 ---
 
@@ -90,8 +90,8 @@ Copy
 Copy
 
 - H2: A certificate covers one agent version.
-- Body: The agent version is the hash of its manifest: the model with its exact snapshot, the system prompt hash, tools and MCP servers with versions, knowledge sources, the orchestration code hash, configuration and permissions. Change any of them and you have a new version that needs a new assessment.
-- Body: After issuance, Licensr publishes the manifest and checks its hash on every verification. For the certificate on the Proof page, the published manifest hashes to 0x950f…a59d, the same value the record holds on chain.
+- Body: The agent version is the hash of the manifest the agent team declares: the model with its exact snapshot, the system prompt hash, tools and MCP servers with versions, knowledge sources, the orchestration code hash, configuration and permissions. Change any of them and you have a new version that needs a new assessment.
+- Body: After issuance, Licensr publishes the manifest and compares its hash with the record on every check. For the certificate on the Proof page, the published manifest hashes to 0x950f…a59d, the same value the record holds on chain. The check confirms the record and the published manifest. It does not identify who sends a given request and does not measure the code that runs; signed presentation and monitoring after issuance are planned.
 - Body: The certificate goes to the agent's presentation key. Licensr issues nothing without the key holder's EIP-712 consent, so nobody can attach a certificate to someone else's key.
 - Manifest card fields: model, systemPromptHash, tools, knowledge, orchestrationHash, config, permissions
 - Link: Open the published manifest → `certificate.links.manifest` (external)
@@ -108,18 +108,20 @@ Copy
 Copy
 
 - H2: What the check covers.
-- Subline: One public request walks the whole chain. The service does not need to trust Licensr's word for any link.
+- Subline: One public request by UID walks the chain. The service does not need to trust Licensr's word for any link.
 - List:
-  - The issuer's signature on the Agent Certificate
-  - The issuer's accreditation for this methodology and scope
-  - The Master Certificate the certificate points to
+  - The accreditation is signed by the trusted Licensr address
+  - The Master Certificate and the Agent Certificate are signed by the accredited issuer
+  - Each record uses the expected schema and points to the right parent
+  - The linked accreditation and its scope
   - Expiry of every link
   - Revocation of every link
   - The scope the service asks about
-  - The agent version against the published manifest
+  - The published manifest hash against the record
+- Note: Which methodologies and issuers to accept is the service's own policy.
 - Statuses: valid · revoked · expired · out_of_scope · invalid_chain
 - Endpoint (Inter tabular): GET /certificates/{uid}/verify
-- CTA secondary: Run it on the real certificate → `certificate.links.verify` (external)
+- CTA secondary: Run it on the real certificate → `certificate.checkAgainUrl` (external)
 
 ---
 

@@ -49,7 +49,7 @@ Section ids match `content/pages/*.md`.
 
 | Section | Allowed | Final static state |
 |---|---|---|
-| `hero` | M7 (logo, first visit), M4 on the plate stamp, M1, M2 | H1, promise, body and CTAs visible at first paint. Plate shows the stamp from `certificateStatusAt()` (VALID or EXPIRED) at full opacity and scale 1 |
+| `hero` | M7 (logo, first visit), M4 on the plate stamp, M1, M2 | H1, promise, body and CTAs visible at first paint. Plate shows the stamp from `certificateStampAt()` (VALID or EXPIRED) at full opacity and scale 1 |
 | `roles` | M3 on the frame connector between the four role nodes | All four nodes, numbers, edge labels and the connector fully drawn |
 | `chain` | M3 on the step arrows | Four steps, all arrows drawn |
 | `why` | none | Text |
@@ -144,7 +144,7 @@ Pages stay static markup. Motion attaches by data attributes and classes; one cl
 | M7 logo | Header lockup link gets `data-motion="logo-intro"` and `<LogoIntroMark/>` after the two `<img>`s | `variant="horizontal"` plus `data-logo-variant="horizontal"` on the link when the plain Licensr logo is used |
 | Demo only | `data-motion-repeat` | Lets a second stamp or log on one page play (used on `/motion`) |
 
-Rules kept from the draft: the stamp word is data (`certificateStatusAt()` before render; a statically prerendered page freezes the word at build time, so pages showing the plate should revalidate or render per request); the log reads `steps` from the log object; reserved sizes, so motion adds no layout shift; focus outlines never animate; "played" lives in memory, so a reload replays.
+Rules kept from the draft: the stamp word is data (`certificateStampAt()` before render; a statically prerendered page freezes the word at build time, so pages showing the plate should revalidate or render per request); the log reads `steps` from the log object; reserved sizes, so motion adds no layout shift; focus outlines never animate; "played" lives in memory, so a reload replays.
 
 Without JS the hidden "before" states never apply: they require `html.m-js`, set by an inline script that also removes it after 3s if the bundle never hydrates.
 

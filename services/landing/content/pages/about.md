@@ -41,18 +41,16 @@ Copy
 
 - id: `team`
 - component: `PeopleRow` (two people, photo placeholder, name, role, one line)
-- data: static copy below
+- data: `founders` from `proof.ts` (name, role, line). Do not add details about prior companies beyond these lines (NDA).
 - band: field
-
-Source (not copy): team slide of the pitch deck (`internal/notes/attachments/pitch-v14/deck-en.html`); methodology authorship from `internal/notes/research/agent-spending-methodology.md`. Do not add details about prior companies beyond these lines (NDA).
 
 Copy
 
 - Meta label: FOUNDERS
 - H2: The founders.
-- People:
+- People (from `founders`):
   - Yaroslav Volovyi · Co-founder and CEO, EvalLens · Built stablecoin payment infrastructure as co-founder of ItIsPay. Author and issuer of the agent spending methodology.
-  - Vladislav Starodubov · Co-founder and CTO, EvalLens · Built infrastructure for AI agents. Leads the Licensr certification service.
+  - Vladislav Starodubov · Co-founder and CTO, EvalLens · Built infrastructure for AI agents.
 - Line under the row: Payments, agent infrastructure and AI evaluation in one team.
 
 ---
@@ -94,17 +92,18 @@ Copy
 ## contact
 
 - id: `contact`
-- component: `ContactBlock`
-- data: static copy below
+- component: `ContactBlock` (three actions; the same three links appear in the footer on every page)
+- data: `contacts` from `proof.ts`, `contactLinks` from `site.ts`. Owner decision 05.12.2026: every contact on the site is the EvalLens contact.
 - band: field
-
-Source (not copy): press contact in `BRAND-DECISIONS.md` (05.12 14:25). Coordinator: confirm with the owner that this handle is the public contact for issuers and services too.
 
 Copy
 
 - H2: Talk to us.
-- Body: Issuers with a methodology, agent teams and services that want to admit certified agents: write to us on Telegram. Logo files and the brand guide are available on request.
-- Contact: Telegram @hellomrv → `https://t.me/hellomrv`
+- Body: Issuers with a methodology, agent teams and services that want to admit certified agents: write to us or book a call. Logo files and the brand guide are available on request.
+- Actions:
+  - Email hello@evallens.io → `mailto:hello@evallens.io`
+  - Book a 30-min call → `https://calendly.com/evallens/30min` (external)
+  - EvalLens company page → `https://www.evallens.io/company` (external, `rel="nofollow"`)
 
 ---
 
@@ -113,3 +112,4 @@ Copy
 | Number in copy | proof.ts id |
 |---|---|
 | over 6,000 | `evallens-evaluations` |
+| 30-min (call length) | `contact-call` |
