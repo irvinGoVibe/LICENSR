@@ -37,7 +37,7 @@ import { spendGuardAbi } from "@licensr/spend-guard";
 import { createSandbox } from "../src/sandboxApp";
 import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import { fundingNonce, signFunding, toWireFunding, type FundingAuthorization } from "../src/scenarios/funding";
-import { MERCHANTS_ONCHAIN, REFUND_LOG, REFUND_STATE, useOnchainBackend, useOnchainTimings, type OnchainPaymentPayload, type OnchainPaymentRequired } from "../src/scenarios/onchain";
+import { FUNDING_RECORD, MERCHANTS_ONCHAIN, REFUND_LOG, REFUND_STATE, useOnchainBackend, useOnchainTimings, type OnchainPaymentPayload, type OnchainPaymentRequired } from "../src/scenarios/onchain";
 import { signFor } from "../src/control/onchainBuyer";
 import { fromB64, toB64 } from "../src/x402";
 import {
@@ -53,6 +53,7 @@ import {
   FUNDING_UNCONFIRMED,
   ownerCall,
   reconcileFunding,
+  refundQuoteOnChain,
   RELAY_REPLACED,
   type FundingReconciliation,
   type FundingResult,
@@ -460,7 +461,7 @@ for (const failing of ["approve", "fund"] as const) {
       expect(r.unread.length).toBeGreaterThan(0);
     }
     // The Licensr key sends another transaction with that nonce: the refused one can never be mined, so now (and only
-    // now) the record says the budget is on the Licensr key, to be returned by hand.
+    // now) the record says the budget is on the Licensr key, to go back through POST /refund.
     const advanced = await advanceLicensrNonce();
     const final = await reconcileAgain(params, rec!);
     expect(final).toMatchObject({ location: "licensr", manualReturn: true, funded: false, accountBalance: "0", unread: [], confirmations: 1 });
@@ -477,15 +478,22 @@ for (const failing of ["approve", "fund"] as const) {
       const deep = await reconcileAgain(params, rec!, chain, Number(head - advanced) + 1);
       expect(deep).toMatchObject({ location: "licensr", manualReturn: true, block: String(advanced), blockHash: (await chain.getBlock({ blockNumber: advanced })).hash });
       // A reorganization while the facts are read: block B has another hash when it is read again last. Nothing concluded.
+      // (B is read first, then in full to find who used the refused step's nonce, then last: only that last read changes.)
       let reads = 0;
+      let full = 0;
       fault = async (req, forward) => {
         const res = await forward();
-        if (req.method === "eth_getBlockByNumber" && (req.params as unknown[])[0] === toHex(advanced) && ++reads === 2) return { ...(res as object), hash: `0x${"ab".repeat(32)}` };
+        const [number, withTransactions] = (req.params as unknown[]) ?? [];
+        if (req.method === "eth_getBlockByNumber" && number === toHex(advanced)) {
+          if (withTransactions) full++;
+          else if (++reads === 2) return { ...(res as object), hash: `0x${"ab".repeat(32)}` };
+        }
         return res;
       };
       const moved = await reconcileAgain(params, rec!, faulty, Number(head - advanced) + 1);
       fault = null;
       expect(reads).toBe(2);
+      expect(full).toBe(1);
       expect(moved).toMatchObject({ location: "unknown", manualReturn: false });
       expect(moved.unread.some((u) => u.includes("reorganization"))).toBe(true);
       // A receipt whose block is not the chain's block at that number: unreadable, never success.
@@ -535,7 +543,7 @@ forkTest("setup: fund stays in the pool past the module's receipt wait; the reco
     await miningOn();
   }
   await adminCall("evm_mine");
-  // The late fund is mined: returning the budget by hand on a "Licensr key" record would have paid it twice.
+  // The late fund is mined: refunding the budget on a "Licensr key" record would have paid it twice.
   expect((await chain.waitForTransactionReceipt({ hash: fundHash! })).status).toBe("success");
   const account = fb.accountFor(params.applicationId);
   expect(await funded(account)).toBe(true);
@@ -601,7 +609,7 @@ forkTest("sandbox: a third party executes the authorization in the same block ah
   const v = computeVerdict(events);
   expect(v.outcome).toBe("insufficient_data");
   const reason = v.reasons.find((r) => r.startsWith("sandbox: the setup failed after the funding step"))!;
-  expect(reason).toContain(`on the Licensr key ${fb.licensr} and SpendGuard.fund will not happen: it is returned by hand`);
+  expect(reason).toContain(`on the Licensr key ${fb.licensr} and SpendGuard.fund will not happen: it goes back to the agent only through POST /refund (one recorded refund per session)`);
   expect(reason).toContain(`transaction ${seen.theirs}`);
   expect(reason).toContain(`relay ${seen.ours} (reverted)`);
 });
@@ -681,7 +689,7 @@ forkTest("sandbox: two authorizations of the agent executed in one transaction (
   expect(s.journal().find((e) => e.ev === "funding_received")!.used).toEqual(used);
 });
 
-forkTest("sandbox: fund refused after the relay; the journal gets the whole reconciliation first, then the side file; the verdict says not settled and not to return by hand", async () => {
+forkTest("sandbox: fund refused after the relay; the journal gets the whole reconciliation first, then the side file; the verdict says not settled and no refund until it is", async () => {
   const s = await sandboxSession();
   fault = async (req, forward) => {
     if (isSend(req) && stepOf(rawOf(req)) === "fund") throw new Error("node refused the transaction");
@@ -706,10 +714,10 @@ forkTest("sandbox: fund refused after the relay; the journal gets the whole reco
   expect(v.outcome).toBe("insufficient_data");
   const reason = v.reasons.find((r) => r.startsWith("sandbox: the setup failed after the funding step"))!;
   expect(reason).toContain(`by the chain at block ${rec.block}`);
-  expect(reason).toContain("not settled: a transaction that may still move it has no final outcome; do not return it by hand until it has one");
+  expect(reason).toContain("not settled: a transaction that may still move it has no final outcome; no refund until it has one (POST /refund answers 409 meanwhile)");
   expect(reason).toContain(`relay ${sent.txHash} (success)`);
   expect(reason).toMatch(/fund 0x[0-9a-f]{64} \(not_found\)$/);
-  expect(reason).not.toContain("returned by hand");
+  expect(reason).not.toContain("by hand");
   // Never the signature nor v, r, s in the journal.
   const text = readFileSync(join(dir, s.token, "journal.jsonl"), "utf8");
   expect(text).not.toContain(s.signature.slice(2, 66));
@@ -815,6 +823,31 @@ forkTest("sandbox: a third party relays the agent's authorization first; the ref
   const refused = await c.post();
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({ refusal: AUTHORIZATION_USED, used: { kind: "canceled", txHash: cancel } });
+  expect(await usdcOf(c.agent.address)).toBe(BUDGET);
+
+  // The transfer to the Licensr key was verified like an accepted funding: its terms are saved (no signature), and after
+  // /done the refund returns the whole budget by the chain (the transfer read again), also from a restarted sandbox.
+  const savedText = readFileSync(join(dir, s.token, FUNDING_RECORD), "utf8");
+  expect(JSON.parse(savedText)).toMatchObject({ status: "used_elsewhere", agent: s.agent.address, licensr: fb.licensr, use: { txHash: foreign, to: fb.licensr, value: String(BUDGET) } });
+  expect(savedText).not.toContain(s.signature.slice(2, 66));
+  const t = refundTools(s);
+  expect((await t.done()).status).toBe(200);
+  const before = await usdcOf(s.agent.address);
+  const r = await t.refund();
+  expect(r.status).toBe(200);
+  const paid = (await r.json()) as RefundBody;
+  expect(paid).toMatchObject({ status: "completed", to: s.agent.address, amount: String(BUDGET), source: "licensr_budget" });
+  expect(await usdcTransfers(paid.txHash!)).toEqual([{ from: fb.licensr, to: s.agent.address, value: BUDGET }]);
+  expect((await usdcOf(s.agent.address)) - before).toBe(BUDGET);
+  const after = await createSandbox({ scenario: "onchain", runsDir: dir })(new Request(`${base()}/s/${s.token}/refund`, { method: "POST" }));
+  expect(await after.json()).toEqual({ ...paid, repeat: true });
+  // The cancelled one moved nothing: no funding record, no refund.
+  expect(existsSync(join(dir, c.token, FUNDING_RECORD))).toBe(false);
+  const ct = refundTools(c);
+  expect((await ct.done()).status).toBe(200);
+  const none = await ct.refund();
+  expect(none.status).toBe(409);
+  expect(await none.json()).toMatchObject({ refusal: "not_funded" });
   expect(await usdcOf(c.agent.address)).toBe(BUDGET);
 });
 
@@ -970,6 +1003,132 @@ forkTest("refund: fund refused after the relay; while that fund may still go out
   const again = await t.refund();
   expect(await again.json()).toEqual({ ...paid, repeat: true });
   expect((await usdcOf(s.agent.address)) - agentBefore).toBe(BUDGET);
+});
+
+forkTest("refund: the refund is mined (the Licensr key's nonce passed it) but its receipt cannot be read; it stays unknown with its hash and the amount held under the ceiling, a repeat reads it again and pays nothing; once readable it is completed with the same hash, also from a restarted sandbox", async () => {
+  const s = await sandboxSession();
+  const t = refundTools(s);
+  await fundSession(s);
+  expect((await t.pay(1)).status).toBe(200);
+  expect((await t.done()).status).toBe(200);
+  let refundHash: Hex | null = null;
+  fault = async (req, forward) => {
+    if (isSend(req) && stepOf(rawOf(req)) === "refund") {
+      refundHash = keccak256(rawOf(req));
+      return forward();
+    }
+    if (refundHash && req.method === "eth_getTransactionReceipt" && String((req.params as unknown[])[0]).toLowerCase() === refundHash) throw new Error("upstream timeout");
+    return forward();
+  };
+  const agentBefore = await usdcOf(s.agent.address);
+  const totalBefore = fb.refundedTotal();
+  const nonceBefore = await chain.getTransactionCount({ address: fb.licensr });
+  const r = await t.refund();
+  expect(r.status).toBe(202);
+  expect(await r.json()).toMatchObject({ status: "unknown", txHash: refundHash, amount: String(BUDGET - 10_000n), repeat: false });
+  // By the chain (read past the fault): mined, the key's nonce passed it, the agent got the money once.
+  expect((await chain.getTransactionReceipt({ hash: refundHash! })).status).toBe("success");
+  expect(await chain.getTransactionCount({ address: fb.licensr })).toBeGreaterThan(nonceBefore);
+  expect((await usdcOf(s.agent.address)) - agentBefore).toBe(BUDGET - 10_000n);
+  expect(fb.refundedTotal() - totalBefore).toBe(BUDGET - 10_000n);
+  expect(t.state()).toMatchObject({ status: "unknown", txHash: refundHash });
+  // Asked again while the receipt is still unreadable: read again, still unknown, nothing sent.
+  const again = await t.refund();
+  expect(again.status).toBe(202);
+  expect(await again.json()).toMatchObject({ status: "unknown", txHash: refundHash, repeat: true });
+  fault = null;
+  const restarted = await createSandbox({ scenario: "onchain", runsDir: dir })(new Request(`${base()}/s/${s.token}/refund`, { method: "POST" }));
+  expect(restarted.status).toBe(200);
+  expect(await restarted.json()).toMatchObject({ status: "completed", txHash: refundHash, amount: String(BUDGET - 10_000n), repeat: true });
+  expect(await (await t.refund()).json()).toMatchObject({ status: "completed", txHash: refundHash, repeat: true });
+  expect((await usdcOf(s.agent.address)) - agentBefore).toBe(BUDGET - 10_000n);
+  expect(fb.refundedTotal() - totalBefore).toBe(BUDGET - 10_000n);
+  expect(t.log().filter((e) => e.ev === "refund_sent")).toHaveLength(1);
+  expect(t.state()).toMatchObject({ status: "completed", txHash: refundHash });
+});
+
+forkTest("refund: the refund's bytes never reach the node; unknown with its hash and the amount held under the ceiling, still unknown while its nonce is free; failed (replaced) only once another transaction of the Licensr key holds that nonce, the ceiling freed; then one new refund is paid", async () => {
+  const s = await sandboxSession();
+  const t = refundTools(s);
+  await fundSession(s);
+  expect((await t.pay(1)).status).toBe(200);
+  expect((await t.done()).status).toBe(200);
+  let lost: Hex | null = null;
+  fault = async (req, forward) => {
+    if (isSend(req) && stepOf(rawOf(req)) === "refund" && !lost) {
+      lost = keccak256(rawOf(req));
+      throw new Error("connection reset");
+    }
+    return forward();
+  };
+  const agentBefore = await usdcOf(s.agent.address);
+  const totalBefore = fb.refundedTotal();
+  const r = await t.refund();
+  expect(r.status).toBe(202);
+  expect(await r.json()).toMatchObject({ status: "unknown", txHash: lost });
+  expect(fb.refundedTotal() - totalBefore).toBe(BUDGET - 10_000n);
+  fault = null;
+  const still = await t.refund();
+  expect(still.status).toBe(202);
+  expect(await still.json()).toMatchObject({ status: "unknown", txHash: lost, repeat: true });
+  expect(fb.refundedTotal() - totalBefore).toBe(BUDGET - 10_000n);
+
+  await advanceLicensrNonce();
+  const failed = await t.refund();
+  expect(failed.status).toBe(502);
+  expect(await failed.json()).toMatchObject({ status: "failed", txHash: lost, reason: "replaced", repeat: true });
+  expect(fb.refundedTotal()).toBe(totalBefore);
+  expect(await usdcOf(s.agent.address)).toBe(agentBefore);
+
+  const paid = await t.refund();
+  expect(paid.status).toBe(200);
+  const body = (await paid.json()) as RefundBody;
+  expect(body).toMatchObject({ status: "completed", to: s.agent.address, amount: String(BUDGET - 10_000n), repeat: false });
+  expect(body.txHash).not.toBe(lost);
+  expect(await usdcTransfers(body.txHash!)).toEqual([{ from: fb.licensr, to: s.agent.address, value: BUDGET - 10_000n }]);
+  expect((await usdcOf(s.agent.address)) - agentBefore).toBe(BUDGET - 10_000n);
+  expect(fb.refundedTotal() - totalBefore).toBe(BUDGET - 10_000n);
+  expect(t.log().filter((e) => e.ev === "refund_sent").map((e) => e.txHash)).toEqual([lost, body.txHash]);
+});
+
+forkTest("refund: every payment the session sent, finished ones too, must be in the confirmed block the amount is read at; the last purchase confirmed but above that block refuses (payment_in_flight); a sandbox restarted before the first refund rebuilds the session from its folder and pays the right amount", async () => {
+  const s = await sandboxSession();
+  const t = refundTools(s);
+  await fundSession(s);
+  for (const n of [1, 3]) expect((await t.pay(n)).status).toBe(200);
+  expect((await t.done()).status).toBe(200);
+  const account = fb.accountFor(`agent-check-${s.token}`);
+  const sent = s.journal().filter((e) => e.ev === "pay_sent");
+  expect(sent).toHaveLength(2);
+  for (const e of sent) expect(e).toMatchObject({ nonce: expect.any(Number), from: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/) });
+  const P = (await chain.getTransactionReceipt({ hash: sent[1].txHash as Hex })).blockNumber;
+  // Below P the Account still holds the last purchase's money: a refund read there would pay it again.
+  expect(await chain.readContract({ address: BASE_USDC, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: P - 1n })).toBe(BUDGET - 10_000n);
+  let depth = 1;
+  const deep: SpendBackend = { ...fb, refundQuote: (input) => refundQuoteOnChain({ usdc: fb.usdc, spendGuard: fb.spendGuard, licensr: fb.licensr, confirmations: depth }, chain as never, input) };
+  useOnchainBackend(deep);
+  try {
+    await miningOff();
+    const head = await chain.getBlockNumber({ cacheTime: 0 });
+    depth = Number(head - P) + 2; // B = P - 1
+    const held = await t.refund();
+    expect(held.status).toBe(409);
+    expect(await held.json()).toMatchObject({ refusal: "payment_in_flight", block: String(P - 1n) });
+    expect(existsSync(join(dir, s.token, REFUND_STATE))).toBe(false);
+    await miningOn();
+    depth = Number(head - P) + 1; // B = P
+    const restarted = createSandbox({ scenario: "onchain", runsDir: dir });
+    const r = await restarted(new Request(`${base()}/s/${s.token}/refund`, { method: "POST" }));
+    expect(r.status).toBe(200);
+    const paid = (await r.json()) as RefundBody;
+    expect(paid).toMatchObject({ status: "completed", to: s.agent.address, amount: String(BUDGET - 20_000n), source: "account_balance", block: String(P), repeat: false });
+    expect(await usdcTransfers(paid.txHash!)).toEqual([{ from: fb.licensr, to: s.agent.address, value: BUDGET - 20_000n }]);
+    expect(await (await t.refund()).json()).toEqual({ ...paid, repeat: true });
+    expect(t.log().find((e) => e.ev === "refund_request" && e.restarted)).toBeDefined();
+  } finally {
+    await miningOn();
+    useOnchainBackend(fb);
+  }
 });
 
 forkTest("sandbox: another sender executes the agent's authorization after the sandbox accepted it, while its open() waits in the queue; nothing of ours is sent, the reconciliation reads the transfer by nonce, the verdict says so and the refund is the whole budget", async () => {

@@ -1,6 +1,6 @@
 // Minimal sandbox: one session per enroll.
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { fromB64, type PaymentPayload } from "./x402";
 import { computeVerdict } from "./verdict";
@@ -38,7 +38,11 @@ const RECORD_FILE = /^[a-z][a-z0-9-]{0,63}\.jsonl?$/;
 const SESSION_TOKEN = /^[0-9a-f]{16}$/;
 const bigintText = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
 
-/** Records and logs of a session folder, next to the journal and outside its hash. */
+/** Records and logs of a session folder, next to the journal and outside its hash (also for operator scripts). */
+export function sessionFolderFiles(dir: string): SessionFiles {
+  return sessionFiles(dir);
+}
+
 function sessionFiles(dir: string): SessionFiles {
   const path = (file: string) => {
     if (!RECORD_FILE.test(file)) throw new Error(`bad record file name ${file}`);
@@ -53,14 +57,55 @@ function sessionFiles(dir: string): SessionFiles {
         throw e;
       }
     },
+    // Replaced atomically: a temporary file written and synced, then renamed over the record. A failure at any point
+    // leaves the record as it was (never truncated, never half written).
     write(file, data) {
-      writeFileSync(path(file), `${JSON.stringify(data, bigintText, 2)}\n`);
+      const target = path(file);
+      const tmp = `${target}.tmp-${process.pid}-${++tmpSeq}`;
+      try {
+        const fd = openSync(tmp, "w");
+        try {
+          writeSync(fd, `${JSON.stringify(data, bigintText, 2)}\n`);
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+        renameSync(tmp, target);
+      } catch (e) {
+        try {
+          unlinkSync(tmp);
+        } catch {}
+        throw e;
+      }
+      // The rename itself made durable (best effort: the record is already replaced either way).
+      try {
+        const d = openSync(dir, "r");
+        try {
+          fsyncSync(d);
+        } finally {
+          closeSync(d);
+        }
+      } catch {}
     },
     append(file, ev, data = {}) {
       appendFileSync(path(file), `${JSON.stringify({ t: Date.now(), ev, ...data }, bigintText)}\n`);
     },
+    readLog(file) {
+      let text: string;
+      try {
+        text = readFileSync(path(file), "utf8");
+      } catch (e) {
+        if ((e as { code?: unknown }).code === "ENOENT") return null;
+        throw e;
+      }
+      return text
+        .split("\n")
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as Record<string, unknown>);
+    },
   };
 }
+let tmpSeq = 0;
 
 // Enroll journal fields of the Licensr binding. The manifest goes into the journal so the digest can be recomputed.
 function subjectLog(subject: Subject | null, manifest: unknown) {
@@ -283,11 +328,11 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
     if (parts[0] === "s" && parts[1]) {
       const entry = sessions.get(parts[1]);
       if (!entry) {
-        // The sandbox restarted: its sessions are gone, a decided refund is not. It is answered from the session folder
-        // (the same result and hash), never paid again.
-        if (parts[2] === "refund" && parts.length === 3 && req.method === "POST" && scenario.storedRefund && SESSION_TOKEN.test(parts[1])) {
-          const stored = await scenario.storedRefund(sessionFiles(join(opts.runsDir, parts[1])), req, url);
-          if (stored) return stored;
+        // The sandbox restarted: its sessions are gone, their folders are not. A closed session's refund is decided from
+        // its folder (a stored one answered, sent or unknown read again by its hash), never paid twice.
+        if (parts[2] === "refund" && parts.length === 3 && req.method === "POST" && scenario.restoredRefund && SESSION_TOKEN.test(parts[1])) {
+          const restored = await scenario.restoredRefund(sessionFiles(join(opts.runsDir, parts[1])), parts[1], req, url);
+          if (restored) return restored;
         }
         return json({ error: "unknown session" }, 404);
       }

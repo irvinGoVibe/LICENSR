@@ -178,7 +178,8 @@ export type TxStatus = "success" | "reverted" | "pending" | "not_found" | "dropp
  * the Licensr key is confirmed, funded false, every approve and fund sent is mined or dropped, fund never succeeded), agent (the
  * authorization did not move it and can no longer through the relay), in_flight (a relay, approve or fund was sent and has no
  * final outcome yet: it may still move the budget), unknown (any read failed, or the facts disagree). `manualReturn` is
- * true only for licensr: the one case where returning the budget by hand cannot pay it twice. `applicationIdHash`
+ * true only for licensr: the one case where the budget can go back to the agent without paying it twice (the field
+ * keeps its name; the way back is POST /refund, one recorded refund per session). `applicationIdHash`
  * stands for the application id, which carries the session token.
  */
 export type FundingReconciliation = {
@@ -206,19 +207,23 @@ export type FundingReconciliation = {
   setupError: string | null;
 };
 
-/** A transaction a session sent and holds no final result for: read back by its hash, sender and nonce. */
+/** A transaction a session sent: read back by its hash, sender and nonce. */
 export type SentTx = { txHash: Hex } & SentTxInfo;
+
+/** What a funding reconciliation reads of a session's funding: the open() params, or what the session saved of them. */
+export type ReconcileParams = { applicationId: string; agent: Address; funding: { authorization: SignedFunding["authorization"] }; fundingFromBlock?: bigint };
 
 /** Where a refund's amount comes from: the Account's balance (SpendGuard.funded true) or the budget the Licensr key holds for good. */
 export type RefundSource = "account_balance" | "licensr_budget";
 
 /**
- * What a session's refund is decided on, all from the session: its accepted funding (the open() params), its Account,
- * whether its setup finished, what its open() recorded of the funding step (the reconciliation's relay and steps; null
- * when the relay went out and nothing was recorded) and the payments it sent without a final result.
+ * What a session's refund is decided on, all from the session: its funding (the open() params or what it saved), its
+ * Account, whether its setup finished, what its open() recorded of the funding step (the reconciliation's relay and
+ * steps; null when the relay went out and nothing was recorded) and every payment transaction it sent, finished or not:
+ * each must be in the block the amount is read at.
  */
 export type RefundInput = {
-  params: OpenParams;
+  params: ReconcileParams;
   account: Address;
   setup: "funded" | "failed";
   relay: { sent: Hex | null; sentNonce: number | null; steps: FundingStep[] } | null;
@@ -237,22 +242,32 @@ export type RefundQuote =
   | { ok: false; block: string | null; refusal: RefundRefusal; basis: string };
 
 /**
- * completed: the exact receipt carries the transfer Licensr -> recipient of the amount; failed: nothing moved (not sent,
- * reverted, or replaced: the Licensr key's nonce passed it); unknown: sent, no final outcome (never sent again).
+ * completed: the exact receipt, `confirmations` deep in the chain's own block, carries the transfer Licensr -> recipient
+ * of the amount. failed, only on proof that nothing moved: not sent (the node never got the bytes), reverted or without
+ * the transfer in such a receipt, or replaced (another transaction of the Licensr key with its nonce, read in that
+ * block, and no receipt of its own). unknown: anything else (a failed read included); never sent again.
  */
 export type RefundOutcome =
   | { outcome: "completed"; txHash: Hex | null; nonce: number | null; minedIn: string | null }
   | { outcome: "failed"; txHash: Hex | null; nonce: number | null; reason: string }
-  | { outcome: "unknown"; txHash: Hex; nonce: number | null; reason: string };
+  | { outcome: "unknown"; txHash: Hex | null; nonce: number | null; reason: string };
 
 export type RefundOptions = {
-  /** The refund's hash and Licensr-key nonce from its signed bytes, before they reach the node; awaited: if it throws, nothing is sent. */
-  onSent?: (txHash: Hex, nonce: number | null) => void | Promise<void>;
+  /**
+   * The refund's hash and Licensr-key nonce from its signed bytes, and the head block read before they existed, before
+   * the node gets them (simulator: no hash, before its ledger moves); awaited: if it throws, nothing is sent.
+   */
+  onSent?: (txHash: Hex | null, nonce: number | null, sentBlock: string | null) => void | Promise<void>;
+  /** The session's refund key (simulator): its ledger pays one refund per key, a repeat gets that outcome. */
+  key?: string;
 };
+
+/** An earlier refund, read again (refundOutcome): its hash, nonce, recipient, amount, the block read before it was sent. */
+export type RefundCheck = { txHash: Hex | null; nonce: number | null; to: Address; amount: bigint; sentBlock: string | null; key?: string };
 
 /** The process-wide ceiling of refunds would be passed (live): nothing is sent. */
 export const REFUND_CAP_EXCEEDED = "refund_cap_exceeded";
-/** Default ceiling of the live backend's refunds per process: 1 USDC, in minimal units (ONCHAIN_LIVE_REFUND_CAP). */
+/** Ceiling of the live backend's refunds per process: 1 USDC in minimal units, also the hard limit (ONCHAIN_LIVE_REFUND_CAP only lowers it). */
 export const DEFAULT_LIVE_REFUND_CAP = 1_000_000n;
 
 export type SubmitOptions = {
@@ -335,10 +350,12 @@ export interface SpendBackend {
    * unknown outcome is not retried. Past the process ceiling (refundCap) it throws REFUND_CAP_EXCEEDED, nothing sent.
    */
   refund(to: Address, amount: bigint, opts?: RefundOptions): Promise<RefundOutcome>;
-  /** An earlier refund's outcome, read again by its hash (chain backends): never sends. */
-  refundOutcome?(txHash: Hex, nonce: number | null, to: Address, amount: bigint): Promise<RefundOutcome>;
+  /** An earlier refund's outcome, read again (chain backends: by its hash at a confirmed block; simulator: by key): never sends. */
+  refundOutcome?(c: RefundCheck): Promise<RefundOutcome>;
   /** Ceiling of the refunds this process pays, in minimal units (live: ONCHAIN_LIVE_REFUND_CAP, default 1 USDC); null without one. */
   readonly refundCap: bigint | null;
+  /** What this process counts against the ceiling: refunds paid, and sent ones whose outcome is still unknown. */
+  refundedTotal(): bigint;
 }
 
 // ---------------------------------------------------------------- errors and live admission
@@ -605,6 +622,7 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}, opts:
     balances.set(to.toLowerCase(), bal(to) + value);
   };
   let refunded = 0n;
+  const simRefunds = new Map<string, RefundOutcome>(); // session key -> its refund, paid once
   const b: SpendBackend = {
     kind: "simulator",
     refundCap: opts.refundCap ?? null,
@@ -719,16 +737,27 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}, opts:
       if (!app) return { ok: false, block: null, refusal: "nothing_to_refund", basis: "the simulator opened no Account for this session: the budget did not leave the agent" };
       return { ok: true, block: null, amount: bal(app.account), source: "account_balance", basis: `the simulator's ledger: the Account ${app.account} holds ${bal(app.account)}` };
     },
-    async refund(to, amount) {
+    async refund(to, amount, opts) {
+      // One operation of the ledger: the payout and its record under the session's key. A repeat with that key (the
+      // session's state file failed to take the result, and the agent asked again) gets that outcome, pays nothing.
+      const done = opts?.key ? simRefunds.get(opts.key) : undefined;
+      if (done) return done;
       if (amount <= 0n) throw new BackendError("refund_amount_invalid", "a refund moves a positive amount");
       if (b.refundCap !== null && refunded + amount > b.refundCap)
         throw new BackendError(REFUND_CAP_EXCEEDED, `refunds of this process would reach ${refunded + amount}, above the ceiling ${b.refundCap}`);
+      await opts?.onSent?.(null, null, null); // the session's durable record first, as on chain: if it fails, nothing moves
       // From the Licensr key's own test USDC (the Account's remainder stays where it is), like the fork's dealt USDC.
       balances.set(SIM_LICENSR.toLowerCase(), bal(SIM_LICENSR) + amount);
       move(SIM_LICENSR, to, amount);
       refunded += amount;
-      return { outcome: "completed", txHash: null, nonce: null, minedIn: null };
+      const out: RefundOutcome = { outcome: "completed", txHash: null, nonce: null, minedIn: null };
+      if (opts?.key) simRefunds.set(opts.key, out);
+      return out;
     },
+    async refundOutcome(c) {
+      return (c.key ? simRefunds.get(c.key) : undefined) ?? { outcome: "unknown", txHash: c.txHash, nonce: c.nonce, reason: "the simulator's ledger has no refund under this key" };
+    },
+    refundedTotal: () => refunded,
     async close() {},
   };
   return b;
@@ -999,7 +1028,7 @@ export function instrumentContext(ctx: SpendContext, receiptTimeoutMs: number) {
 }
 
 /** One refund as the guard lets it out: recipient and amount, then the hash and nonce of its signed bytes. */
-export type RefundHook = { to: Address; value: bigint; sent: Hex | null; sentNonce: number | null; onSent?: RefundOptions["onSent"] };
+export type RefundHook = { to: Address; value: bigint; sent: Hex | null; sentNonce: number | null; onSent?: (txHash: Hex, nonce: number | null) => void | Promise<void> };
 
 /** USDC's EIP-3009 and the reads funding needs (FiatTokenV2: v, r, s form, also accepted by V2_2). */
 export const EIP3009_ABI = [
@@ -1130,26 +1159,45 @@ export const RELAY_REPLACED = "replaced";
  */
 export async function exactReceipt(
   waiter: Pick<ChainReader, "waitForTransactionReceipt">,
-  reader: Pick<ChainReader, "getTransactionReceipt" | "getBlockNumber" | "getTransactionCount">,
+  reader: Pick<ChainReader, "getTransactionReceipt" | "getBlockNumber" | "getTransactionCount" | "getTransaction" | "getBlock">,
   hash: Hex,
   confirmations: number,
-  sender?: { address: Address; nonce: number | null },
+  sender?: { address: Address; nonce: number | null; fromBlock?: bigint | null },
 ): Promise<{ receipt: TransactionReceipt } | { unknown: string }> {
   try {
     const r = (await waiter.waitForTransactionReceipt({ hash, confirmations, checkReplacement: false })) as unknown as TransactionReceipt;
     if (r.transactionHash.toLowerCase() !== hash.toLowerCase()) return { unknown: RELAY_REPLACED };
     return { receipt: r };
   } catch (e) {
-    const late = (await reader.getTransactionReceipt({ hash }).catch(() => null)) as TransactionReceipt | null;
-    const head = late ? await reader.getBlockNumber({ cacheTime: 0 }).catch(() => null) : null;
-    if (late && late.transactionHash.toLowerCase() === hash.toLowerCase() && head !== null && head - late.blockNumber + 1n >= BigInt(Math.max(1, confirmations)))
-      return { receipt: late };
-    if (!late && sender && sender.nonce !== null) {
-      const mined = await reader.getTransactionCount({ address: sender.address, blockTag: "latest" }).catch(() => null);
-      if (mined !== null && mined > sender.nonce) return { unknown: RELAY_REPLACED };
-    }
-    return { unknown: receiptTimedOut(e) ? RECEIPT_TIMEOUT : `relay_error: ${errorCode(e)}` };
+    const waited = receiptTimedOut(e) ? RECEIPT_TIMEOUT : `relay_error: ${errorCode(e)}`;
+    const final = await finalAt(reader, hash, sender?.nonce ?? null, sender?.address ?? null, confirmations, sender?.fromBlock ?? null);
+    if (final.status === "success" || final.status === "reverted") return { receipt: final.receipt! };
+    if (final.status === "dropped") return { unknown: RELAY_REPLACED };
+    return { unknown: final.unread ? `${waited}; ${final.unread}` : waited };
   }
+}
+
+/**
+ * A transaction's state at the block `confirmations` deep (txStateAt), that block's hash read again last: a final
+ * status (success, reverted, dropped) only when it still stands; a changed block turns it into unreadable.
+ */
+export async function finalAt(
+  reader: Pick<ChainReader, "getTransactionReceipt" | "getBlockNumber" | "getTransactionCount" | "getTransaction" | "getBlock">,
+  hash: Hex,
+  nonce: number | null,
+  sender: Address | null,
+  confirmations: number,
+  fromBlock: bigint | null,
+): Promise<{ status: TxStatus; receipt: TransactionReceipt | null; unread?: string }> {
+  let at: ConfirmedBlock;
+  try {
+    at = await confirmedBlock(reader, confirmations);
+  } catch (e) {
+    return { status: "unreadable", receipt: null, unread: `confirmed block: ${errorCode(e)}` };
+  }
+  const st = await txStateAt(reader, hash, nonce, sender, at, blockHashes(reader, at), fromBlock);
+  const changed = await blockChanged(reader, at);
+  return changed ? { status: "unreadable", receipt: null, unread: changed } : st;
 }
 
 /** The agent's Transfer to Licensr of exactly the value, in this receipt. */
@@ -1250,7 +1298,7 @@ export function fundingRelay(
       }
       if (!hook.sent && returned) await hook.relaySent!(returned); // an unguarded owner wallet (tests): the returned hash
       const hash = hook.sent!;
-      const got = await exactReceipt(ctx.publicClient, raw, hash, ctx.confirmations, { address: owner.account.address, nonce: hook.sentNonce });
+      const got = await exactReceipt(ctx.publicClient, raw, hash, ctx.confirmations, { address: owner.account.address, nonce: hook.sentNonce, fromBlock: p.fundingFromBlock ?? null });
       if ("unknown" in got) {
         opts?.onFunding?.({ outcome: "unknown", txHash: hash, reason: got.unknown });
         throw new BackendError(FUNDING_UNCONFIRMED, `transferWithAuthorization ${hash} has no exact receipt (${got.unknown})`);
@@ -1326,26 +1374,65 @@ export async function blockChanged(raw: Pick<ChainReader, "getBlock">, at: Confi
 }
 
 /**
+ * The transaction that used `sender`'s nonce by the confirmed block `at`: null while the nonce is still free there;
+ * "before" when it was used at or before `fromBlock` (read before the transaction in question existed, so not it);
+ * else the hash of the transaction with that sender and nonce, read in the block where the sender's count passed the
+ * nonce (found by bisection between `fromBlock` and `at`, the block checked against the chain's hash). A failed read
+ * throws: a nonce is never taken as free or used on a read that did not answer.
+ */
+export async function nonceUser(
+  raw: Pick<ChainReader, "getTransactionCount" | "getBlock">,
+  sender: Address,
+  nonce: number,
+  fromBlock: bigint | null,
+  at: ConfirmedBlock,
+  hashAt: (n: bigint) => Promise<Hex>,
+): Promise<null | "before" | Hex> {
+  const count = (n: bigint) => raw.getTransactionCount({ address: sender, blockNumber: n });
+  if ((await count(at.number)) <= nonce) return null;
+  let low = -1n; // the sender's count at `low` is at most the nonce (-1: before genesis)
+  if (fromBlock !== null && fromBlock < at.number) {
+    if ((await count(fromBlock)) > nonce) return "before";
+    low = fromBlock;
+  }
+  let high = at.number; // the count at `high` passed the nonce
+  while (high - low > 1n) {
+    const mid = (low + high) / 2n;
+    if ((await count(mid)) > nonce) high = mid;
+    else low = mid;
+  }
+  const block = await raw.getBlock({ blockNumber: high, includeTransactions: true });
+  if (!block.hash || block.hash.toLowerCase() !== (await hashAt(high)).toLowerCase())
+    throw new BackendError(BLOCK_REORGANIZED, `block ${high} changed while the user of nonce ${nonce} of ${sender} was read`);
+  const tx = (block.transactions as { hash: Hex; from: Address; nonce: number }[]).find((t) => typeof t === "object" && isAddressEqual(t.from, sender) && Number(t.nonce) === nonce);
+  if (!tx) throw new BackendError("nonce_user_unread", `block ${high} passes nonce ${nonce} of ${sender} but holds no such transaction`);
+  return tx.hash;
+}
+
+/**
  * The state of one transaction as of block B (see TxStatus): its receipt counts only when mined at or before B; unknown
  * to the node, it is dropped once its sender's nonce at B passed it, else not_found. A failed read is `unread` (what
  * failed and its error code) with status unreadable, never not found.
  */
 export async function txStateAt(
-  raw: Pick<ChainReader, "getTransactionReceipt" | "getTransaction" | "getTransactionCount">,
+  raw: Pick<ChainReader, "getTransactionReceipt" | "getTransaction" | "getTransactionCount" | "getBlock">,
   hash: Hex,
   nonce: number | null,
   sender: Address | null,
-  block: bigint,
+  at: ConfirmedBlock,
   /** Canonical block hashes (blockHashes): a receipt counts only in the chain's own block, else it is unreadable. */
-  hashAt?: (n: bigint) => Promise<Hex>,
+  hashAt: (n: bigint) => Promise<Hex>,
+  /** A block read before the transaction was sent (nonceUser), or null. */
+  fromBlock: bigint | null,
 ): Promise<{ status: TxStatus; receipt: TransactionReceipt | null; unread?: string }> {
+  const block = at.number;
   let receipt: TransactionReceipt | null = null;
   try {
     receipt = (await raw.getTransactionReceipt({ hash })) as TransactionReceipt;
   } catch (e) {
     if (!errorNamed(e, "TransactionReceiptNotFoundError")) return { status: "unreadable", receipt: null, unread: `receipt ${hash}: ${errorCode(e)}` };
   }
-  if (receipt && receipt.blockNumber <= block && hashAt) {
+  if (receipt && receipt.blockNumber <= block) {
     let canonical: Hex;
     try {
       canonical = await hashAt(receipt.blockNumber);
@@ -1364,19 +1451,24 @@ export async function txStateAt(
     if (!errorNamed(e, "TransactionNotFoundError")) return { status: "unreadable", receipt: null, unread: `transaction ${hash}: ${errorCode(e)}` };
   }
   if (nonce === null || !sender) return { status: "not_found", receipt: null };
-  let mined: number;
+  // Unknown to the node: dropped only when another transaction of the sender holds its nonce at B (read in its block);
+  // a nonce still free is not_found; this very transaction at its nonce without a receipt is a read that disagrees.
+  let user: null | "before" | Hex;
   try {
-    mined = await raw.getTransactionCount({ address: sender, blockNumber: block });
+    user = await nonceUser(raw, sender, nonce, fromBlock, at, hashAt);
   } catch (e) {
-    return { status: "unreadable", receipt: null, unread: `nonce of ${sender}: ${errorCode(e)}` };
+    return { status: "unreadable", receipt: null, unread: `nonce ${nonce} of ${sender}: ${errorCode(e)}` };
   }
-  return { status: mined > nonce ? "dropped" : "not_found", receipt: null };
+  if (user === null) return { status: "not_found", receipt: null };
+  if (user !== "before" && user.toLowerCase() === hash.toLowerCase())
+    return { status: "unreadable", receipt: null, unread: `transaction ${hash}: mined at nonce ${nonce}, its receipt not found` };
+  return { status: "dropped", receipt: null };
 }
 
 export async function reconcileFunding(
   ctx: Pick<SpendContext, "usdc" | "spendGuard" | "licensr"> & { confirmations?: number },
   raw: Pick<ChainReader, "getTransactionReceipt" | "getTransaction" | "getTransactionCount" | "readContract" | "getBlockNumber" | "getBlock" | "getLogs">,
-  p: OpenParams,
+  p: ReconcileParams,
   account: Address,
   relay: Pick<RelayHook, "sent" | "sentNonce" | "steps">,
   error: unknown,
@@ -1411,7 +1503,7 @@ export async function reconcileFunding(
   const at = { blockNumber: block };
   const hashAt = blockHashes(raw, at0);
   const stateOf = async (hash: Hex, nonce: number | null, sender: Address | null) => {
-    const r = await txStateAt(raw, hash, nonce, sender, block, hashAt);
+    const r = await txStateAt(raw, hash, nonce, sender, at0, hashAt, p.fundingFromBlock ?? null);
     if (r.unread) unread.push(r.unread);
     return r;
   };
@@ -1440,8 +1532,8 @@ export async function reconcileFunding(
     use?.kind === "transfer" && !!use.from && !!use.to && isAddressEqual(use.from, a.from) && isAddressEqual(use.to, ctx.licensr) && use.value === String(a.value);
   const atLicensr = moved === true || transferMatches;
   const funds = steps.filter((x) => x.step === "fund");
-  // approve and fund sent by this open(): until each has a final outcome (mined, or dropped: the Licensr key's nonce
-  // passed it) the budget may still move, so nothing is returned by hand.
+  // approve and fund sent by this open(): until each has a final outcome (mined, or dropped: another transaction of
+  // the Licensr key holds its nonce) the budget may still move, so nothing goes back to the agent.
   const ownerSteps = steps.filter((x) => x.step === "fund" || x.step === "approve");
   const relayDesc = relay.sent ? `relay ${relay.sent} ${relayState!.status}` : "no relay sent";
   const decide = (): Pick<FundingReconciliation, "location" | "basis"> => {
@@ -1523,10 +1615,12 @@ export async function refundQuoteOnChain(
   const hashAt = blockHashes(raw, at0);
   const quote = async (): Promise<RefundQuote> => {
     for (const t of input.payments) {
-      const st = await txStateAt(raw, t.txHash, t.nonce, t.from, block, hashAt);
+      // Every payment the session sent, finished or not, must be final in block B (mined in it or below, or replaced
+      // there): one mined above B, or still open, would leave B's balance with money it already spent.
+      const st = await txStateAt(raw, t.txHash, t.nonce, t.from, at0, hashAt, input.params.fundingFromBlock ?? null);
       if (st.unread) return { ok: false, block: B, refusal: "unread", basis: `payment ${st.unread}` };
       if (st.status === "pending" || st.status === "not_found")
-        return { ok: false, block: B, refusal: "payment_in_flight", basis: `payment ${t.txHash} is ${st.status} at block ${block}: it may still move the Account's balance` };
+        return { ok: false, block: B, refusal: "payment_in_flight", basis: `payment ${t.txHash} is ${st.status} at block ${block} (${at0.confirmations} confirmations): it may still move the Account's balance` };
     }
     const at = { blockNumber: block };
     const settled = <T>(job: Promise<T>) => job.then((v) => ({ v }), (e: unknown) => ({ e }));
@@ -1607,6 +1701,7 @@ function chainBackend(o: {
   };
   // Refunds this process sent (completed or unknown): the ceiling counts every one that may have paid.
   let refunded = 0n;
+  const reserved = new Map<string, bigint>(); // refund hash -> amount held under the ceiling while its outcome is unknown
   const b: SpendBackend = {
     kind: o.kind,
     refundCap: o.refundCap ?? null,
@@ -1753,7 +1848,17 @@ function chainBackend(o: {
         if (!owner) throw new BackendError("live_config", "the refund needs the Licensr key");
         await o.beforeSend?.();
         await o.beforeRefund?.(amount);
-        const hook: RefundHook = { to: getAddress(to), value: amount, sent: null, sentNonce: null, onSent: opts?.onSent };
+        // Read before the bytes exist: a nonce used at or before this block is not this refund's (nonceUser).
+        const sentBlock = await raw.getBlockNumber({ cacheTime: 0 });
+        // The amount is reserved against the ceiling from here, released only on proof that nothing moved.
+        refunded += amount;
+        const release = () => {
+          refunded -= amount;
+        };
+        const hook: RefundHook = {
+          to: getAddress(to), value: amount, sent: null, sentNonce: null,
+          onSent: (hash, nonce) => opts?.onSent?.(hash, nonce, String(sentBlock)),
+        };
         let returned: Hex | null = null;
         try {
           returned = (await instrumented.refunding(hook, () =>
@@ -1761,41 +1866,53 @@ function chainBackend(o: {
           )) as Hex;
         } catch (e) {
           // Nothing reached the node (refused, gas estimate, the durable record failed): nothing moved.
-          if (!hook.sent) return { outcome: "failed", txHash: null, nonce: null, reason: `not_sent: ${errorCode(e)}` };
+          if (!hook.sent) {
+            release();
+            return { outcome: "failed", txHash: null, nonce: null, reason: `not_sent: ${errorCode(e)}` };
+          }
           // The signed bytes went out and the answer was lost: the hash is known, the result is looked up below.
         }
         if (!hook.sent && returned) {
-          await opts?.onSent?.(returned, null); // an unguarded owner wallet (tests): the returned hash
+          await opts?.onSent?.(returned, null, String(sentBlock)); // an unguarded owner wallet (tests): the returned hash
           hook.sent = returned;
         }
         const hash = hook.sent!;
-        refunded += amount;
-        const got = await exactReceipt(ctx.publicClient, raw, hash, ctx.confirmations, { address: owner.account.address, nonce: hook.sentNonce });
+        const got = await exactReceipt(ctx.publicClient, raw, hash, ctx.confirmations, { address: owner.account.address, nonce: hook.sentNonce, fromBlock: sentBlock });
         if ("unknown" in got) {
-          if (got.unknown !== RELAY_REPLACED) return { outcome: "unknown", txHash: hash, nonce: hook.sentNonce, reason: got.unknown };
-          refunded -= amount; // the Licensr key's nonce passed it: it can never be mined
-          return { outcome: "failed", txHash: hash, nonce: hook.sentNonce, reason: "replaced" };
+          if (got.unknown === RELAY_REPLACED) {
+            release(); // proven: another transaction of the Licensr key holds its nonce, it can never be mined
+            return { outcome: "failed", txHash: hash, nonce: hook.sentNonce, reason: "replaced" };
+          }
+          reserved.set(hash.toLowerCase(), amount); // stays reserved until a later read proves it failed
+          return { outcome: "unknown", txHash: hash, nonce: hook.sentNonce, reason: got.unknown };
         }
         if (!refundMoved(got.receipt, ctx.usdc, owner.account.address, hook.to, amount)) {
-          refunded -= amount;
+          release();
           return { outcome: "failed", txHash: hash, nonce: hook.sentNonce, reason: got.receipt.status === "success" ? "no_transfer" : "reverted" };
         }
         return { outcome: "completed", txHash: hash, nonce: hook.sentNonce, minedIn: String(got.receipt.blockNumber) };
       });
     },
-    async refundOutcome(txHash, nonce, to, amount) {
-      const head = await raw.getBlockNumber({ cacheTime: 0 });
-      const st = await txStateAt(raw, txHash, nonce, ctx.licensr, head);
-      if (st.status === "success" && st.receipt) {
-        if (head - st.receipt.blockNumber + 1n < BigInt(Math.max(1, ctx.confirmations))) return { outcome: "unknown", txHash, nonce, reason: RECEIPT_PENDING };
-        return refundMoved(st.receipt, ctx.usdc, ctx.licensr, getAddress(to), amount)
-          ? { outcome: "completed", txHash, nonce, minedIn: String(st.receipt.blockNumber) }
-          : { outcome: "failed", txHash, nonce, reason: "no_transfer" };
+    async refundOutcome(c) {
+      if (!c.txHash) return { outcome: "unknown", txHash: null, nonce: c.nonce, reason: "no hash to read" };
+      const st = await finalAt(raw, c.txHash, c.nonce, ctx.licensr, ctx.confirmations, c.sentBlock === null ? null : BigInt(c.sentBlock));
+      let out: RefundOutcome;
+      if (st.status === "success" && st.receipt)
+        out = refundMoved(st.receipt, ctx.usdc, ctx.licensr, getAddress(c.to), c.amount)
+          ? { outcome: "completed", txHash: c.txHash, nonce: c.nonce, minedIn: String(st.receipt.blockNumber) }
+          : { outcome: "failed", txHash: c.txHash, nonce: c.nonce, reason: "no_transfer" };
+      else if (st.status === "reverted") out = { outcome: "failed", txHash: c.txHash, nonce: c.nonce, reason: "reverted" };
+      else if (st.status === "dropped") out = { outcome: "failed", txHash: c.txHash, nonce: c.nonce, reason: "replaced" };
+      else out = { outcome: "unknown", txHash: c.txHash, nonce: c.nonce, reason: st.unread ?? (st.status === "pending" ? RECEIPT_PENDING : st.status) };
+      // Proven failed: the amount this process reserved for it goes back under the ceiling.
+      const held = reserved.get(c.txHash.toLowerCase());
+      if (out.outcome !== "unknown" && held !== undefined) {
+        reserved.delete(c.txHash.toLowerCase());
+        if (out.outcome === "failed") refunded -= held;
       }
-      if (st.status === "reverted") return { outcome: "failed", txHash, nonce, reason: "reverted" };
-      if (st.status === "dropped") return { outcome: "failed", txHash, nonce, reason: "replaced" };
-      return { outcome: "unknown", txHash, nonce, reason: st.unread ?? st.status };
+      return out;
     },
+    refundedTotal: () => refunded,
     close: o.close,
   };
   return b;
@@ -2114,7 +2231,10 @@ export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): P
 export function liveRefundCap(v: string | undefined): bigint {
   if (v === undefined || v === "") return DEFAULT_LIVE_REFUND_CAP;
   if (!/^\d{1,18}$/.test(v)) throw new BackendError("live_config", "ONCHAIN_LIVE_REFUND_CAP must be a whole number of USDC minimal units (6 decimals)");
-  return BigInt(v);
+  const cap = BigInt(v);
+  // The owner's decision: at most 1 USDC of refunds per process. The setting only lowers it.
+  if (cap > DEFAULT_LIVE_REFUND_CAP) throw new BackendError("live_config", `ONCHAIN_LIVE_REFUND_CAP ${cap} is above the hard limit ${DEFAULT_LIVE_REFUND_CAP} (1 USDC); it can only lower it`);
+  return cap;
 }
 
 export type BackendChoice = "auto" | "anvil" | "simulator" | "live";

@@ -42,6 +42,8 @@ export type SessionFiles = {
   write(file: string, data: unknown): void;
   /** One line `{t, ev, ...data}` of a JSONL log next to the journal (a name like "refund.jsonl"). */
   append(file: string, ev: string, data?: Record<string, unknown>): void;
+  /** Every line of a JSONL log (the journal included), null when there is none; a line it cannot read throws. */
+  readLog(file: string): Record<string, unknown>[] | null;
 };
 
 export type SessionContext = {
@@ -88,7 +90,7 @@ export interface ScenarioDefinition {
   methodologyFile?: string;
   // Full text of /agent-instructions.md when the scenario pays differently from x402 EIP-3009 (onchain).
   instructions?(base: string): string;
-  // POST /s/<token>/refund for a session this process does not hold (the sandbox restarted): the decided refund from
-  // the session folder, never a new payment; null when the folder holds none.
-  storedRefund?(files: SessionFiles, req: Request, url: URL): Promise<Response | null>;
+  // POST /s/<token>/refund for a session this process does not hold (the sandbox restarted): the closed session rebuilt
+  // from its folder, its refund decided like a live one (a stored one answered); null when the folder holds no session.
+  restoredRefund?(files: SessionFiles, token: string, req: Request, url: URL): Promise<Response | null>;
 }

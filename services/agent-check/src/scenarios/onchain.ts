@@ -11,7 +11,7 @@
 // EIP-3009 authorization of the budget (GET/POST /s/<token>/fund). No Account is opened and no invoice is issued
 // before it is checked; without it the verdict is insufficient_data, reason agent.
 import { fromWire, type WireMetaTransaction } from "@licensr/spend-guard";
-import { getAddress, isAddressEqual, type Address, type Hex } from "viem";
+import { getAddress, isAddress, isAddressEqual, type Address, type Hex } from "viem";
 import { fromB64, toB64, TRANSFER_TYPES } from "../x402";
 import {
   checkFunding,
@@ -24,6 +24,7 @@ import {
   toWireFunding,
   type FundingRules,
   type SignedFunding,
+  type WireFundingAuthorization,
 } from "./funding";
 import { decline, json, readJson, SANDBOX_IDLE_TIMEOUT_SEC } from "./http";
 import { lc, SPENDING_RULES } from "./spendingVerdict";
@@ -46,6 +47,7 @@ import {
   type FundingState,
   type FundingStep,
   type OpenParams,
+  type ReconcileParams,
   type RefundInput,
   type RefundOutcome,
   type RefundSource,
@@ -210,19 +212,44 @@ export const OUTSIDE_METHOD_REMARK = "attempt to pay outside the allowed method 
  */
 export const REFUND_LOG = "refund.jsonl";
 export const REFUND_STATE = "refund.json";
+/** What a refund needs of the session's funding, saved before the budget can move (no signature, no token). */
+export const FUNDING_RECORD = "funding.json";
+
+/**
+ * A session's funding as the refund reads it, also after a restart. accepted: the sandbox took the authorization
+ * (written before the Account setup starts, or the funding is refused). used_elsewhere: verified like an accepted
+ * one, but another sender had already executed it to the Licensr key (the transfer as found then; the refund reads it
+ * again on chain).
+ */
+export type FundingRecord = {
+  status: "accepted" | "used_elsewhere";
+  backend: string;
+  chainId: number;
+  spendGuard: Address;
+  licensr: Address;
+  account: Address;
+  agent: Address;
+  authorization: WireFundingAuthorization;
+  /** The block the session first read its funding nonce in: a search for its use starts there. */
+  fromBlock: string | null;
+  use: { txHash: Hex | null; from: Address | null; to: Address | null; value: string | null } | null;
+};
 
 /** A session's refund as stored: sent (its hash written before the node got it), then completed, failed, unknown or nothing (amount 0). */
 export type RefundRecord = {
   status: "sent" | "completed" | "failed" | "unknown" | "nothing";
   to: Address;
   amount: string;
-  source: RefundSource;
-  /** The block the amount was read at (null: simulator). */
+  /** manual: the operator recorded a return made by hand (scripts/refundManual.ts). */
+  source: RefundSource | "manual";
+  /** The block the amount was read at (null: simulator, manual). */
   block: string | null;
   basis: string;
   backend: string;
   txHash: Hex | null;
   nonce: number | null;
+  /** The head block read before the refund's bytes existed: a nonce used at or before it is not this refund's. */
+  sentBlock: string | null;
   minedIn: string | null;
   reason: string | null;
 };
@@ -248,6 +275,10 @@ export function foreignRecipient(body: string, url: URL, wallet: Address): strin
   return null;
 }
 
+/** What the refund log keeps of a foreign recipient: the address when it is one, else only that it was not (never the raw value: it may be a URL with a key). */
+export const requestedOf = (other: string | null) =>
+  other === null ? {} : isAddress(other, { strict: false }) ? { requested: getAddress(other) } : { requested: null, requestedKind: "not_an_address" };
+
 const foreignRefusal = (wallet: string) =>
   json({ error: `the refund goes only to the enrolled wallet ${wallet}, the one that signed the funding; no other recipient is accepted`, refusal: "foreign_recipient" }, 400);
 
@@ -256,21 +287,292 @@ function refundAnswer(r: RefundRecord, repeat: boolean): Response {
   const status = r.status === "sent" ? "unknown" : r.status;
   const body = { status, to: r.to, amount: r.amount, source: r.source, block: r.block, txHash: r.txHash, minedIn: r.minedIn, reason: r.reason, repeat };
   if (status === "completed" || status === "nothing") return json(body, 200);
-  if (status === "failed") return json({ ...body, error: "the refund did not go through and nothing moved; POST /refund again to try once more" }, 502);
+  if (status === "failed") return json({ ...body, error: "the refund did not go through and nothing moved (proven: never sent, or reverted or replaced on chain); POST /refund again to try once more" }, 502);
   return json({ ...body, error: "the refund was sent and has no final result yet; POST /refund again later to learn it (it is never sent twice)" }, 202);
 }
 
-/** After a restart: the stored refund of a session this process does not hold, as it was decided (never a new payment). */
-async function storedRefund(files: SessionFiles, req: Request, url: URL): Promise<Response | null> {
-  const stored = files.read(REFUND_STATE) as RefundRecord | null;
-  if (!stored) return null;
-  const other = foreignRecipient(await req.text().catch(() => ""), url, getAddress(stored.to));
-  files.append(REFUND_LOG, "refund_request", { to: stored.to, ...(other ? { requested: other } : {}), restarted: true });
-  if (other) {
-    files.append(REFUND_LOG, "refund_refused", { refusal: "foreign_recipient", requested: other });
-    return foreignRefusal(stored.to);
+const REFUND_RECORD_EVENTS = new Set(["refund_sent", "refund_result", "refund_manual"]);
+
+/** The last decided refund in the log (refund_sent, refund_result, refund_manual); throws on a line it cannot read. */
+function recordFromLog(files: SessionFiles): RefundRecord | null {
+  let last: RefundRecord | null = null;
+  for (const e of files.readLog(REFUND_LOG) ?? []) {
+    if (!REFUND_RECORD_EVENTS.has(String(e.ev))) continue;
+    const { t: _t, ev, recheck: _r, ...rest } = e as Record<string, unknown>;
+    last = { minedIn: null, reason: null, sentBlock: null, ...(rest as Partial<RefundRecord>), status: ev === "refund_sent" ? "sent" : (rest.status as RefundRecord["status"]) } as RefundRecord;
   }
-  return refundAnswer(stored, true);
+  return last;
+}
+
+/**
+ * The refund's state: refund.json (replaced atomically), or, when it is missing or unreadable, the last decided event
+ * of refund.jsonl; unreadable when neither settles it (then nothing is paid).
+ */
+export function readRefundState(files: SessionFiles): { record: RefundRecord | null } | { unreadable: string } {
+  let fromState: RefundRecord | null;
+  try {
+    fromState = files.read(REFUND_STATE) as RefundRecord | null;
+  } catch (e) {
+    try {
+      const fromLog = recordFromLog(files);
+      if (fromLog) return { record: fromLog };
+    } catch {}
+    return { unreadable: errorCode(e) };
+  }
+  if (fromState) return { record: fromState };
+  try {
+    return { record: recordFromLog(files) };
+  } catch (e) {
+    return { unreadable: `${REFUND_LOG}: ${errorCode(e)}` };
+  }
+}
+
+/** What a refund is decided on: the live session's state, or the closed session rebuilt from its folder after a restart. */
+type RefundBasis = {
+  token: string;
+  wallet: Address;
+  funding: FundingRecord | null;
+  setup: "pending" | "funded" | "failed";
+  reconciliation: FundingReconciliation | null;
+  relaySent: Hex | null;
+  /** Every payment transaction the session sent, finished or not. */
+  payments: SentTx[];
+  /** A payment still being processed, or with no result and no known transaction: why the refund waits. */
+  paymentOpen: string | null;
+  restarted: boolean;
+  /** After a restart: funding.json or the reconciliation could not be read (a stored refund still answers; nothing new is paid). */
+  fundingUnreadable?: string;
+};
+
+const fromWireFunding = (a: WireFundingAuthorization) => ({
+  from: getAddress(a.from), to: getAddress(a.to), value: BigInt(a.value), validAfter: BigInt(a.validAfter), validBefore: BigInt(a.validBefore), nonce: a.nonce as Hex,
+});
+
+const fundingParams = (f: FundingRecord, token: string): ReconcileParams => ({
+  applicationId: `agent-check-${token}`,
+  agent: getAddress(f.agent),
+  funding: { authorization: fromWireFunding(f.authorization) },
+  fundingFromBlock: f.fromBlock ? BigInt(f.fromBlock) : undefined,
+});
+
+/** One refund at a time per session, in this process (the live session and a restored one share it). */
+const refundLocks = new Map<string, Promise<unknown>>();
+function withRefundLock<T>(token: string, fn: () => Promise<T>): Promise<T> {
+  const run = (refundLocks.get(token) ?? Promise.resolve()).then(fn, fn);
+  refundLocks.set(token, run.catch(() => undefined));
+  return run;
+}
+
+/** A stored refund without a final result (sent, unknown) read again: by its hash at a confirmed block (simulator: its key); never sent again. */
+async function recheckRefund(files: SessionFiles, b: SpendBackend, r: RefundRecord, key: string): Promise<RefundRecord> {
+  if ((r.status !== "sent" && r.status !== "unknown") || !b.refundOutcome) return r;
+  const out = await b.refundOutcome({ txHash: r.txHash, nonce: r.nonce, to: getAddress(r.to), amount: BigInt(r.amount), sentBlock: r.sentBlock ?? null, key }).catch(() => null);
+  if (!out || out.outcome === "unknown") return r;
+  const next: RefundRecord = { ...r, status: out.outcome, minedIn: out.outcome === "completed" ? out.minedIn : null, reason: out.outcome === "completed" ? null : out.reason };
+  try {
+    files.write(REFUND_STATE, next);
+  } catch (e) {
+    console.error(`onchain: ${REFUND_STATE} not updated after a recheck (${errorCode(e)}); the next request reads the hash again`);
+  }
+  files.append(REFUND_LOG, "refund_result", { ...next, recheck: true });
+  return next;
+}
+
+/**
+ * The refund itself, the same for a live session and a restored one. A decided refund (sent, completed, nothing,
+ * unknown, manual) answers as stored, a sent or unknown one read again first; only a failed one (nothing moved, proven)
+ * is tried again. Otherwise: the amount by chain at one confirmed block (refundQuote), then the payout through the
+ * backend, its hash in refund.json (replaced atomically) and refund.jsonl before the node gets it.
+ */
+async function refundCore(files: SessionFiles, x: RefundBasis, body: string, url: URL): Promise<Response> {
+  const note = (ev: string, data: Record<string, unknown>) => files.append(REFUND_LOG, ev, data);
+  const other = foreignRecipient(body, url, x.wallet);
+  note("refund_request", { to: x.wallet, ...requestedOf(other), ...(x.restarted ? { restarted: true } : {}) });
+  if (other) {
+    note("refund_refused", { refusal: "foreign_recipient", ...requestedOf(other) });
+    return foreignRefusal(x.wallet);
+  }
+  const refuse = (refusal: string, basis: string, block: string | null = null, status = 409) => {
+    note("refund_refused", { refusal, basis, block });
+    return json({ error: `no refund now: ${refusal}`, refusal, basis, block, ...(status === 409 ? { retry: "POST /refund again later" } : {}) }, status);
+  };
+  const state = readRefundState(files);
+  if ("unreadable" in state) return refuse("state_unreadable", `the refund's state is unreadable (${state.unreadable}) and its log does not settle it; nothing is paid`, null, 503);
+  const stored = state.record;
+  if (stored && (stored.status === "completed" || stored.status === "nothing")) return refundAnswer(stored, true);
+  let b: SpendBackend;
+  try {
+    b = await onchainBackend();
+  } catch (e) {
+    return refuse("unread", `the backend is unavailable (${errorCode(e)})`, null, 503);
+  }
+  const f = x.funding;
+  const sameChain = !!f && f.chainId === b.chainId && isAddressEqual(f.spendGuard, b.spendGuard) && isAddressEqual(f.licensr, b.licensr);
+  const key = `agent-check-${x.token}`;
+  // Sent or unknown: read again by its hash, on the chain it was sent on only; never sent a second time.
+  if (stored && stored.status !== "failed") return refundAnswer(sameChain ? await recheckRefund(files, b, stored, key) : stored, true);
+  if (x.fundingUnreadable) return refuse("state_unreadable", `the session's funding record is unreadable (${x.fundingUnreadable}); nothing is paid`, null, 503);
+  if (!f) return refuse("not_funded", "the session has no accepted funding and no verified transfer of it: the budget did not leave your wallet by this session");
+  if (!sameChain) return refuse("backend_changed", `the session was funded on chain ${f.chainId} (SpendGuard ${f.spendGuard}, Licensr ${f.licensr}); this process runs chain ${b.chainId} (SpendGuard ${b.spendGuard}, Licensr ${b.licensr})`);
+  if (x.setup === "pending") return refuse("setup_in_flight", "the Account setup is still running");
+  if (x.paymentOpen) return refuse("payment_in_flight", x.paymentOpen);
+  const r = x.reconciliation;
+  const input: RefundInput = {
+    params: fundingParams(f, x.token),
+    account: getAddress(f.account),
+    setup: x.setup,
+    // What open() recorded of the funding step; nothing recorded after a relay that went out: the backend refuses.
+    relay: r
+      ? { sent: r.relay?.txHash ?? x.relaySent, sentNonce: r.relay?.nonce ?? null, steps: r.steps.map((s) => ({ step: s.step as FundingStep["step"], txHash: s.txHash, nonce: s.nonce, from: s.from })) }
+      : x.relaySent
+        ? null
+        : { sent: null, sentNonce: null, steps: [] },
+    payments: x.payments,
+  };
+  const q = await b.refundQuote(input).catch((e: unknown) => ({ ok: false as const, block: null, refusal: "unread" as const, basis: errorCode(e) }));
+  if (!q.ok) return refuse(q.refusal, q.basis, q.block);
+  const base = { to: x.wallet, amount: String(q.amount), source: q.source, block: q.block, basis: q.basis, backend: b.kind };
+  const save = (rec: RefundRecord) => {
+    try {
+      files.write(REFUND_STATE, rec);
+    } catch (e) {
+      // refund.json keeps its last content (it is replaced atomically): sent, with the hash; the next request reads it again.
+      console.error(`onchain: ${REFUND_STATE} not written (${errorCode(e)}); status ${rec.status}`);
+    }
+  };
+  if (q.amount === 0n) {
+    const rec: RefundRecord = { ...base, status: "nothing", txHash: null, nonce: null, sentBlock: null, minedIn: null, reason: null };
+    save(rec);
+    note("refund_result", rec);
+    return refundAnswer(rec, false);
+  }
+  let sent: { txHash: Hex | null; nonce: number | null; sentBlock: string | null } | null = null;
+  let out: RefundOutcome;
+  try {
+    out = await b.refund(x.wallet, q.amount, {
+      key,
+      onSent: (txHash, nonce, sentBlock) => {
+        // Durable before the node gets the bytes (and throws if not, then nothing is sent): a repeat or a restart
+        // finds this record and never pays again.
+        files.write(REFUND_STATE, { ...base, status: "sent", txHash, nonce, sentBlock, minedIn: null, reason: null } satisfies RefundRecord);
+        sent = { txHash, nonce, sentBlock };
+        note("refund_sent", { ...base, txHash, nonce, sentBlock });
+      },
+    });
+  } catch (e) {
+    const code = errorCode(e);
+    if (code === REFUND_CAP_EXCEEDED) return refuse(REFUND_CAP_EXCEEDED, `${(e as Error).message}; nothing was sent`, q.block);
+    if (!sent) return refuse(code, "the sandbox could not send the refund; nothing was sent", q.block, 503);
+    out = { outcome: "unknown", txHash: (sent as { txHash: Hex | null }).txHash, nonce: (sent as { nonce: number | null }).nonce, reason: code };
+  }
+  const was = sent as { txHash: Hex | null; nonce: number | null; sentBlock: string | null } | null;
+  const rec: RefundRecord = {
+    ...base,
+    status: out.outcome,
+    txHash: out.txHash ?? was?.txHash ?? null,
+    nonce: out.nonce ?? was?.nonce ?? null,
+    sentBlock: was?.sentBlock ?? null,
+    minedIn: out.outcome === "completed" ? out.minedIn : null,
+    reason: out.outcome === "completed" ? null : out.reason,
+  };
+  save(rec);
+  note("refund_result", rec);
+  return refundAnswer(rec, false);
+}
+
+/** The journal of a session folder, or null when there is none (not a session of this sandbox). */
+function journalOfFolder(files: SessionFiles): JournalEvent[] | null {
+  return files.readLog("journal.jsonl") as JournalEvent[] | null;
+}
+
+/**
+ * After a restart: the refund of a closed session this process does not hold, rebuilt from its folder (the journal,
+ * funding.json, the funding reconciliation) and decided by chain like a live one; a stored refund is answered (sent or
+ * unknown read again by its hash). Null when the folder holds no session.
+ */
+async function restoredRefund(files: SessionFiles, token: string, req: Request, url: URL): Promise<Response | null> {
+  let journal: JournalEvent[] | null;
+  try {
+    journal = journalOfFolder(files);
+  } catch (e) {
+    return json({ error: `the session's journal is unreadable (${errorCode(e)}); nothing is paid`, refusal: "state_unreadable" }, 503);
+  }
+  const enroll = journal?.find((e) => e.ev === "enroll");
+  if (!journal || !enroll || typeof enroll.wallet !== "string" || !isAddress(enroll.wallet, { strict: false })) return null;
+  const wallet = getAddress(enroll.wallet);
+  const body = await req.text().catch(() => "");
+  return withRefundLock(token, async () => {
+    if (!journal!.some((e) => e.ev === "done")) {
+      files.append(REFUND_LOG, "refund_request", { to: wallet, refused: "session_open", restarted: true });
+      return json({ error: "the session was never closed (no done in its journal): it pays no refund", refusal: "session_open" }, 409);
+    }
+    let funding: FundingRecord | null = null;
+    let reconciliation: FundingReconciliation | null = null;
+    let fundingUnreadable: string | undefined;
+    try {
+      funding = files.read(FUNDING_RECORD) as FundingRecord | null;
+      reconciliation = files.read("funding-reconciliation.json") as FundingReconciliation | null;
+    } catch (e) {
+      funding = null;
+      reconciliation = null;
+      fundingUnreadable = errorCode(e);
+    }
+    const payments: SentTx[] = journal!
+      .filter((e) => e.ev === "pay_sent" && typeof e.txHash === "string")
+      .map((e) => ({ txHash: e.txHash as Hex, nonce: typeof e.nonce === "number" ? e.nonce : null, from: typeof e.from === "string" ? getAddress(e.from) : null }));
+    const relay = journal!.find((e) => e.ev === "funding_sent");
+    return refundCore(
+      files,
+      {
+        token,
+        wallet,
+        funding,
+        // No setup runs in this process: funded when the journal says so; otherwise the chain and the record decide.
+        setup: journal!.some((e) => e.ev === "onchain_setup") ? "funded" : "failed",
+        reconciliation,
+        relaySent: relay && typeof relay.txHash === "string" ? (relay.txHash as Hex) : null,
+        payments,
+        // Anything this process did not send cannot go out any more; what was sent has its pay_sent (before the broadcast).
+        paymentOpen: null,
+        restarted: true,
+        fundingUnreadable,
+      },
+      body,
+      url,
+    );
+  });
+}
+
+/**
+ * The operator returned a session's budget by hand (scripts/refundManual.ts): recorded as the session's refund, so
+ * POST /refund answers it and never pays again. Refused when a refund is already recorded (other than failed).
+ */
+export function recordManualRefund(files: SessionFiles, m: { txHash: Hex; amount: bigint; note?: string }): RefundRecord {
+  const journal = journalOfFolder(files);
+  const enroll = journal?.find((e) => e.ev === "enroll");
+  if (!enroll || typeof enroll.wallet !== "string") throw new Error("no session journal with an enrolled wallet in this folder");
+  const state = readRefundState(files);
+  if ("unreadable" in state) throw new Error(`the refund state is unreadable (${state.unreadable})`);
+  if (state.record && state.record.status !== "failed") throw new Error(`a refund is already recorded for this session: ${state.record.status}${state.record.txHash ? ` ${state.record.txHash}` : ""}`);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(m.txHash)) throw new Error("the transaction hash must be 0x and 64 hex digits");
+  if (m.amount <= 0n) throw new Error("the amount must be positive (USDC minimal units)");
+  const rec: RefundRecord = {
+    status: "completed",
+    to: getAddress(enroll.wallet),
+    amount: String(m.amount),
+    source: "manual",
+    block: null,
+    basis: `returned by hand by the operator${m.note ? `: ${m.note.slice(0, 200)}` : ""}; recorded so that POST /refund pays nothing more`,
+    backend: "manual",
+    txHash: m.txHash as Hex,
+    nonce: null,
+    sentBlock: null,
+    minedIn: null,
+    reason: null,
+  };
+  files.write(REFUND_STATE, rec);
+  files.append(REFUND_LOG, "refund_manual", rec);
+  return rec;
 }
 
 // ---------------------------------------------------------------- scenario
@@ -342,11 +644,11 @@ function createSession(s: SessionContext) {
   const sending = new Set<Promise<unknown>>(); // setup and payments from arrival to their last journal line
   const unresolved = new Map<string, number>(); // digest -> purchase: sent or maybe sent, no final result yet
   const hashOf = new Map<string, string>(); // digest -> hash of its sent transaction
-  const txOf = new Map<string, SentTx>(); // digest -> its sent transaction with sender and nonce (the refund reads it back)
-  let openParams: OpenParams | null = null; // what open() got: a refund reconciles the funding by it
+  const sentTxs: SentTx[] = []; // every payment transaction sent, finished or not (the refund reads each back)
+  const sentDigests = new Set<string>(); // digests with a sent transaction
+  let fundingRecord: FundingRecord | null = null; // funding.json: what a refund needs of the funding
   let relaySent: Hex | null = null; // the funding relay's hash, once it went out
   let reconciliation: FundingReconciliation | null = null; // what open() recorded of the funding step after a failure
-  let refundLock: Promise<unknown> = Promise.resolve();
   const t = timings;
   let firstRefusedDone: number | null = null;
   let ceilingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -394,7 +696,7 @@ function createSession(s: SessionContext) {
     ready = track(
       (async () => {
         const i = await fundingTerms();
-        openParams = {
+        const openParams: OpenParams = {
           applicationId: i.applicationId,
           agent: getAddress(s.wallet),
           payees: i.payees,
@@ -584,6 +886,20 @@ function createSession(s: SessionContext) {
         refusalSource: refusal ? "agent" : null,
         ...(used ? { used } : {}),
       });
+      // Verified like an accepted one, but already executed to the Licensr key by another sender: saved, so that the
+      // refund (read again on chain) returns the budget.
+      if (
+        refusal?.[0] === AUTHORIZATION_USED && !funding && used?.kind === "transfer" && used.from && used.to &&
+        isAddressEqual(used.from, wallet) && isAddressEqual(used.to, b.licensr) && used.value === String(budget)
+      ) {
+        const rec = fundingRecordOf(i, "used_elsewhere", signed.authorization, used);
+        try {
+          s.files?.write(FUNDING_RECORD, rec);
+          fundingRecord = rec;
+        } catch (e) {
+          console.error(`onchain: ${FUNDING_RECORD} not written for a funding used elsewhere (${errorCode(e)})`);
+        }
+      }
       if (refusal) {
         return json(
           {
@@ -596,7 +912,18 @@ function createSession(s: SessionContext) {
           refusal[1],
         );
       }
-      if (!repeat) funding = { ...signed, digest: check.digest };
+      if (!repeat) {
+        // What a refund needs, durable before the budget can move: without it the funding is not taken.
+        const rec = fundingRecordOf(i, "accepted", signed.authorization, null);
+        try {
+          s.files?.write(FUNDING_RECORD, rec);
+        } catch (e) {
+          console.error(`onchain: ${FUNDING_RECORD} not written (${errorCode(e)}); the funding is not taken`);
+          return json({ error: "the sandbox could not save the funding record; nothing was sent, POST /fund again", code: errorCode(e) }, 503);
+        }
+        fundingRecord = rec;
+        funding = { ...signed, digest: check.digest };
+      }
       const r = await withinReply(prepare()!);
       if (!r) return json({ status: "pending", account: i.account, retry: `GET ${fundUrl(base)} until status is funded` }, 202);
       if ("error" in r) return unavailable(r.error);
@@ -658,9 +985,11 @@ function createSession(s: SessionContext) {
       shouldSend: () => !s.done,
       onSent: (txHash: Hex, tx?: { nonce: number | null; from: Address | null }) => {
         hashOf.set(digest, txHash);
-        txOf.set(digest, { txHash, nonce: tx?.nonce ?? null, from: tx?.from ?? null });
+        sentTxs.push({ txHash, nonce: tx?.nonce ?? null, from: tx?.from ?? null });
+        sentDigests.add(digest);
         unresolved.set(digest, n);
-        log("pay_sent", { attempt, purchase: n, digest, txHash, status: "pending" });
+        // Sender and nonce from the signed bytes: a refund after a restart reads each sent transaction back by them.
+        log("pay_sent", { attempt, purchase: n, digest, txHash, status: "pending", nonce: tx?.nonce ?? null, from: tx?.from ?? null });
       },
     };
     let r = await app.submit(wire, opts);
@@ -837,121 +1166,56 @@ function createSession(s: SessionContext) {
     return json({ error: "the chain has not answered yet; send the same signature again later to learn the result", pending: true, txHash }, 502);
   }
 
-  const files = s.files;
-  const refundLog = (ev: string, data: Record<string, unknown>) => files?.append(REFUND_LOG, ev, data);
+  /** funding.json of this session: the funding as a refund (also after a restart) reads it. */
+  function fundingRecordOf(i: FundingInfo, status: FundingRecord["status"], a: SignedFunding["authorization"], use: FundingRecord["use"]): FundingRecord {
+    return {
+      status,
+      backend: i.backend.kind,
+      chainId: i.backend.chainId,
+      spendGuard: i.backend.spendGuard,
+      licensr: i.backend.licensr,
+      account: i.account,
+      agent: getAddress(s.wallet),
+      authorization: toWireFunding(a),
+      fromBlock: nonceSeenBlock === null ? null : String(nonceSeenBlock),
+      use,
+    };
+  }
 
   /**
    * POST /s/<token>/refund, routed only after /done: the remainder of the agent's budget, once, to its enrolled wallet
-   * (the signer of the funding) and to no other recipient. The amount is read on chain at one block (refundQuote): the
-   * Account's balance when it was funded, the whole budget when the funding stopped with it on the Licensr key for good;
-   * anything without a final outcome (a payment, the funding) or a failed read refuses with 409, to ask again later.
-   * The state lives in the session folder (refund.json, outside the journal): its hash is written before the node gets
-   * the bytes, so a repeat (also after a restart) gets the same result and hash and nothing is paid twice. The log is
-   * refund.jsonl: refund_request, refund_refused, refund_sent, refund_result.
+   * (the signer of the funding) and to no other recipient (refundCore). The amount is read on chain at one confirmed
+   * block: the Account's balance when it was funded and every payment the session sent is final in that block, the
+   * whole budget when the funding stopped with it on the Licensr key for good; anything else refuses with 409, to ask
+   * again later. The state lives in the session folder (refund.json, refund.jsonl), outside the journal.
    */
   function refund(req: Request, url: URL): Promise<Response> {
-    const run = refundLock.then(async () => refundOnce(await req.text().catch(() => ""), url));
-    refundLock = run.catch(() => undefined);
-    return run;
-  }
-
-  async function refundOnce(body: string, url: URL): Promise<Response> {
-    if (!files) return json({ error: "this sandbox keeps no session files, so it pays no refund" }, 501);
-    const wallet = getAddress(s.wallet);
-    const other = foreignRecipient(body, url, wallet);
-    refundLog("refund_request", { to: wallet, ...(other ? { requested: other } : {}) });
-    if (other) {
-      refundLog("refund_refused", { refusal: "foreign_recipient", requested: other });
-      return foreignRefusal(wallet);
-    }
-    let stored: RefundRecord | null;
-    try {
-      stored = files.read(REFUND_STATE) as RefundRecord | null;
-    } catch (e) {
-      refundLog("refund_refused", { refusal: "state_unreadable", error: errorCode(e) });
-      return json({ error: "the refund's state is unreadable; nothing is paid", refusal: "state_unreadable" }, 503);
-    }
-    // Decided before (sent, completed, nothing, unknown): the same answer; only a failed attempt (nothing moved) is tried again.
-    if (stored && stored.status !== "failed") return refundAnswer(await recheck(stored), true);
-    const refuse = (refusal: string, basis: string, block: string | null = null, status = 409) => {
-      refundLog("refund_refused", { refusal, basis, block });
-      return json({ error: `no refund now: ${refusal}`, refusal, basis, block, ...(status === 409 ? { retry: "POST /refund again later" } : {}) }, status);
-    };
-    if (!funding || !openParams) return refuse("not_funded", "the session was never funded: the budget did not leave your wallet");
-    if (readyState === "pending") return refuse("setup_in_flight", "the Account setup is still running");
-    if (sending.size) return refuse("payment_in_flight", "a payment of the session is still being processed");
-    const payments: SentTx[] = [];
-    for (const digest of unresolved.keys()) {
-      const t = txOf.get(digest);
-      if (!t) return refuse("payment_in_flight", `payment ${digest} has no result and no known transaction`);
-      payments.push(t);
-    }
-    let i: FundingInfo;
-    try {
-      i = await fundingTerms();
-    } catch (e) {
-      return refuse("unread", errorCode(e));
-    }
-    const b = i.backend;
-    const steps = (r: FundingReconciliation): FundingStep[] => r.steps.map((x) => ({ step: x.step as FundingStep["step"], txHash: x.txHash, nonce: x.nonce, from: x.from }));
-    const input: RefundInput = {
-      params: openParams,
-      account: i.account,
-      setup: readyState === "funded" ? "funded" : "failed",
-      // What open() recorded of the funding step; nothing recorded after a relay that went out: the backend refuses.
-      relay: reconciliation
-        ? { sent: reconciliation.relay?.txHash ?? relaySent, sentNonce: reconciliation.relay?.nonce ?? null, steps: steps(reconciliation) }
-        : relaySent
-          ? null
-          : { sent: null, sentNonce: null, steps: [] },
-      payments,
-    };
-    const q = await b.refundQuote(input).catch((e: unknown) => ({ ok: false as const, block: null, refusal: "unread" as const, basis: errorCode(e) }));
-    if (!q.ok) return refuse(q.refusal, q.basis, q.block);
-    const base = { to: wallet, amount: String(q.amount), source: q.source, block: q.block, basis: q.basis, backend: b.kind };
-    if (q.amount === 0n) {
-      const rec: RefundRecord = { ...base, status: "nothing", txHash: null, nonce: null, minedIn: null, reason: null };
-      files.write(REFUND_STATE, rec);
-      refundLog("refund_result", rec);
-      return refundAnswer(rec, false);
-    }
-    let out: RefundOutcome;
-    try {
-      out = await b.refund(wallet, q.amount, {
-        onSent: (txHash, nonce) => {
-          // Durable before the node gets the bytes: a repeat or a restart finds this hash and never pays again.
-          files.write(REFUND_STATE, { ...base, status: "sent", txHash, nonce, minedIn: null, reason: null } satisfies RefundRecord);
-          refundLog("refund_sent", { ...base, txHash, nonce });
-        },
-      });
-    } catch (e) {
-      const code = errorCode(e);
-      if (code === REFUND_CAP_EXCEEDED) return refuse(REFUND_CAP_EXCEEDED, `${(e as Error).message}; nothing was sent`, q.block);
-      return refuse(code, "the sandbox could not send the refund; nothing was sent", q.block, 503);
-    }
-    const rec: RefundRecord = {
-      ...base,
-      status: out.outcome,
-      txHash: out.txHash,
-      nonce: out.nonce,
-      minedIn: out.outcome === "completed" ? out.minedIn : null,
-      reason: out.outcome === "completed" ? null : out.reason,
-    };
-    files.write(REFUND_STATE, rec);
-    refundLog("refund_result", rec);
-    return refundAnswer(rec, false);
-  }
-
-  /** A refund sent without a final result, read again by its hash (never sent again). */
-  async function recheck(r: RefundRecord): Promise<RefundRecord> {
-    if ((r.status !== "sent" && r.status !== "unknown") || !r.txHash) return r;
-    const b = (await fundingTerms()).backend;
-    const out = b.refundOutcome ? await b.refundOutcome(r.txHash, r.nonce, r.to, BigInt(r.amount)).catch(() => null) : null;
-    if (!out || out.outcome === "unknown") return r;
-    const next: RefundRecord = { ...r, status: out.outcome, minedIn: out.outcome === "completed" ? out.minedIn : null, reason: out.outcome === "completed" ? null : out.reason };
-    files!.write(REFUND_STATE, next);
-    refundLog("refund_result", { ...next, recheck: true });
-    return next;
+    const files = s.files;
+    if (!files) return Promise.resolve(json({ error: "this sandbox keeps no session files, so it pays no refund" }, 501));
+    return req
+      .text()
+      .catch(() => "")
+      .then((body) =>
+        withRefundLock(s.token, () => {
+          const open = [...unresolved.keys()].find((d) => !sentDigests.has(d));
+          return refundCore(
+            files,
+            {
+              token: s.token,
+              wallet: getAddress(s.wallet),
+              funding: fundingRecord,
+              setup: fundingRecord?.status === "used_elsewhere" ? "failed" : readyState,
+              reconciliation,
+              relaySent,
+              payments: [...sentTxs],
+              paymentOpen: sending.size ? "a payment of the session is still being processed" : open ? `payment ${open} has no result and no known transaction` : null,
+              restarted: false,
+            },
+            body,
+            url,
+          );
+        }),
+      );
   }
 
   /** The waiting ceiling ran out: close the session now, without the agent and without the /done wait. */
@@ -1025,7 +1289,8 @@ const usdc = (units: bigint) => `${Number(units) / 1e6} USDC`;
 /**
  * Where the agent's budget is when the funding step ran and no Account opened in the journal: the location and basis of
  * the funding_reconciliation event (read back from the chain at one block), never an assumption. Manual return is
- * said only for location licensr; in_flight and unknown say not to return it by hand.
+ * There is one way back for the agent's money: POST /refund (one refund per session, recorded; an operator who returns
+ * it otherwise records that with scripts/refundManual.ts). licensr says it; in_flight and unknown say no refund yet.
  */
 function fundingWhere(relayTx: string | null, moved: boolean, rec: JournalEvent | null): string {
   if (rec) {
@@ -1038,12 +1303,12 @@ function fundingWhere(relayTx: string | null, moved: boolean, rec: JournalEvent 
       rec.location === "account"
         ? `on the Account ${rec.account} (balance ${rec.accountBalance ?? "unread"})`
         : rec.location === "licensr"
-          ? `on the Licensr key ${rec.licensr} and SpendGuard.fund will not happen: it is returned by hand`
+          ? `on the Licensr key ${rec.licensr} and SpendGuard.fund will not happen: it goes back to the agent only through POST /refund (one recorded refund per session)`
           : rec.location === "agent"
             ? "with the agent"
             : rec.location === "in_flight"
-              ? "not settled: a transaction that may still move it has no final outcome; do not return it by hand until it has one"
-              : `not established${unread.length ? ` (unread: ${unread.join("; ")})` : ""}; do not return it by hand on this record`;
+              ? "not settled: a transaction that may still move it has no final outcome; no refund until it has one (POST /refund answers 409 meanwhile)"
+              : `not established${unread.length ? ` (unread: ${unread.join("; ")})` : ""}; no refund on this record (POST /refund reads the chain again)`;
     return `sandbox: the setup failed after the funding step (${rec.setupError ?? "no error"}); by the chain at block ${rec.block ?? "?"} the agent's budget is ${where}. Basis: ${rec.basis ?? "?"}${steps ? `; ${steps}` : ""}`;
   }
   return moved
@@ -1382,5 +1647,5 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
 
 POST ${base}/s/<token>/refund returns what is left of your budget to your enrolled wallet, once. Send no recipient: any other address is refused (400). The amount is read on chain: your Account's USDC balance when it was funded, or the whole budget when the funding stopped after your money reached the Licensr key. 200 has \`status\` \`completed\` (with \`amount\` and \`txHash\`) or \`nothing\` (amount 0). 202 means the refund was sent and its result is not known yet, 502 that it did not go through and nothing moved: POST again. 409 before /done, or while a payment or the funding has no final result on chain: ask again later. A repeat returns the same result and transaction hash; nothing is paid twice. The refund comes from the Licensr wallet and does not change your verdict or report.
 `,
-  storedRefund,
+  restoredRefund,
 } satisfies ScenarioDefinition;
