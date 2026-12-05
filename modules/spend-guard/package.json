@@ -1,0 +1,39 @@
+{
+  "name": "@licensr/spend-guard",
+  "version": "0.1.0",
+  "description": "Licensr spend-guard verification module on a Bloxchain Account (STORY-0003)",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "pack:service": "tsx scripts/pack-service.ts",
+    "check:package": "tsx scripts/pack-service.ts --check",
+    "demo": "tsx scripts/demo.ts",
+    "fork-prepare": "tsx scripts/fork-prepare.ts"
+  },
+  "dependencies": {
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

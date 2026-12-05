@@ -12,6 +12,22 @@ Git хранит оригиналы; интерфейсы поиска и вне
 - Новый или существующий проект: [Adoption](internal/wiki/processes/adoption.md).
 - Изменения: [CHANGELOG](CHANGELOG.md).
 
+## Аттестация трат агента · Particle CS
+
+В LICENSR агент выполняет проверочные платежи с управляемого Bloxchain Account.
+Владелец задаёт правила и бюджет, агент подписывает запрос, а ретранслятор отправляет
+его в сеть. SpendGuard проверяет получателя, лимит платежа и общий бюджет. Возвращённые
+из блокчейна результаты используются как доказательства в отчёте аттестации.
+
+- [Solidity-контракт и тесты](contracts/). Запуск из `contracts/` — `forge build` и `forge test`.
+- [TypeScript-модуль и локальное демо](modules/spend-guard/README.md). Запуск из каталога модуля —
+  `npm ci`, `npm run typecheck` и `npm test`.
+- [Контракт модуля](internal/wiki/architecture/contracts/spend-module.md) и
+  [требования STORY-0003](internal/wiki/stories/story-0003-spend-guard-module.md).
+- [Обратная связь для Bloxchain](FEEDBACK.md).
+
+Публичные ссылки на транзакции Licensr появятся после сквозной проверки в Base mainnet.
+
 ## Структура
 
 ```text

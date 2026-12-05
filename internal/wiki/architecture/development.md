@@ -44,6 +44,16 @@
 Ограничение: ESM-сборка EAS SDK 2.10 не грузится в чистом Node ESM (именованный импорт из lodash),
 поэтому SDK подключается через CommonJS-сборку в `src/sdk.ts`.
 
+## Модуль финансовых ограничений
+
+[STORY-0003](../stories/story-0003-spend-guard-module.md) использует Bloxchain Account и SpendGuard.
+Контракт собирается из `contracts/` командами `forge build` и `forge test --offline`.
+Компилятор Solidity 0.8.30 должен быть установлен до запуска тестов без сети.
+
+Код TypeScript проверяется из `modules/spend-guard/` через `npm ci`, `npm run typecheck`
+и `npm test`. Локальный сквозной сценарий работает в Anvil на форке Base с одноразовыми
+ключами. Команды запуска и необходимые настройки описаны в README модуля.
+
 Проверки docs: `python3 scripts/docs_check.py check`.
 Проверки scripts: `python3 -m unittest discover -s tests -v`.
 Проектные команды и ограничения хранятся здесь, не копируются в CLAUDE.md.
