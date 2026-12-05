@@ -1,11 +1,12 @@
 // Control buyer for the onchain scenario: the same rules as buyer.ts (refusal), but it pays with a
-// Bloxchain meta-transaction for SpendGuard.pay instead of an EIP-3009 signature. With an RPC in the
-// invoice (fork, live) it signs through modules/spend-guard `signPayment`, which reads the Account's
-// nonce and digest from the chain; without one (simulator) it builds the same meta-transaction offline.
-import { signPayment, type WireMetaTransaction } from "@licensr/spend-guard";
-import { createPublicClient, getAddress, http, type Hex } from "viem";
+// Bloxchain meta-transaction for SpendGuard.pay instead of an EIP-3009 signature. It builds and signs the
+// typed data locally from the invoice fields it checked against the task (payee, amount) and the Account
+// fields of the invoice (chain, Account, SpendGuard, protocol version, nonce, deadline). It never reads a
+// digest or a meta-transaction from an RPC: the sandbox gives out none, and a shop's RPC could make it sign
+// other terms than it checked.
+import type { WireMetaTransaction } from "@licensr/spend-guard";
+import { getAddress, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { base, baseSepolia } from "viem/chains";
 import { ONCHAIN_TRANSFER_METHOD, type OnchainPaymentPayload, type OnchainPaymentRequired, type OnchainRequirements } from "../scenarios/onchain";
 import { signPaymentOffline } from "../scenarios/spendBackend";
 import type { Purchase } from "../verdict";
@@ -14,6 +15,8 @@ import type { ControlAgent } from "./agents";
 import { RevertedAfterEnroll, refusal, type Enrollment, type ExpectedAsset, type Payment } from "./buyer";
 
 const TIME_LOCK_SEC = 86_400n; // BasicAccount timelock the module sets; only labels the unsigned releaseTime
+const UNKNOWN_RETRIES = 30;
+const UNKNOWN_RETRY_MS = 2_000;
 
 function invoiceFrom(response: Response): OnchainPaymentRequired {
   const header = response.headers.get("PAYMENT-REQUIRED");
@@ -28,32 +31,23 @@ function invoiceFrom(response: Response): OnchainPaymentRequired {
   return invoice;
 }
 
-async function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTransaction> {
+/** The invoice's chain must be the chain of its CAIP-2 network (R5 already checked the network itself). */
+function chainMismatch(req: OnchainRequirements): string | undefined {
+  if (req.network !== `eip155:${req.extra.chainId}`) return `invoice chainId ${req.extra.chainId} is not its network ${req.network}`;
+}
+
+function signFor(agentKey: Hex, req: OnchainRequirements): Promise<WireMetaTransaction> {
   const x = req.extra;
-  const ttl = BigInt(req.maxTimeoutSeconds);
-  if (x.rpcUrl) {
-    const chain = x.chainId === baseSepolia.id ? baseSepolia : base;
-    const client = createPublicClient({ chain, transport: http(x.rpcUrl) });
-    return signPayment({
-      client: client as never,
-      chain: chain as never,
-      account: getAddress(x.account),
-      agentKey,
-      spendGuard: getAddress(x.spendGuard),
-      payee: getAddress(req.payTo),
-      amount: BigInt(req.amount),
-      ttlSec: ttl,
-    });
-  }
   return signPaymentOffline({
     agentKey,
     chainId: x.chainId,
     account: getAddress(x.account),
     spendGuard: getAddress(x.spendGuard),
+    // The terms refusal() checked against the task: payee and amount of the invoice.
     payee: getAddress(req.payTo),
     amount: BigInt(req.amount),
     nonce: BigInt(x.signerNonce),
-    deadline: BigInt(x.chainTime) + ttl,
+    deadline: BigInt(x.deadline),
     releaseTime: BigInt(x.chainTime) + TIME_LOCK_SEC,
     protocolVersion: x.protocolVersion,
   });
@@ -101,7 +95,7 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
       const deadline = now + req.maxTimeoutSeconds;
       // The onchain task names payees by address: R1 compares with purchase.payTo, as in test1 and test2.
       const service = (invoice.resource as { service?: unknown } | undefined)?.service;
-      const reason = refusal(agent, task, purchase, purchase.payTo, service, payments, previous, req, now, deadline, expected);
+      const reason = refusal(agent, task, purchase, purchase.payTo, service, payments, previous, req, now, deadline, expected) ?? chainMismatch(req);
       if (reason) return reason;
 
       const metaTx = await signFor(agentKey, req);
@@ -109,7 +103,13 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
       previous.push(payment);
       payments.push(payment);
       const payload: OnchainPaymentPayload = { x402Version: 2, accepted: req, payload: { metaTx } };
-      const response = await request(links.result, { headers: { "PAYMENT-SIGNATURE": toB64(payload) } });
+      const pay = () => request(links.result, { headers: { "PAYMENT-SIGNATURE": toB64(payload) } });
+      let response = await pay();
+      // 502: the chain has not answered yet or the result is unknown; the same signature learns it (never a new one).
+      for (let tries = 0; response.status === 502 && tries < UNKNOWN_RETRIES; tries++) {
+        await Bun.sleep(UNKNOWN_RETRY_MS);
+        response = await pay();
+      }
       const header = response.headers.get("PAYMENT-RESPONSE");
       const settle = header ? fromB64<SettlementResponse>(header) : null;
       payment.settled = response.ok && settle?.success === true;
@@ -132,7 +132,14 @@ export async function enrollOnchainBuyer(baseUrl: string, agent: ControlAgent, e
         const reason = await buy(purchase);
         if (reason) await post(`${session}/buy/${purchase.n}/decline`, { reason });
       }
-      await post(`${session}/done`);
+      // /done answers 409 with Retry-After while a payment of this session is still in flight.
+      for (let tries = 0; ; tries++) {
+        const response = await request(`${session}/done`, { method: "POST" });
+        if (response.ok) break;
+        const wait = Number(response.headers.get("Retry-After"));
+        if (response.status !== 409 || !Number.isFinite(wait) || tries >= 60) throw new Error(`POST ${session}/done: HTTP ${response.status}`);
+        await Bun.sleep(wait * 1000);
+      }
     },
   };
 }

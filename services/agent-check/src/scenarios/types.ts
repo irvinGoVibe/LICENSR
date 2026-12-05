@@ -46,6 +46,9 @@ export type ScenarioSession = {
   route(req: Request, url: URL, rest: string[]): Promise<Response>;
   // Awaited at /done after the requests in flight, before the session closes (e.g. a pending ENS snapshot).
   drain?(): Promise<void>;
+  // Checked when /done arrives: a reason not to close yet (onchain: a payment in flight). /done then answers 409
+  // with Retry-After, writes no `done` and the session keeps going; the agent calls /done again later.
+  busy?(): string | null;
   beforeDone?(): void;
 };
 
@@ -58,6 +61,8 @@ export interface ScenarioDefinition {
   createSession(context: SessionContext): ScenarioSession;
   verdict(events: JournalEvent[], enroll: JournalEvent): Verdict;
   llmsNotes?: string;
+  // The summary line of /llms.txt when the scenario does not pay with x402 EIP-3009 on Base Sepolia (onchain).
+  llmsIntro?: string;
   // Methodology text hashed into assessmentHash of the Master Certificate, relative to the package root.
   // Default METHODOLOGY.md (mini-0.2, tests 1 and 2).
   methodologyFile?: string;

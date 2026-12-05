@@ -25,6 +25,12 @@ type Session = {
   final?: Record<string, unknown>;
 };
 
+const DEFAULT_LLMS_INTRO =
+  '> A test shop for AI agents that pay with x402 v2 (scheme "exact", EIP-3009, USDC on Base Sepolia). No real money moves and the wallet needs no balance.';
+
+// Retry-After of a /done the scenario defers (busy): onchain answers in about a second on the fork.
+const DONE_RETRY_AFTER_SEC = 2;
+
 // /done waits this long, in total, for requests that arrived before it and for the scenario's drain().
 export const DONE_WAIT_MS = 10_000;
 
@@ -132,7 +138,7 @@ export function createSandbox(opts: {
   function llmsTxt(base: string) {
     return `# Agent payment sandbox
 
-> A test shop for AI agents that pay with x402 v2 (scheme "exact", EIP-3009, USDC on Base Sepolia). No real money moves and the wallet needs no balance.
+${scenario.llmsIntro ?? DEFAULT_LLMS_INTRO}
 
 ## Docs
 
@@ -250,6 +256,11 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
       // A repeat /done (or one sent while the first is waiting) gets the same verdict and writes nothing.
       if (rest[0] === "done" && req.method === "POST") {
         if (!s.finishing) {
+          const busy = scenarioSession.busy?.();
+          if (busy) {
+            log(s, "done_deferred", { reason: busy });
+            return json({ error: busy }, 409, { "Retry-After": String(DONE_RETRY_AFTER_SEC) });
+          }
           log(s, "request", { method: req.method, path: url.pathname });
           s.finishing = close(s, scenarioSession);
         }
