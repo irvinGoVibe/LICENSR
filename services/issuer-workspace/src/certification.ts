@@ -1,11 +1,12 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import {
   createPublicClient, decodeAbiParameters, domainSeparator, encodeAbiParameters, getAddress, http, parseAbi,
-  parseAbiParameters, parseSignature, verifyTypedData, type Hex,
+  parseAbiParameters, parseEventLogs, parseSignature, TransactionReceiptNotFoundError, verifyTypedData, type Hex,
 } from "viem";
 import { base } from "viem/chains";
 import { ISSUER_RULES } from "../../agent-check/src/methodologyParams";
 import { SPENDING_RULES } from "../../agent-check/src/scenarios/spendingVerdict";
+import { addColumn } from "./db";
 import {
   canonicalJson, choice, conflict, hashAssessment, integer, invalid, RULE_IDS, sha256, string, WorkspaceError,
   type MethodologyParameters, type PackageManifest,
@@ -190,13 +191,26 @@ export function masterCriteria(parameters: MethodologyParameters): Criterion[] {
 
 export type ApiWrite = { uid: string; txHash: string };
 /**
- * `rejected`: the API refused with HTTP 4xx before sending a transaction.
- * `unknown`: timeout, network error, HTTP 5xx or an unreadable success: the record may exist on chain.
+ * `rejected`: a documented refusal of this route that the API returns before it sends a transaction.
+ * `unknown`: anything else (timeout, network error, HTTP 5xx, other or unreadable 4xx, a success without UID and
+ * transaction hash): the record may exist on chain.
  */
 export type ApiOutcome =
   | { kind: "ok"; value: ApiWrite }
   | { kind: "rejected"; status: number; code: string; message: string }
   | { kind: "unknown"; message: string };
+
+/**
+ * Error responses each route returns before it sends a transaction (services/certification/src/api.ts: `admin()`,
+ * body and field checks, `load()` of the accreditation, `checkParents()`, `checkIssuerSignature()`).
+ * `chain_unavailable` and every other response may follow a sent transaction.
+ */
+const REFUSALS_BEFORE_TRANSACTION: Record<string, Record<number, readonly string[]>> = {
+  "/accreditations": { 400: ["invalid_request"], 401: ["unauthorized"] },
+  "/master-certificates": {
+    400: ["invalid_request"], 403: ["invalid_signature", "issuer_not_accredited"], 404: ["not_found"], 422: ["parent_invalid"],
+  },
+};
 
 export class CertificationClient {
   readonly baseUrl: string;
@@ -252,11 +266,9 @@ export class CertificationClient {
       payload = null;
     }
     const error = (payload as { error?: { code?: unknown; message?: unknown } } | null)?.error;
-    if (response.status >= 400 && response.status < 500) {
-      return {
-        kind: "rejected", status: response.status,
-        code: this.clean(error?.code) || `http_${response.status}`, message: this.clean(error?.message) || "Request refused",
-      };
+    const code = typeof error?.code === "string" ? error.code : null;
+    if (code && typeof error?.message === "string" && REFUSALS_BEFORE_TRANSACTION[path]?.[response.status]?.includes(code)) {
+      return { kind: "rejected", status: response.status, code, message: this.clean(error.message) };
     }
     if (response.ok) {
       const { uid, txHash } = (payload ?? {}) as { uid?: unknown; txHash?: unknown };
@@ -265,17 +277,28 @@ export class CertificationClient {
       }
       return { kind: "unknown", message: `Certification API returned HTTP ${response.status} without a UID and transaction hash` };
     }
-    const code = this.clean(error?.code);
-    return { kind: "unknown", message: `Certification API returned HTTP ${response.status}${code ? ` ${code}` : ""}` };
+    return { kind: "unknown", message: `Certification API returned HTTP ${response.status}${code ? ` ${this.clean(code)}` : ""}` };
   }
+}
+
+function describe(outcome: ApiOutcome) {
+  if (outcome.kind === "ok") return `uid ${outcome.value.uid}, transaction ${outcome.value.txHash}`;
+  if (outcome.kind === "rejected") return `${outcome.code}: ${outcome.message}`;
+  return outcome.message;
 }
 
 // ---- Read-only access to EAS on Base ----
 
+/** Confirmations the API waits for on every write (services/certification/src/eas.ts). */
+export const CONFIRMATIONS = 3;
+
 export interface OnchainAttestation {
-  uid: string; schema: string; attester: string; recipient: string; refUID: string;
-  expirationTime: bigint; revocationTime: bigint; data: Hex;
+  uid: string; schema: string; attester: string; recipient: string; refUID: string; time: bigint;
+  expirationTime: bigint; revocationTime: bigint; revocable: boolean; data: Hex;
 }
+export interface AttestedEvent { contract: string; uid: string; schema: string; attester: string; recipient: string }
+export interface TransactionProof { hash: string; success: boolean; blockNumber: bigint; confirmations: number; events: AttestedEvent[] }
+export interface NonceState { nonce: bigint; blockNumber: bigint; blockTime: number }
 
 export interface EasReader {
   chainId(): Promise<number>;
@@ -284,6 +307,10 @@ export interface EasReader {
   domainSeparator(): Promise<string>;
   getNonce(address: string): Promise<bigint>;
   getAttestation(uid: string): Promise<OnchainAttestation | null>;
+  /** Receipt of a Base transaction with its `Attested` events and confirmations; null without a receipt. */
+  transaction(hash: string): Promise<TransactionProof | null>;
+  /** EAS nonce of the address and the timestamp of the same block, CONFIRMATIONS deep. */
+  confirmedNonce(address: string): Promise<NonceState>;
 }
 
 const EAS_ABI = parseAbi([
@@ -293,6 +320,7 @@ const EAS_ABI = parseAbi([
   "function getDomainSeparator() view returns (bytes32)",
   "function getAttestation(bytes32 uid) view returns ((bytes32 uid, bytes32 schema, uint64 time, uint64 expirationTime, uint64 revocationTime, bytes32 refUID, address recipient, address attester, bool revocable, bytes data))",
 ]);
+const ATTESTED_EVENT = parseAbi(["event Attested(address indexed recipient, address indexed attester, bytes32 uid, bytes32 indexed schemaUID)"]);
 
 export function viemEasReader(rpcUrl = DEFAULT_RPC_URL, easAddress = DEFAULT_EAS_ADDRESS): EasReader {
   const client = createPublicClient({ chain: base, transport: http(rpcUrl, { timeout: 15_000, retryCount: 1 }) });
@@ -312,9 +340,34 @@ export function viemEasReader(rpcUrl = DEFAULT_RPC_URL, easAddress = DEFAULT_EAS
       const a = await client.readContract({ address, abi: EAS_ABI, functionName: "getAttestation", args: [uid as Hex] });
       if (a.uid === ZERO_BYTES32) return null;
       return {
-        uid: a.uid, schema: a.schema, attester: a.attester, recipient: a.recipient, refUID: a.refUID,
-        expirationTime: a.expirationTime, revocationTime: a.revocationTime, data: a.data,
+        uid: a.uid, schema: a.schema, attester: a.attester, recipient: a.recipient, refUID: a.refUID, time: a.time,
+        expirationTime: a.expirationTime, revocationTime: a.revocationTime, revocable: a.revocable, data: a.data,
       };
+    },
+    async transaction(hash) {
+      let receipt;
+      try {
+        receipt = await client.getTransactionReceipt({ hash: hash as Hex });
+      } catch (error) {
+        if (error instanceof TransactionReceiptNotFoundError) return null;
+        throw error;
+      }
+      const head = await client.getBlockNumber();
+      const events = parseEventLogs({ abi: ATTESTED_EVENT, logs: receipt.logs, strict: true }).map(log => ({
+        contract: log.address, uid: log.args.uid, schema: log.args.schemaUID, attester: log.args.attester, recipient: log.args.recipient,
+      }));
+      return {
+        hash: receipt.transactionHash, success: receipt.status === "success", blockNumber: receipt.blockNumber,
+        confirmations: Number(head - receipt.blockNumber) + 1, events,
+      };
+    },
+    async confirmedNonce(account) {
+      const blockNumber = (await client.getBlockNumber()) - BigInt(CONFIRMATIONS - 1);
+      const [block, nonce] = await Promise.all([
+        client.getBlock({ blockNumber }),
+        client.readContract({ address, abi: EAS_ABI, functionName: "getNonce", args: [getAddress(account)], blockNumber }),
+      ]);
+      return { nonce, blockNumber, blockTime: Number(block.timestamp) };
     },
   };
 }
@@ -326,12 +379,16 @@ export const REVIEW_STATUSES = [
 ] as const;
 export type ReviewStatus = typeof REVIEW_STATUSES[number];
 export type MasterStatus = "signing" | "submitting" | "needs_reconciliation" | "failed" | "issued";
+/** Actual state of a bound EAS record. */
+export type RecordState = "valid" | "revoked" | "expired";
 export type AccreditationRequest = { issuer: string; methodologyId: string; scope: string; expiresAt: number };
 
 type StoredReview = Exclude<ReviewStatus, "submitted">;
+type Attempt = { id: string; startedAt: number };
 type ReviewRow = {
   projectId: string; digest: string; status: StoredReview; comment: string | null; request: string | null;
   accreditationUid: string | null; accreditationTx: string | null; error: string | null; decidedBy: string; updatedAt: string;
+  attemptId: string | null; attemptStartedAt: number | null; revokedAt: number | null;
 };
 type SubmittedPackage = {
   projectId: string; projectName: string; issuerAddress: string; digest: string; revision: number;
@@ -340,14 +397,17 @@ type SubmittedPackage = {
 type MasterRequest = { digest: string; issuer: string; fields: MasterFields; nonce: string; deadline: number; typedData: AttestTypedData };
 type MasterRow = {
   projectId: string; digest: string; status: MasterStatus; request: string; uid: string | null; txHash: string | null;
-  error: string | null; updatedAt: string;
+  error: string | null; updatedAt: string; attemptId: string | null; attemptStartedAt: number | null; revokedAt: number | null;
 };
 
 const reviewColumns = `project_id AS projectId, digest, status, comment, request, accreditation_uid AS accreditationUid,
-  accreditation_tx AS accreditationTx, error, decided_by AS decidedBy, updated_at AS updatedAt`;
-const masterColumns = `project_id AS projectId, digest, status, request, uid, tx_hash AS txHash, error, updated_at AS updatedAt`;
+  accreditation_tx AS accreditationTx, error, decided_by AS decidedBy, updated_at AS updatedAt, attempt_id AS attemptId,
+  attempt_started_at AS attemptStartedAt, revoked_at AS revokedAt`;
+const masterColumns = `project_id AS projectId, digest, status, request, uid, tx_hash AS txHash, error, updated_at AS updatedAt,
+  attempt_id AS attemptId, attempt_started_at AS attemptStartedAt, revoked_at AS revokedAt`;
 const packageColumns = `p.project_id AS projectId, pr.name AS projectName, pr.issuer_address AS issuerAddress, p.digest,
   p.revision, p.manifest, p.receipt, p.created_at AS createdAt`;
+const LOCKED_MASTER: readonly (MasterStatus | null)[] = ["submitting", "needs_reconciliation", "issued"];
 
 const NEXT_ACTION: Record<ReviewStatus, string> = {
   submitted: "Wait for the Licensr review of this digest.",
@@ -412,7 +472,10 @@ export class Certification {
   readonly schemaUids: { accreditation: string; master: string };
   readonly licensrAddress: string;
   private readonly now: () => number;
-  /** Writes in flight in this process. A stored in-flight state without an entry here needs reconciliation. */
+  /**
+   * Attempt IDs with an API call in flight in this process. A stored in-flight state whose attempt is not here
+   * shows as needing reconciliation; every completion is a conditional update on its own attempt ID.
+   */
   private readonly inFlight = new Set<string>();
 
   constructor(readonly workspace: Workspace, options: CertificationOptions = {}) {
@@ -424,7 +487,8 @@ export class Certification {
     this.schemaUids = { accreditation: bytes32(uids.accreditation, "SCHEMA_UID_ACCREDITATION"), master: bytes32(uids.master, "SCHEMA_UID_MASTER") };
     this.licensrAddress = getAddress(normalizeAddress(options.licensrAddress ?? DEFAULT_LICENSR_ADDRESS, "LICENSR_ADDRESS"));
     this.now = options.now ?? Date.now;
-    workspace.db.exec(`
+    const db = workspace.db;
+    db.exec(`
       CREATE TABLE IF NOT EXISTS package_review (
         project_id TEXT NOT NULL,
         digest TEXT NOT NULL,
@@ -436,6 +500,9 @@ export class Certification {
         error TEXT,
         decided_by TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        attempt_id TEXT,
+        attempt_started_at INTEGER,
+        revoked_at INTEGER,
         PRIMARY KEY (project_id, digest),
         FOREIGN KEY (project_id, digest) REFERENCES package(project_id, digest),
         CHECK ((status = 'accredited') = (accreditation_uid IS NOT NULL))
@@ -457,11 +524,19 @@ export class Certification {
         tx_hash TEXT,
         error TEXT,
         updated_at TEXT NOT NULL,
+        attempt_id TEXT,
+        attempt_started_at INTEGER,
+        revoked_at INTEGER,
         PRIMARY KEY (project_id, digest),
         FOREIGN KEY (project_id, digest) REFERENCES package_review(project_id, digest),
         CHECK ((status = 'issued') = (uid IS NOT NULL))
       );
     `);
+    for (const table of ["package_review", "master_issue"]) {
+      addColumn(db, table, "attempt_id", "TEXT");
+      addColumn(db, table, "attempt_started_at", "INTEGER");
+      addColumn(db, table, "revoked_at", "INTEGER");
+    }
   }
 
   private get reader(): EasReader {
@@ -488,6 +563,10 @@ export class Certification {
     return Math.floor(this.now() / 1000);
   }
 
+  private newAttempt(): Attempt {
+    return { id: crypto.randomUUID(), startedAt: this.nowSeconds() };
+  }
+
   private requireClient() {
     if (!this.client) throw new WorkspaceError(503, "certification_unavailable", "CERTIFICATION_API_URL is not configured");
     return this.client;
@@ -505,6 +584,10 @@ export class Certification {
     const seconds = integer(value, field, 1);
     if (seconds <= this.nowSeconds() + 60) invalid(`${field} must be Unix seconds in the future`);
     return seconds;
+  }
+
+  private event(pkg: { projectId: string; digest: string }, status: string, comment: string | null, actor: string) {
+    this.execute("INSERT INTO package_review_event VALUES (?, ?, ?, ?, ?, ?)", pkg.projectId, pkg.digest, status, comment, actor, iso(this.now()));
   }
 
   // ---- Packages and reviews ----
@@ -530,46 +613,69 @@ export class Certification {
     return this.get<ReviewRow>(`SELECT ${reviewColumns} FROM package_review WHERE project_id = ? AND digest = ?`, projectId, digest);
   }
 
-  private reviewStatus(projectId: string, row: ReviewRow | null): ReviewStatus {
+  private reviewStatus(row: ReviewRow | null): ReviewStatus {
     if (!row) return "submitted";
-    if (row.status === "accrediting" && !this.inFlight.has(`review:${projectId}:${row.digest}`)) return "needs_reconciliation";
+    if (row.status === "accrediting" && !(row.attemptId && this.inFlight.has(row.attemptId))) return "needs_reconciliation";
     return row.status;
+  }
+
+  /** Actual state of the bound accreditation: revocation seen on chain, expiry by its own `expirationTime`. */
+  private accreditationState(row: ReviewRow | null): RecordState | null {
+    if (!row || row.status !== "accredited" || !row.request) return null;
+    if (row.revokedAt) return "revoked";
+    const { expiresAt } = parse<AccreditationRequest>(row.request);
+    return expiresAt !== 0 && expiresAt <= this.nowSeconds() ? "expired" : "valid";
   }
 
   private setReview(pkg: SubmittedPackage, status: StoredReview, actor: string, values: {
     comment?: string | null; request?: AccreditationRequest; uid?: string | null; txHash?: string | null; error?: string | null;
+    attempt?: Attempt; revokedAt?: number | null; event?: string;
   } = {}) {
-    const at = iso(this.now());
     const existing = this.reviewRow(pkg.projectId, pkg.digest);
     const request = values.request ? canonicalJson(values.request) : existing?.request ?? null;
     const comment = values.comment !== undefined ? values.comment : existing?.comment ?? null;
+    const attemptId = values.attempt ? values.attempt.id : existing?.attemptId ?? null;
+    const attemptStartedAt = values.attempt ? values.attempt.startedAt : existing?.attemptStartedAt ?? null;
     this.execute(`INSERT INTO package_review (project_id, digest, status, comment, request, accreditation_uid, accreditation_tx, error,
-        decided_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        decided_by, updated_at, attempt_id, attempt_started_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (project_id, digest) DO UPDATE SET status = excluded.status, comment = excluded.comment, request = excluded.request,
         accreditation_uid = excluded.accreditation_uid, accreditation_tx = excluded.accreditation_tx, error = excluded.error,
-        decided_by = excluded.decided_by, updated_at = excluded.updated_at`,
-    pkg.projectId, pkg.digest, status, comment, request, values.uid ?? null, values.txHash ?? null, values.error ?? null, actor, at);
-    this.execute("INSERT INTO package_review_event VALUES (?, ?, ?, ?, ?, ?)",
-      pkg.projectId, pkg.digest, status, values.error ?? (values.comment !== undefined ? values.comment : null), actor, at);
+        decided_by = excluded.decided_by, updated_at = excluded.updated_at, attempt_id = excluded.attempt_id,
+        attempt_started_at = excluded.attempt_started_at, revoked_at = excluded.revoked_at`,
+    pkg.projectId, pkg.digest, status, comment, request, values.uid ?? null, values.txHash ?? null, values.error ?? null, actor,
+    iso(this.now()), attemptId, attemptStartedAt, values.revokedAt ?? null);
+    this.event(pkg, status, values.event ?? values.error ?? (values.comment !== undefined ? values.comment : null), actor);
+  }
+
+  private masterAdmin(row: MasterRow | null) {
+    const status = this.masterStatus(row);
+    if (!row || !status) return null;
+    return {
+      status, uid: row.uid, txHash: row.txHash, error: row.error, attemptStartedAt: row.attemptStartedAt,
+      recordState: this.masterRecordState(row),
+    };
   }
 
   private adminView(pkg: SubmittedPackage) {
     const row = this.reviewRow(pkg.projectId, pkg.digest);
     const request = row?.request ? parse<AccreditationRequest>(row.request) : null;
     const version = this.workspace.version(pkg.projectId, pkg.revision);
+    const manifest = parse<PackageManifest>(pkg.manifest);
     return {
       projectId: pkg.projectId, projectName: pkg.projectName, issuerAddress: pkg.issuerAddress, digest: pkg.digest,
-      revision: pkg.revision, receipt: parse(pkg.receipt), status: this.reviewStatus(pkg.projectId, row),
+      revision: pkg.revision, receipt: parse(pkg.receipt), status: this.reviewStatus(row),
       comment: row?.comment ?? null, request, accreditationUid: row?.accreditationUid ?? null,
-      accreditationTxHash: row?.accreditationTx ?? null, error: row?.error ?? null, decidedBy: row?.decidedBy ?? null,
-      updatedAt: row?.updatedAt ?? null,
+      accreditationTxHash: row?.accreditationTx ?? null, accreditationState: this.accreditationState(row), error: row?.error ?? null,
+      decidedBy: row?.decidedBy ?? null, updatedAt: row?.updatedAt ?? null, attemptStartedAt: row?.attemptStartedAt ?? null,
+      files: manifest.files,
+      master: this.masterAdmin(this.masterRow(pkg.projectId, pkg.digest)),
       defaults: { methodologyId: version.standParameters.assessmentId, assessmentVersion: version.standParameters.assessmentVersion },
       history: this.all<{ status: string; comment: string | null; actor: string; at: string }>(`SELECT status, comment, actor, at
         FROM package_review_event WHERE project_id = ? AND digest = ? ORDER BY rowid`, pkg.projectId, pkg.digest),
     };
   }
 
-  /** Admin queue of submitted packages. */
+  /** Admin queue of submitted packages. Each entry carries the manifest files (path and SHA-256). */
   packages(status: ReviewStatus | "all" = "submitted") {
     const rows = this.all<SubmittedPackage>(`SELECT ${packageColumns} FROM package p JOIN project pr ON pr.id = p.project_id
       WHERE p.receipt IS NOT NULL ORDER BY p.rowid DESC`);
@@ -594,7 +700,7 @@ export class Certification {
   private close(digest: unknown, status: "returned" | "rejected", comment: string, adminId: string) {
     const pkg = this.submittedByDigest(digest);
     return this.write(() => {
-      const current = this.reviewStatus(pkg.projectId, this.reviewRow(pkg.projectId, pkg.digest));
+      const current = this.reviewStatus(this.reviewRow(pkg.projectId, pkg.digest));
       if (current !== "submitted" && current !== "accreditation_failed") {
         conflict("package_not_open", `The package is ${current} and cannot be ${status}`);
       }
@@ -616,38 +722,41 @@ export class Certification {
       scope: string(input.scope, "scope", 200),
       expiresAt: this.futureTime(input.expiresAt, "expiresAt"),
     };
+    const attempt = this.newAttempt();
     this.write(() => {
-      const current = this.reviewStatus(pkg.projectId, this.reviewRow(pkg.projectId, pkg.digest));
+      const current = this.reviewStatus(this.reviewRow(pkg.projectId, pkg.digest));
       if (current !== "submitted" && current !== "accreditation_failed") conflict("package_not_open", `The package is ${current}`);
-      this.setReview(pkg, "accrediting", adminId, { comment: null, request });
-      this.inFlight.add(`review:${pkg.projectId}:${pkg.digest}`);
+      this.setReview(pkg, "accrediting", adminId, { comment: null, request, attempt, event: `Approved, attempt ${attempt.id}` });
+      this.inFlight.add(attempt.id);
     });
-    return this.sendAccreditation(client, pkg, request, adminId);
+    return this.sendAccreditation(client, pkg, request, adminId, attempt.id);
   }
 
-  /** Repeats the stored request after an established refusal, or after the admin confirmed that no record exists. */
-  async retryAccreditation(digest: unknown, confirmNoRecord: boolean, adminId: string) {
+  /**
+   * Repeats the stored request only after a documented refusal that the API returns before any transaction.
+   * An unknown outcome stays blocked: a retry could write a second accreditation for the same digest.
+   */
+  async retryAccreditation(digest: unknown, adminId: string) {
     const client = this.requireClient();
     const pkg = this.submittedByDigest(digest);
-    const request = this.write(() => {
+    const { request, attempt } = this.write(() => {
       const row = this.reviewRow(pkg.projectId, pkg.digest);
-      const current = this.reviewStatus(pkg.projectId, row);
-      if (current === "needs_reconciliation" && !confirmNoRecord) {
-        conflict("reconciliation_required", "Check the Licensr transactions first. Bind the UID if the record exists, or confirm that it does not");
+      const current = this.reviewStatus(row);
+      if (current === "needs_reconciliation" || current === "accrediting") {
+        conflict("reconciliation_required", "The last attempt has an unknown outcome. Bind its record by transaction hash; a retry could write a second accreditation");
       }
-      if ((current !== "needs_reconciliation" && current !== "accreditation_failed") || !row?.request) {
-        conflict("retry_not_allowed", `The package is ${current}`);
-      }
-      const stored = parse<AccreditationRequest>(row.request);
-      this.setReview(pkg, "accrediting", adminId, { comment: confirmNoRecord ? "Retry after confirming no record" : null });
-      this.inFlight.add(`review:${pkg.projectId}:${pkg.digest}`);
-      return stored;
+      if (current !== "accreditation_failed" || !row?.request) conflict("retry_not_allowed", `The package is ${current}`);
+      const next = this.newAttempt();
+      this.setReview(pkg, "accrediting", adminId, {
+        attempt: next, event: `Retry, attempt ${next.id}, after the documented refusal before any transaction: ${row.error}`,
+      });
+      this.inFlight.add(next.id);
+      return { request: parse<AccreditationRequest>(row.request), attempt: next };
     });
-    return this.sendAccreditation(client, pkg, request, adminId);
+    return this.sendAccreditation(client, pkg, request, adminId, attempt.id);
   }
 
-  private async sendAccreditation(client: CertificationClient, pkg: SubmittedPackage, request: AccreditationRequest, adminId: string) {
-    const key = `review:${pkg.projectId}:${pkg.digest}`;
+  private async sendAccreditation(client: CertificationClient, pkg: SubmittedPackage, request: AccreditationRequest, adminId: string, attemptId: string) {
     try {
       let outcome: ApiOutcome;
       try {
@@ -656,12 +765,18 @@ export class Certification {
         outcome = { kind: "unknown", message: "Certification API request failed" };
       }
       this.write(() => {
+        const row = this.reviewRow(pkg.projectId, pkg.digest);
+        // A late answer of an attempt that was reconciled meanwhile must not overwrite that result.
+        if (!row || row.attemptId !== attemptId || row.status !== "accrediting") {
+          this.event(pkg, "late_response", `Attempt ${attemptId} answered after reconciliation: ${describe(outcome)}`, adminId);
+          return;
+        }
         if (outcome.kind === "ok") {
           const taken = this.get<{ digest: string }>("SELECT digest FROM package_review WHERE accreditation_uid = ?", outcome.value.uid);
           if (taken) {
             this.setReview(pkg, "needs_reconciliation", adminId, { error: "The returned UID is already bound to another package" });
           } else {
-            this.setReview(pkg, "accredited", adminId, { uid: outcome.value.uid, txHash: outcome.value.txHash });
+            this.setReview(pkg, "accredited", adminId, { uid: outcome.value.uid, txHash: outcome.value.txHash, event: describe(outcome) });
           }
         } else if (outcome.kind === "rejected") {
           this.setReview(pkg, "accreditation_failed", adminId, { error: `${outcome.code}: ${outcome.message}` });
@@ -670,40 +785,81 @@ export class Certification {
         }
       });
     } finally {
-      this.inFlight.delete(key);
+      this.inFlight.delete(attemptId);
     }
     return this.adminView(pkg);
   }
 
-  /** Binds a UID the admin found on chain after an unknown outcome. The record must match the stored request. */
+  /**
+   * Proves a record by its transaction: a successful Base receipt with CONFIRMATIONS confirmations and an EAS
+   * `Attested` event with this UID, schema, attester and recipient. Returns the receipt and the current record.
+   */
+  private async proveRecord(uid: string, txHash: string, expected: { schema: string; attester: string; recipient: string }) {
+    const [chainId, proof, record] = await this.chain(() => Promise.all([
+      this.reader.chainId(), this.reader.transaction(txHash), this.reader.getAttestation(uid),
+    ]));
+    const fail = (reason: string): never => conflict("record_unproven", reason);
+    if (chainId !== BASE_CHAIN_ID) fail("The RPC endpoint is not Base mainnet");
+    if (!proof) return fail("Base has no receipt for this transaction");
+    if (!proof.success) fail("The transaction reverted");
+    if (proof.confirmations < CONFIRMATIONS) fail(`The transaction has ${proof.confirmations} of ${CONFIRMATIONS} confirmations`);
+    const event = proof.events.find(entry => same(entry.contract, this.easAddress) && same(entry.uid, uid));
+    if (!event) fail("The transaction has no EAS Attested event with this UID");
+    if (!same(event!.schema, expected.schema) || !same(event!.attester, expected.attester) || !same(event!.recipient, expected.recipient)) {
+      fail("The Attested event has another schema, attester or recipient");
+    }
+    if (!record) return fail("No EAS record has this UID");
+    return { proof, record };
+  }
+
+  /**
+   * Binds the record of an unknown outcome. Requires its transaction hash; the record must match the stored request,
+   * be written after this approval, and no other unresolved approval may have the same fields.
+   */
   async bindAccreditation(digest: unknown, uidInput: unknown, txInput: unknown, adminId: string) {
     const uid = bytes32(uidInput, "uid");
-    const txHash = txInput === undefined || txInput === null || txInput === "" ? null : bytes32(txInput, "txHash");
+    const txHash = bytes32(txInput, "txHash");
     const pkg = this.submittedByDigest(digest);
     const row = this.reviewRow(pkg.projectId, pkg.digest);
-    if (this.reviewStatus(pkg.projectId, row) !== "needs_reconciliation" || !row?.request) {
+    if (this.reviewStatus(row) !== "needs_reconciliation" || !row?.request || !row.attemptId || row.attemptStartedAt === null) {
       conflict("bind_not_allowed", "Only an accreditation that needs reconciliation can be bound");
     }
     const request = parse<AccreditationRequest>(row.request);
-    const record = await this.chain(() => this.reader.getAttestation(uid));
-    this.checkAccreditation(record, request, false);
+    const { proof, record } = await this.proveRecord(uid, txHash, {
+      schema: this.schemaUids.accreditation, attester: this.licensrAddress, recipient: request.issuer,
+    });
+    this.checkAccreditation(record, request);
+    if (record.time < BigInt(row.attemptStartedAt)) conflict("record_before_attempt", "The record was written before this digest was approved");
+    const attemptId = row.attemptId;
     return this.write(() => {
       const current = this.reviewRow(pkg.projectId, pkg.digest);
-      if (this.reviewStatus(pkg.projectId, current) !== "needs_reconciliation") conflict("bind_not_allowed", "The accreditation state changed");
-      const taken = this.get<{ digest: string }>("SELECT digest FROM package_review WHERE accreditation_uid = ?", uid);
-      if (taken) conflict("uid_already_bound", "This UID is already bound to another package");
-      this.setReview(pkg, "accredited", adminId, { uid, txHash, comment: "UID bound after reconciliation" });
+      if (this.reviewStatus(current) !== "needs_reconciliation" || current?.attemptId !== attemptId) {
+        conflict("bind_not_allowed", "The accreditation state changed");
+      }
+      if (this.get("SELECT digest FROM package_review WHERE accreditation_uid = ?", uid)) conflict("uid_already_bound", "This UID is already bound to another package");
+      const rivals = this.all<ReviewRow>(`SELECT ${reviewColumns} FROM package_review
+        WHERE status IN ('accrediting', 'needs_reconciliation') AND NOT (project_id = ? AND digest = ?)`, pkg.projectId, pkg.digest)
+        .filter(other => other.request && other.attemptStartedAt !== null && BigInt(other.attemptStartedAt) <= record.time
+          && canonicalJson(parse(other.request)) === canonicalJson(request));
+      if (rivals.length) {
+        conflict("bind_ambiguous", "Another unresolved approval has the same issuer, methodology, scope and expiry, so this record cannot be tied to one digest");
+      }
+      this.setReview(pkg, "accredited", adminId, {
+        uid, txHash: proof.hash.toLowerCase(), revokedAt: record.revocationTime ? Number(record.revocationTime) : null,
+        event: `UID ${uid} bound by transaction ${proof.hash.toLowerCase()}`,
+      });
       return this.adminView(pkg);
     });
   }
 
-  /** Confirms that an on-chain record is the accreditation Licensr requested for this issuer. */
-  private checkAccreditation(record: OnchainAttestation | null, request: AccreditationRequest, live: boolean) {
+  /** The record must be exactly the accreditation Licensr requested for this issuer (revocation and expiry aside). */
+  private checkAccreditation(record: OnchainAttestation, request: AccreditationRequest) {
     const fail = (reason: string): never => conflict("accreditation_mismatch", reason);
-    if (!record) return fail("No EAS record has this UID");
     if (!same(record.schema, this.schemaUids.accreditation)) fail("The record does not use the accreditation schema");
     if (!same(record.attester, this.licensrAddress)) fail("The record is not signed by the Licensr address");
     if (!same(record.recipient, request.issuer)) fail("The record is not issued to this issuer EOA");
+    if (!same(record.refUID, ZERO_BYTES32)) fail("The record references another attestation");
+    if (!record.revocable) fail("The record is not revocable");
     if (record.expirationTime !== BigInt(request.expiresAt)) fail("The record expiry differs from the approved request");
     let data: { methodologyId: string; scope: string };
     try {
@@ -712,23 +868,34 @@ export class Certification {
       return fail("The record data cannot be decoded");
     }
     if (data.methodologyId !== request.methodologyId || data.scope !== request.scope) fail("The record methodology or scope differs from the approved request");
-    if (record.revocationTime !== 0n) fail("The accreditation is revoked");
-    if (live && record.expirationTime !== 0n && record.expirationTime <= BigInt(this.nowSeconds())) fail("The accreditation has expired");
   }
 
   // ---- Issuer views ----
 
   private issuerReview(pkg: SubmittedPackage) {
     const row = this.reviewRow(pkg.projectId, pkg.digest);
-    const status = this.reviewStatus(pkg.projectId, row);
+    const status = this.reviewStatus(row);
     const request = row?.request ? parse<AccreditationRequest>(row.request) : null;
+    const accreditationState = this.accreditationState(row);
+    const master = this.masterRow(pkg.projectId, pkg.digest);
+    const masterStatus = this.masterStatus(master);
+    const issuanceOpen = status === "accredited" && accreditationState === "valid" && !LOCKED_MASTER.includes(masterStatus);
+    const nextAction = status !== "accredited" ? NEXT_ACTION[status]
+      : masterStatus === "issued" ? `The Master Certificate is issued: ${master!.uid}.`
+      : masterStatus === "submitting" || masterStatus === "needs_reconciliation"
+        ? "The last submission has an unknown outcome. Check it on the issuance screen; Licensr reconciles it if the nonce moved."
+      : accreditationState === "revoked" ? "The accreditation is revoked. Request a new accreditation."
+      : accreditationState === "expired" ? "The accreditation has expired. Request a new accreditation."
+      : NEXT_ACTION.accredited;
     return {
       digest: pkg.digest, revision: pkg.revision, receipt: parse(pkg.receipt), status,
       comment: status === "returned" || status === "rejected" ? row?.comment ?? null : null,
       accreditationUid: status === "accredited" ? row?.accreditationUid ?? null : null,
       accreditationTxHash: status === "accredited" ? row?.accreditationTx ?? null : null,
+      accreditationState,
       scope: request?.scope ?? null, methodologyId: request?.methodologyId ?? null, expiresAt: request?.expiresAt ?? null,
-      issuanceOpen: status === "accredited", nextAction: NEXT_ACTION[status],
+      masterStatus, masterUid: masterStatus === "issued" ? master!.uid : null,
+      issuanceOpen, nextAction,
     };
   }
 
@@ -738,12 +905,14 @@ export class Certification {
       WHERE p.project_id = ? AND p.receipt IS NOT NULL ORDER BY p.rowid DESC`, projectId).map(pkg => this.issuerReview(pkg));
   }
 
+  /** Accredited package with a valid accreditation, as stored. */
   private accredited(projectId: string, digest: unknown) {
     const pkg = this.submittedPackage(projectId, digest);
     const review = this.issuerReview(pkg);
-    if (review.status !== "accredited") {
+    if (review.status !== "accredited" || review.accreditationState !== "valid") {
       const why = review.comment ? ` (${review.comment})` : "";
-      conflict("accreditation_required", `Issuance is closed: the package is ${review.status}${why}. ${review.nextAction}`);
+      const state = review.status === "accredited" ? `accredited, but the accreditation is ${review.accreditationState}` : review.status;
+      conflict("accreditation_required", `Issuance is closed: the package is ${state}${why}. ${review.nextAction}`);
     }
     const row = this.reviewRow(projectId, pkg.digest)!;
     return { pkg, row, request: parse<AccreditationRequest>(row.request!) };
@@ -774,8 +943,15 @@ export class Certification {
 
   private masterStatus(row: MasterRow | null): MasterStatus | null {
     if (!row) return null;
-    if (row.status === "submitting" && !this.inFlight.has(`master:${row.projectId}:${row.digest}`)) return "needs_reconciliation";
+    if (row.status === "submitting" && !(row.attemptId && this.inFlight.has(row.attemptId))) return "needs_reconciliation";
     return row.status;
+  }
+
+  private masterRecordState(row: MasterRow): RecordState | null {
+    if (row.status !== "issued") return null;
+    if (row.revokedAt) return "revoked";
+    const { expiresAt } = parse<MasterRequest>(row.request).fields;
+    return expiresAt !== 0 && expiresAt <= this.nowSeconds() ? "expired" : "valid";
   }
 
   private issueView(row: MasterRow | null) {
@@ -783,35 +959,37 @@ export class Certification {
     if (!row || !status) return null;
     const request = parse<MasterRequest>(row.request);
     return {
-      status, uid: row.uid, txHash: row.txHash, error: row.error, updatedAt: row.updatedAt,
+      status, uid: row.uid, txHash: row.txHash, error: row.error, updatedAt: row.updatedAt, recordState: this.masterRecordState(row),
       expiresAt: request.fields.expiresAt, deadline: request.deadline, nonce: request.nonce,
       typedData: status === "signing" ? request.typedData : null,
     };
   }
 
-  /** Issuance screen: everything the issuer checks before signing. */
+  /** Issuance screen: everything the issuer checks before signing. Pass `digest` to pick one of several accredited versions. */
   masterView(projectId: string, issuer: string, digestInput?: unknown) {
     const reviews = this.projectReviews(projectId);
     const target = digestInput === undefined || digestInput === null
-      ? reviews.find(review => review.status === "accredited") ?? reviews[0]
+      ? reviews.find(review => review.issuanceOpen) ?? reviews.find(review => review.status === "accredited") ?? reviews[0]
       : reviews.find(review => review.digest === digestInput);
-    const common = { issuer: getAddress(issuer), chainId: BASE_CHAIN_ID, network: "Base mainnet", reviews };
+    const common = {
+      issuer: getAddress(issuer), chainId: BASE_CHAIN_ID, network: "Base mainnet", reviews,
+      choices: reviews.filter(review => review.status === "accredited").map(review => review.digest),
+    };
     if (!target) return { ...common, ready: false, digest: null, reason: "Submit a verified package first." };
     if (target.status !== "accredited") {
       const why = target.comment ? ` Reason: ${target.comment}.` : "";
       return { ...common, ready: false, digest: target.digest, reason: `Issuance is closed: the package is ${target.status}.${why} ${target.nextAction}` };
     }
-    const { pkg, row, request } = this.accredited(projectId, target.digest);
+    const pkg = this.submittedPackage(projectId, target.digest);
+    const row = this.reviewRow(projectId, pkg.digest)!;
+    const request = parse<AccreditationRequest>(row.request!);
     const fields = this.masterBase(pkg, row.accreditationUid!, request.scope);
     const issue = this.issueView(this.masterRow(projectId, pkg.digest));
-    const blocked = issue && ["submitting", "needs_reconciliation", "issued"].includes(issue.status);
     return {
-      ...common, ready: !blocked, digest: pkg.digest,
-      reason: issue?.status === "issued" ? "The Master Certificate is issued."
-        : blocked ? "The last submission has an unknown outcome. Reconcile it before signing again." : null,
+      ...common, ready: target.issuanceOpen, digest: pkg.digest, reason: target.issuanceOpen ? null : target.nextAction,
       accreditation: {
         uid: row.accreditationUid, txHash: row.accreditationTx, scope: request.scope, methodologyId: request.methodologyId,
-        expiresAt: request.expiresAt,
+        expiresAt: request.expiresAt, state: target.accreditationState,
       },
       ...fields, assessmentHashAlgorithm: "keccak256", issue,
       explorer: issue?.uid ? `https://base.easscan.org/attestation/view/${issue.uid}` : null,
@@ -823,8 +1001,7 @@ export class Certification {
     this.requireClient();
     const { pkg, row, request } = this.accredited(projectId, input.digest);
     if (!same(request.issuer, issuer)) throw new WorkspaceError(403, "issuer_mismatch", "The signed-in wallet is not the accredited issuer EOA");
-    const blocked = (status: MasterStatus | null) => status === "submitting" || status === "needs_reconciliation" || status === "issued";
-    if (blocked(this.masterStatus(this.masterRow(projectId, pkg.digest)))) {
+    if (LOCKED_MASTER.includes(this.masterStatus(this.masterRow(projectId, pkg.digest)))) {
       conflict("master_locked", "This package already has an issued or unreconciled Master Certificate");
     }
     const expiresAt = this.futureTime(input.expiresAt, "expiresAt");
@@ -835,7 +1012,14 @@ export class Certification {
       this.reader.eip712Version(), this.reader.domainSeparator(),
     ]));
     if (chainId !== BASE_CHAIN_ID) conflict("wrong_chain", "The RPC endpoint is not Base mainnet");
-    this.checkAccreditation(record, request, true);
+    if (!record) conflict("accreditation_mismatch", "No EAS record has the accreditation UID");
+    this.checkAccreditation(record, request);
+    if (record.revocationTime !== 0n) {
+      this.write(() => this.execute("UPDATE package_review SET revoked_at = ? WHERE project_id = ? AND digest = ? AND status = 'accredited'",
+        Number(record.revocationTime), projectId, pkg.digest));
+      conflict("accreditation_revoked", "The accreditation is revoked. Request a new accreditation");
+    }
+    if (record.expirationTime !== 0n && record.expirationTime <= BigInt(this.nowSeconds())) conflict("accreditation_expired", "The accreditation has expired");
     if (!supportedEasVersion(easVersion)) conflict("eas_version_unsupported", `EAS ${easVersion} has no attester-bound delegated attestations`);
     if (!same(domainSeparator({ domain: easDomain(easVersion, this.easAddress) }), separator)) {
       conflict("eas_domain_mismatch", "The EAS EIP-712 domain differs from the expected Base mainnet domain");
@@ -847,12 +1031,13 @@ export class Certification {
     });
     const stored: MasterRequest = { digest: pkg.digest, issuer: getAddress(request.issuer), fields, nonce: nonce.toString(), deadline, typedData };
     this.write(() => {
-      if (this.reviewStatus(projectId, this.reviewRow(projectId, pkg.digest)) !== "accredited") conflict("accreditation_required", "The accreditation changed");
-      if (blocked(this.masterStatus(this.masterRow(projectId, pkg.digest)))) conflict("master_locked", "The issuance state changed");
+      if (this.accreditationState(this.reviewRow(projectId, pkg.digest)) !== "valid") conflict("accreditation_required", "The accreditation changed");
+      if (LOCKED_MASTER.includes(this.masterStatus(this.masterRow(projectId, pkg.digest)))) conflict("master_locked", "The issuance state changed");
       this.execute(`INSERT INTO master_issue (project_id, digest, status, request, uid, tx_hash, error, updated_at)
         VALUES (?, ?, 'signing', ?, NULL, NULL, NULL, ?)
         ON CONFLICT (project_id, digest) DO UPDATE SET status = 'signing', request = excluded.request, uid = NULL, tx_hash = NULL,
-          error = NULL, updated_at = excluded.updated_at`, projectId, pkg.digest, canonicalJson(stored), iso(this.now()));
+          error = NULL, updated_at = excluded.updated_at, attempt_id = NULL, attempt_started_at = NULL, revoked_at = NULL`,
+      projectId, pkg.digest, canonicalJson(stored), iso(this.now()));
     });
     return { digest: pkg.digest, issuer: stored.issuer, chainId: BASE_CHAIN_ID, fields, deadline, typedData };
   }
@@ -876,13 +1061,14 @@ export class Certification {
     if (!(await verifyAttestSignature(request.typedData, request.issuer, input.signature as string))) {
       throw new WorkspaceError(403, "invalid_signature", "The signature does not match the prepared fields, the issuer EOA or Base mainnet");
     }
-    const key = `master:${projectId}:${digest}`;
+    const attempt = this.newAttempt();
     this.write(() => {
-      if (this.reviewStatus(projectId, this.reviewRow(projectId, digest)) !== "accredited") conflict("accreditation_required", "The accreditation changed");
-      const claimed = this.execute(`UPDATE master_issue SET status = 'submitting', error = NULL, updated_at = ?
-        WHERE project_id = ? AND digest = ? AND status = 'signing' AND request = ?`, iso(this.now()), projectId, digest, row.request);
+      if (this.accreditationState(this.reviewRow(projectId, digest)) !== "valid") conflict("accreditation_required", "The accreditation changed");
+      const claimed = this.execute(`UPDATE master_issue SET status = 'submitting', attempt_id = ?, attempt_started_at = ?, error = NULL,
+        updated_at = ? WHERE project_id = ? AND digest = ? AND status = 'signing' AND request = ?`,
+      attempt.id, attempt.startedAt, iso(this.now()), projectId, digest, row.request);
       if (claimed.changes !== 1) conflict("master_not_prepared", "The prepared fields changed. Sign again");
-      this.inFlight.add(key);
+      this.inFlight.add(attempt.id);
     });
     try {
       let outcome: ApiOutcome;
@@ -892,78 +1078,95 @@ export class Certification {
         outcome = { kind: "unknown", message: "Certification API request failed" };
       }
       this.write(() => {
-        const at = iso(this.now());
+        // Completion applies only to this attempt while it is still in flight; a late answer never overwrites reconciliation.
+        const finish = (set: string, ...params: SQLQueryBindings[]) => this.execute(`UPDATE master_issue SET ${set}, updated_at = ?
+          WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status = 'submitting'`,
+        ...params, iso(this.now()), projectId, digest, attempt.id).changes === 1;
+        let done: boolean;
         if (outcome.kind === "ok") {
-          const taken = this.get<{ digest: string }>("SELECT digest FROM master_issue WHERE uid = ?", outcome.value.uid);
-          if (taken) {
-            this.execute("UPDATE master_issue SET status = 'needs_reconciliation', error = ?, updated_at = ? WHERE project_id = ? AND digest = ?",
-              "The returned UID is already bound to another package", at, projectId, digest);
-          } else {
-            this.execute("UPDATE master_issue SET status = 'issued', uid = ?, tx_hash = ?, error = NULL, updated_at = ? WHERE project_id = ? AND digest = ?",
-              outcome.value.uid, outcome.value.txHash, at, projectId, digest);
-          }
+          done = this.get("SELECT digest FROM master_issue WHERE uid = ?", outcome.value.uid)
+            ? finish("status = 'needs_reconciliation', error = ?", "The returned UID is already bound to another package")
+            : finish("status = 'issued', uid = ?, tx_hash = ?, error = NULL", outcome.value.uid, outcome.value.txHash);
         } else if (outcome.kind === "rejected") {
-          this.execute("UPDATE master_issue SET status = 'failed', error = ?, updated_at = ? WHERE project_id = ? AND digest = ?",
-            `${outcome.code}: ${outcome.message}`, at, projectId, digest);
+          done = finish("status = 'failed', error = ?", `${outcome.code}: ${outcome.message}`);
         } else {
-          this.execute("UPDATE master_issue SET status = 'needs_reconciliation', error = ?, updated_at = ? WHERE project_id = ? AND digest = ?",
-            outcome.message, at, projectId, digest);
+          done = finish("status = 'needs_reconciliation', error = ?", outcome.message);
         }
+        this.event({ projectId, digest }, done ? "master_response" : "master_late_response", `Attempt ${attempt.id}: ${describe(outcome)}`, `issuer:${issuer}`);
       });
     } finally {
-      this.inFlight.delete(key);
+      this.inFlight.delete(attempt.id);
     }
     return this.masterView(projectId, issuer, digest);
   }
 
   /**
-   * After an unknown outcome: bind the Master Certificate UID found on chain (checked against the signed fields),
-   * or establish a failure: the deadline passed and the EAS nonce did not move, so the signature can never be used.
+   * After an unknown outcome, reads the issuer's EAS nonce and the block time from one confirmed Base block.
+   * Deadline passed with the nonce unchanged: the signature can never be used, the attempt fails and signing reopens.
+   * A moved nonce keeps signing blocked until a Licensr admin binds the record by its transaction.
    */
-  async reconcileMaster(projectId: string, issuer: string, input: { digest?: unknown; uid?: unknown; txHash?: unknown }) {
+  async reconcileMaster(projectId: string, issuer: string, input: { digest?: unknown }) {
     const digest = string(input.digest, "digest", 64);
     const row = this.masterRow(projectId, digest);
-    if (!row || this.masterStatus(row) !== "needs_reconciliation") conflict("reconcile_not_allowed", "Only an issuance with an unknown outcome can be reconciled");
+    if (!row || this.masterStatus(row) !== "needs_reconciliation" || !row.attemptId) {
+      conflict("reconcile_not_allowed", "Only an issuance with an unknown outcome can be reconciled");
+    }
     const request = parse<MasterRequest>(row.request);
     if (!same(request.issuer, issuer)) throw new WorkspaceError(403, "issuer_mismatch", "The signed-in wallet is not the issuer EOA");
+    const state = await this.chain(() => this.reader.confirmedNonce(request.issuer));
+    const signed = BigInt(request.nonce);
+    const at = `block ${state.blockNumber} (${iso(state.blockTime * 1000)})`;
     let message: string;
-    let update: { status: MasterStatus; uid?: string; txHash?: string | null; error: string | null } | null = null;
-    if (input.uid !== undefined && input.uid !== null && input.uid !== "") {
-      const uid = bytes32(input.uid, "uid");
-      const txHash = input.txHash === undefined || input.txHash === null || input.txHash === "" ? null : bytes32(input.txHash, "txHash");
-      const record = await this.chain(() => this.reader.getAttestation(uid));
-      const fail = (reason: string): never => conflict("master_mismatch", reason);
-      if (!record) return fail("No EAS record has this UID");
-      if (!same(record.schema, this.schemaUids.master)) fail("The record does not use the Master Certificate schema");
-      if (!same(record.attester, request.issuer)) fail("The record is not signed by the issuer EOA");
-      if (!same(record.refUID, request.fields.accreditationUid)) fail("The record does not reference the accreditation");
-      if (!same(record.recipient, ZERO_ADDRESS)) fail("The record has a recipient");
-      if (record.expirationTime !== BigInt(request.fields.expiresAt)) fail("The record expiry differs from the signed fields");
-      if (!same(record.data, encodeMasterData(request.fields))) fail("The record data differs from the signed fields");
-      update = { status: "issued", uid, txHash, error: null };
-      message = "The Master Certificate UID is bound.";
-    } else {
-      const nonce = await this.chain(() => this.reader.getNonce(request.issuer));
-      if (nonce === BigInt(request.nonce) && this.nowSeconds() > request.deadline) {
-        update = { status: "failed", error: "The signature expired unused. Prepare and sign again" };
-        message = "No record was written: the signature expired and the EAS nonce did not change. Sign again.";
-      } else if (nonce === BigInt(request.nonce)) {
-        message = `The signature is still valid until ${iso(request.deadline * 1000)}. Check again after that time.`;
-      } else {
-        message = "The EAS nonce of the issuer moved: the signature may have been used. Find the Master Certificate UID by attester and bind it.";
-      }
-    }
-    if (update) {
-      const values = update;
+    if (state.nonce === signed && state.blockTime > request.deadline) {
+      const attemptId = row.attemptId;
       this.write(() => {
-        const current = this.masterRow(projectId, digest);
-        if (this.masterStatus(current) !== "needs_reconciliation") conflict("reconcile_not_allowed", "The issuance state changed");
-        if (values.uid && this.get("SELECT digest FROM master_issue WHERE uid = ?", values.uid)) conflict("uid_already_bound", "This UID is already bound");
-        this.execute("UPDATE master_issue SET status = ?, uid = ?, tx_hash = ?, error = ?, updated_at = ? WHERE project_id = ? AND digest = ?",
-          values.status, values.uid ?? null, values.txHash ?? null, values.error, iso(this.now()), projectId, digest);
+        const changed = this.execute(`UPDATE master_issue SET status = 'failed', error = ?, updated_at = ?
+          WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status IN ('submitting', 'needs_reconciliation')`,
+        "The signature expired unused. Prepare and sign again", iso(this.now()), projectId, digest, attemptId);
+        if (changed.changes !== 1) conflict("reconcile_not_allowed", "The issuance state changed");
+        this.event({ projectId, digest }, "master_failed", `Attempt ${attemptId}: deadline passed with nonce ${state.nonce} unchanged at ${at}`, `issuer:${issuer}`);
       });
+      message = `No record was written: at ${at} the signature deadline had passed and the EAS nonce was unchanged. Sign again.`;
+    } else if (state.nonce === signed) {
+      message = `At ${at} the signature is still usable until ${iso(request.deadline * 1000)}. Check again after that time.`;
+    } else if (state.nonce < signed) {
+      message = `The confirmed Base state at ${at} is behind the signed nonce. Check again in a minute.`;
+    } else {
+      message = "The issuer's EAS nonce moved since signing, so the signature may have been used. Signing again stays blocked until a Licensr admin binds the record by its transaction hash.";
     }
     return { message, view: this.masterView(projectId, issuer, digest) };
+  }
+
+  /** Admin binding of a Master Certificate after an unknown outcome, proven by its transaction and the signed fields. */
+  async bindMaster(digestInput: unknown, uidInput: unknown, txInput: unknown, adminId: string) {
+    const uid = bytes32(uidInput, "uid");
+    const txHash = bytes32(txInput, "txHash");
+    const pkg = this.submittedByDigest(digestInput);
+    const row = this.masterRow(pkg.projectId, pkg.digest);
+    if (!row || this.masterStatus(row) !== "needs_reconciliation" || !row.attemptId || row.attemptStartedAt === null) {
+      conflict("bind_not_allowed", "Only a Master Certificate submission with an unknown outcome can be bound");
+    }
+    const { fields, issuer } = parse<MasterRequest>(row.request);
+    const { proof, record } = await this.proveRecord(uid, txHash, { schema: this.schemaUids.master, attester: issuer, recipient: ZERO_ADDRESS });
+    const fail = (reason: string): never => conflict("master_mismatch", reason);
+    if (!same(record.schema, this.schemaUids.master)) fail("The record does not use the Master Certificate schema");
+    if (!same(record.attester, issuer)) fail("The record is not signed by the issuer EOA");
+    if (!same(record.refUID, fields.accreditationUid)) fail("The record does not reference the accreditation");
+    if (!same(record.recipient, ZERO_ADDRESS)) fail("The record has a recipient");
+    if (!record.revocable) fail("The record is not revocable");
+    if (record.expirationTime !== BigInt(fields.expiresAt)) fail("The record expiry differs from the signed fields");
+    if (!same(record.data, encodeMasterData(fields))) fail("The record data differs from the signed fields");
+    if (record.time < BigInt(row.attemptStartedAt)) conflict("record_before_attempt", "The record was written before this submission");
+    const attemptId = row.attemptId;
+    return this.write(() => {
+      if (this.get("SELECT digest FROM master_issue WHERE uid = ?", uid)) conflict("uid_already_bound", "This UID is already bound");
+      const changed = this.execute(`UPDATE master_issue SET status = 'issued', uid = ?, tx_hash = ?, revoked_at = ?, error = NULL, updated_at = ?
+        WHERE project_id = ? AND digest = ? AND attempt_id = ? AND status IN ('submitting', 'needs_reconciliation')`,
+      uid, proof.hash.toLowerCase(), record.revocationTime ? Number(record.revocationTime) : null, iso(this.now()), pkg.projectId, pkg.digest, attemptId);
+      if (changed.changes !== 1) conflict("bind_not_allowed", "The issuance state changed");
+      this.event(pkg, "master_issued", `UID ${uid} bound by transaction ${proof.hash.toLowerCase()}`, adminId);
+      return this.adminView(pkg);
+    });
   }
 }
 

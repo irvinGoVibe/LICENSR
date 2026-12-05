@@ -123,6 +123,11 @@ async function packageAdminRoute(certification: Certification, req: Request, url
   const [, , digest, action] = path;
   if (path.length === 2 && req.method === "GET") return json(certification.packages(reviewFilter(url.searchParams.get("status") ?? undefined)));
   if (path.length === 3 && req.method === "GET") return json(certification.packageDetail(digest));
+  if (path.length === 5 && action === "master" && path[4] === "bind" && req.method === "POST") {
+    const data = await body(req);
+    fields(data, "uid", "txHash");
+    return json(await certification.bindMaster(digest, data.uid, data.txHash, adminId));
+  }
   if (path.length !== 4 || req.method !== "POST") return notFound();
   const data = await body(req);
   switch (action) {
@@ -136,9 +141,8 @@ async function packageAdminRoute(certification: Certification, req: Request, url
       fields(data, "methodologyId", "scope", "expiresAt");
       return json(await certification.approve(digest, data, adminId));
     case "retry":
-      fields(data, "confirmNoRecord");
-      if (data.confirmNoRecord !== undefined && typeof data.confirmNoRecord !== "boolean") invalid("confirmNoRecord must be a boolean");
-      return json(await certification.retryAccreditation(digest, data.confirmNoRecord === true, adminId));
+      fields(data);
+      return json(await certification.retryAccreditation(digest, adminId));
     case "bind":
       fields(data, "uid", "txHash");
       return json(await certification.bindAccreditation(digest, data.uid, data.txHash, adminId));
@@ -255,7 +259,7 @@ async function masterRoute(certification: Certification, req: Request, url: URL,
     return json(await certification.submitMaster(projectId, issuer, data));
   }
   if (action === "reconcile") {
-    fields(data, "digest", "uid", "txHash");
+    fields(data, "digest");
     return json(await certification.reconcileMaster(projectId, issuer, data));
   }
   return notFound();

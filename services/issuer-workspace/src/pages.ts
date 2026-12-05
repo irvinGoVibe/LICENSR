@@ -263,6 +263,14 @@ function unix(dateValue) {
 }
 function dateInput(seconds) { return el("input", null, { type: "date", value: new Date(seconds * 1000).toISOString().slice(0, 10) }); }
 function when(seconds) { return seconds ? new Date(seconds * 1000).toISOString() : "no expiry"; }
+function table(headers, rows) {
+  const node = el("table");
+  const head = el("tr");
+  head.append(...headers.map(name => el("th", name)));
+  node.append(head);
+  for (const cells of rows) { const row = el("tr"); row.append(...cells.map(cell => el("td", cell))); node.append(row); }
+  return node;
+}
 `;
 
 export function accreditationPage() {
@@ -288,8 +296,10 @@ function card(item) {
     field("Receipt", item.receipt.id + " at " + item.receipt.submittedAt), field("Status", item.status));
   if (item.comment) node.append(field("Comment", item.comment));
   if (item.request) node.append(field("Request", item.request.methodologyId + " / " + item.request.scope + " / until " + when(item.request.expiresAt)));
-  if (item.accreditationUid) node.append(field("Accreditation UID", item.accreditationUid), field("Transaction", item.accreditationTxHash));
+  if (item.accreditationUid) node.append(field("Accreditation UID", item.accreditationUid), field("Transaction", item.accreditationTxHash),
+    field("Accreditation state", item.accreditationState));
   if (item.error) node.append(field("Last error", item.error));
+  node.append(el("h3", "Manifest (" + item.files.length + " files)"), table(["Path", "SHA-256"], item.files.map(file => [file.path, file.sha256])));
   if (item.status === "submitted" || item.status === "accreditation_failed") {
     const comment = input("Remark or reason (required for return and reject)");
     const methodology = input("methodologyId", item.defaults.methodologyId);
@@ -304,14 +314,22 @@ function card(item) {
     if (item.status === "accreditation_failed") node.append(button("Retry the same request", () => post(item.digest, "retry", {}).then(load)));
   }
   if (item.status === "needs_reconciliation") {
-    const uid = input("Confirmed accreditation UID (0x...)");
-    const tx = input("Transaction hash (optional)");
-    const confirmBox = el("input", null, { type: "checkbox" });
-    const confirmLabel = el("label");
-    confirmLabel.append(confirmBox, " I checked the Licensr transactions: no accreditation record exists");
-    node.append(el("h3", "Reconcile"), el("p", "The outcome is unknown. Find the record on Base by the Licensr address, then bind its UID. Retry only after you established that no record exists.", { className: "muted" }),
-      uid, tx, button("Bind UID", () => post(item.digest, "bind", { uid: uid.value, txHash: tx.value || undefined }).then(load)),
-      confirmLabel, button("Retry", () => post(item.digest, "retry", { confirmNoRecord: confirmBox.checked }).then(load)));
+    const uid = input("Accreditation UID (0x...)");
+    const tx = input("Transaction hash (0x...)");
+    node.append(el("h3", "Reconcile"), el("p", "The outcome is unknown and a retry could write a second accreditation, so retry is closed. Find the EAS Attested event of the Licensr address for this request on Base and bind its UID with its transaction hash. The cabinet checks the receipt, 3 confirmations, the fields and that the record is not older than this approval.", { className: "muted" }),
+      uid, tx, button("Bind UID by transaction", () => post(item.digest, "bind", { uid: uid.value.trim(), txHash: tx.value.trim() }).then(load)));
+  }
+  if (item.master) {
+    const master = item.master;
+    node.append(el("h3", "Master Certificate"), field("Status", master.status));
+    if (master.uid) node.append(field("UID", master.uid), field("Transaction", master.txHash), field("Record state", master.recordState));
+    if (master.error) node.append(field("Last error", master.error));
+    if (master.status === "needs_reconciliation") {
+      const uid = input("Master Certificate UID (0x...)");
+      const tx = input("Transaction hash (0x...)");
+      node.append(el("p", "The issuer's submission has an unknown outcome and the issuer's EAS nonce may have moved. Find the Attested event of the issuer EOA with this accreditation as refUID and bind it by its transaction hash. The cabinet checks the receipt, 3 confirmations and every signed field.", { className: "muted" }),
+        uid, tx, button("Bind Master Certificate", () => post(item.digest, "master/bind", { uid: uid.value.trim(), txHash: tx.value.trim() }).then(load)));
+    }
   }
   return node;
 }
@@ -376,25 +394,19 @@ function render() {
   if (!view.accreditation) {
     screen.append(el("p", view.reason, { className: "error" }));
   } else {
-    screen.append(field("Accreditation UID", view.accreditation.uid), field("Scope", view.scope),
+    screen.append(field("Accreditation UID", view.accreditation.uid), field("Accreditation state", view.accreditation.state), field("Scope", view.scope),
       field("Accreditation expires", when(view.accreditation.expiresAt)), field("Assessment ID", view.assessmentId),
       field("Assessment version", view.assessmentVersion), field("assessmentHash (keccak256 of the assessment file)", view.assessmentHash));
-    const table = el("table");
-    table.append(el("tr"));
-    table.firstChild.append(el("th", "Key"), el("th", "Title"), el("th", "min"), el("th", "max"));
-    for (const c of view.criteria) { const row = el("tr"); row.append(el("td", c.key), el("td", c.title), el("td", c.min), el("td", c.max)); table.append(row); }
-    screen.append(el("h3", "Criteria"), table);
+    screen.append(el("h3", "Criteria"), table(["Key", "Title", "min", "max"], view.criteria.map(c => [c.key, c.title, c.min, c.max])));
     const issue = view.issue;
     if (issue) {
       screen.append(el("h3", "Issuance"), field("Status", issue.status));
+      if (issue.recordState) screen.append(field("Record state", issue.recordState));
       if (issue.error) screen.append(field("Error", issue.error));
       if (issue.uid) screen.append(field("Master Certificate UID", issue.uid), el("a", "Open on EAS", { href: view.explorer, target: "_blank", rel: "noopener" }));
       if (issue.txHash) screen.append(field("Transaction", issue.txHash), el("a", " Open on Basescan", { href: "https://basescan.org/tx/" + issue.txHash, target: "_blank", rel: "noopener" }));
       if (issue.status === "needs_reconciliation") {
-        const uid = input("Master Certificate UID found on chain (0x...)");
-        const tx = input("Transaction hash (optional)");
-        screen.append(el("p", "The last submission has an unknown outcome. Signing again is blocked until it is reconciled.", { className: "muted" }),
-          uid, tx, button("Bind UID", () => api(projectBase() + "/master/reconcile", "POST", { digest: view.digest, uid: uid.value, txHash: tx.value || undefined }).then(load)),
+        screen.append(el("p", "The last submission has an unknown outcome, so signing again stays closed. Check again reads your EAS nonce and the block time from one confirmed Base block: an expired unused signature reopens signing; a moved nonce waits for Licensr to bind the record by its transaction.", { className: "muted" }),
           button("Check again", async () => { const result = await api(projectBase() + "/master/reconcile", "POST", { digest: view.digest }); await load(); $("error").textContent = result.message; }));
       }
     }
@@ -412,8 +424,15 @@ function render() {
   for (const review of view.reviews) {
     const node = el("div", null, { className: "card" });
     node.append(field("Digest", review.digest), field("Status", review.status));
+    if (review.accreditationState) node.append(field("Accreditation state", review.accreditationState));
+    if (review.masterUid) node.append(field("Master Certificate UID", review.masterUid));
     if (review.comment) node.append(field("Reason", review.comment));
     node.append(field("Next", review.nextAction));
+    if (review.status === "accredited" && review.digest !== view.digest) {
+      node.append(el("a", "Open this version", { href: "/master?project=" + encodeURIComponent(projectId) + "&digest=" + encodeURIComponent(review.digest) }));
+    } else if (review.digest === view.digest) {
+      node.append(el("p", "Shown above", { className: "muted" }));
+    }
     screen.append(node);
   }
 }
