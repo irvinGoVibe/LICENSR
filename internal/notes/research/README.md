@@ -12,3 +12,5 @@
 - [Исследование геометрии логотипа](logo-geometry-research.md) — NOTE-0012, 2026-12-05.
 - [Выход Licensr на рынок: сегмент, партнёры, план на 90 дней](gtm-market-entry-2026-12-05.md) — NOTE-0023, 2026-12-05.
 - [Кейсы, где AI-агентам нужен сертификат](agent-certification-use-cases-2026-12-05.md) — NOTE-0024, 2026-12-05.
+- [Контрольные агенты стенда проверки трат: имена, кейсы и пилоты](agent-spending-control-agents.md) — NOTE-0025, 2026-12-05.
+- [Каталог ошибок эталонного пайплайна Licensr](agent-spending-error-catalog.md) (NOTE-0026, 2026-12-05).

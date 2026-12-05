@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: null
 updated_at: "2026-12-05"
 verified_at: null
-sources: ["internal/notes/attachments/licensr-brand-v1/brand-guidelines.html", "internal/notes/attachments/licensr-brand-v1/logo-brand-guide.html", "internal/notes/attachments/licensr-brand-v1/examples/index.html", "internal/notes/attachments/licensr-brand-v1/title-studies/index.html", "internal/notes/attachments/licensr-brand-v1/pitch-designed/deck-ru.html", "internal/notes/attachments/licensr-brand-v1/pitch-designed/deck-en.html", "internal/notes/attachments/licensr-brand-v1/pitch-designed/visual-toolkit.html"]
+sources: ["internal/wiki/design/brand/v1/brand-guidelines.html", "internal/wiki/design/brand/v1/logo-brand-guide.html", "internal/wiki/design/brand/v1/examples/index.html", "internal/wiki/design/brand/v1/title-studies/index.html", "internal/wiki/design/brand/v1/pitch-designed/deck-ru.html", "internal/wiki/design/brand/v1/pitch-designed/deck-en.html", "internal/wiki/design/brand/v1/pitch-designed/visual-toolkit.html"]
 approved_by: null
 approval_ref: null
 source_system: "file"
@@ -39,15 +39,17 @@ Not decided: [brand-kit-approval] брендбук, логобук и новое
 
 ## Оригинал
 
+Комплект перенесён в раздел Design: [internal/wiki/design/brand/v1](../../wiki/design/brand/v1/brand-guidelines.html).
+
 Все файлы открываются в браузере без сети: шрифты, знаки и картинки встроены в HTML.
 
-- [brand-guidelines.html](licensr-brand-v1/brand-guidelines.html): брендбук (цвета, типографика, сетка, примеры, исследование подачи смысла);
-- [logo-brand-guide.html](licensr-brand-v1/logo-brand-guide.html): логобук, файлы знака для скачивания;
-- [logos/](licensr-brand-v1/logos/): 14 SVG знака и связки, извлечены из логобука без перерисовки: чёрный, белый, цветной светлый и тёмный, отдельные знаки 16, 24 и 32 px;
-- [examples/](licensr-brand-v1/examples/index.html): пять примеров применения: слайд, отчёт, интерфейс (светлый и тёмный), анонс;
-- [title-studies/](licensr-brand-v1/title-studies/index.html): исследование титульного слайда, вариант «Слои» повлиял на итоговый титул;
-- [pitch-designed/](licensr-brand-v1/pitch-designed/deck-ru.html): питч в новом оформлении, 22 слайда, [RU](licensr-brand-v1/pitch-designed/deck-ru.html) и [EN](licensr-brand-v1/pitch-designed/deck-en.html), общий стиль `pitch-edition.css`, [набор приёмов](licensr-brand-v1/pitch-designed/visual-toolkit.html);
-- [style-handoff.md](licensr-brand-v1/style-handoff.md): правила оформления слайдов для следующих сессий.
+- [brand-guidelines.html](../../wiki/design/brand/v1/brand-guidelines.html): брендбук (цвета, типографика, сетка, примеры, исследование подачи смысла);
+- [logo-brand-guide.html](../../wiki/design/brand/v1/logo-brand-guide.html): логобук, файлы знака для скачивания;
+- [logos/](../../wiki/design/brand/v1/logos/): 14 SVG знака и связки, извлечены из логобука без перерисовки: чёрный, белый, цветной светлый и тёмный, отдельные знаки 16, 24 и 32 px;
+- [examples/](../../wiki/design/brand/v1/examples/index.html): пять примеров применения: слайд, отчёт, интерфейс (светлый и тёмный), анонс;
+- [title-studies/](../../wiki/design/brand/v1/title-studies/index.html): исследование титульного слайда, вариант «Слои» повлиял на итоговый титул;
+- [pitch-designed/](../../wiki/design/brand/v1/pitch-designed/deck-ru.html): питч в новом оформлении, 22 слайда, [RU](../../wiki/design/brand/v1/pitch-designed/deck-ru.html) и [EN](../../wiki/design/brand/v1/pitch-designed/deck-en.html), общий стиль `pitch-edition.css`, [набор приёмов](../../wiki/design/brand/v1/pitch-designed/visual-toolkit.html);
+- [style-handoff.md](../../wiki/design/brand/v1/style-handoff.md): правила оформления слайдов для следующих сессий.
 
 Двоичные файлы в Git не положены: по [правилу вложений](README.md) они хранятся в Git LFS или внешнем хранилище,
 а ни то, ни другое для проекта не настроено. Картинки, нужные HTML (скриншоты интерфейса, иллюстрации титула,

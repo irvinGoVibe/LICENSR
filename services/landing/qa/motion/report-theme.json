@@ -1,0 +1,14 @@
+{
+  "themeTransitions": [],
+  "themeNow": "dark",
+  "animations": [
+    {
+      "name": "m-logo-hold-img",
+      "type": "CSSAnimation",
+      "duration": 1500,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    }
+  ]
+}

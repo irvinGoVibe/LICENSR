@@ -1,0 +1,35 @@
+-rw-r--r--@ 1 yaroslavvolovoj  staff  2483 Dec  5 20:20 services/landing/docs/imagery-canon.md
+
+services/landing/public/images:
+total 2904
+drwxr-xr-x@ 19 yaroslavvolovoj  staff     608 Dec  5 20:21 .
+drwxr-xr-x@  3 yaroslavvolovoj  staff      96 Dec  5 20:18 ..
+-rw-r--r--@  1 yaroslavvolovoj  staff  103824 Dec  5 20:21 concrete-01-square.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   91910 Dec  5 20:21 concrete-01-wide.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   98932 Dec  5 20:21 concrete-02-square.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   89722 Dec  5 20:21 concrete-02-wide.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   80250 Dec  5 20:21 concrete-03-square.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   92904 Dec  5 20:21 concrete-03-wide.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   79778 Dec  5 20:21 concrete-04-square.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   63434 Dec  5 20:21 concrete-04-wide.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff  220506 Dec  5 20:20 hero-plate-dark.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff  190884 Dec  5 20:21 hero-plate-light.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   62568 Dec  5 20:21 og-base.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   58204 Dec  5 20:21 stage-access.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   64992 Dec  5 20:21 stage-assessment.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   98140 Dec  5 20:21 stage-certificate.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff   45422 Dec  5 20:21 stage-methodology.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff    5904 Dec  5 20:21 texture-concrete-dark.webp
+-rw-r--r--@  1 yaroslavvolovoj  staff    7276 Dec  5 20:21 texture-concrete-light.webp
+
+services/landing/qa/imagery:
+total 2240
+drwxr-xr-x@  9 yaroslavvolovoj  staff      288 Dec  5 20:22 .
+drwxr-xr-x@  3 yaroslavvolovoj  staff       96 Dec  5 20:18 ..
+-rw-r--r--@  1 yaroslavvolovoj  staff        9 Dec  5 20:18 .gitignore
+-rw-r--r--@  1 yaroslavvolovoj  staff  1128168 Dec  5 20:21 contact-sheet.png
+-rw-r--r--@  1 yaroslavvolovoj  staff        0 Dec  5 20:22 file-list.txt
+drwxr-xr-x@ 15 yaroslavvolovoj  staff      480 Dec  5 20:21 masters
+-rw-r--r--@  1 yaroslavvolovoj  staff     1118 Dec  5 20:21 palette-check.py
+-rw-r--r--@  1 yaroslavvolovoj  staff     1620 Dec  5 20:21 palette-report.txt
+-rw-r--r--@  1 yaroslavvolovoj  staff     1818 Dec  5 20:22 report.md

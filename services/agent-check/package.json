@@ -1,0 +1,25 @@
+{
+  "name": "agent-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sandbox": "bun src/sandbox.ts",
+    "agent": "bun src/agent.ts",
+    "check": "bun src/check.ts",
+    "cli": "bun src/cliAgent.ts",
+    "stand": "bun scripts/stand.ts",
+    "licensr": "bun scripts/licensr.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@bloxchain/sdk": "2.0.2",
+    "@licensr/spend-guard": "file:../certification/packages/licensr-spend-guard-0.1.0.tgz",
+    "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

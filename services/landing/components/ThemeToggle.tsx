@@ -1,0 +1,3 @@
+"use client";
+import {useEffect,useState} from "react";
+export function ThemeToggle(){const [theme,setTheme]=useState<string|null>(null);useEffect(()=>setTheme(document.documentElement.dataset.theme||"light"),[]);function toggle(){const next=document.documentElement.dataset.theme==="light"?"dark":"light";document.documentElement.dataset.theme=next;try{localStorage.setItem("theme",next)}catch{}setTheme(next)}return <button className="theme-toggle" onClick={toggle} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>{theme===null?"Theme":theme === "light" ? "Dark" : "Light"}</button>}

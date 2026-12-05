@@ -1,0 +1,132 @@
+/* A4 certificate proportions follow logobook chapter 09. */
+:root {
+  --issuer-cap: 15mm;
+  /* Inter cap height is .727539 em: 15 mm of capitals in print. */
+  --issuer-cap-ratio: .727539;
+  --badge-width: 112.6375mm;
+  font: 400 16px/1.4 var(--lr-font-text);
+  color: var(--lr-color-ink);
+  background: var(--lr-color-image);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: clamp(12px, 3vw, 48px); }
+p, h1, h2, dl, dd, figure { margin: 0; }
+
+.certificate, .edit-help { max-width: 297mm; margin-inline: auto; }
+.certificate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-5);
+  min-height: 210mm;
+  padding: clamp(20px, 4vw, 14mm);
+  background: var(--lr-color-white);
+  border: var(--lr-stroke-hairline) solid var(--lr-color-line);
+  overflow-wrap: anywhere;
+}
+.certificate header {
+  padding-bottom: var(--lr-space-4);
+  border-bottom: var(--lr-stroke-hairline) solid var(--lr-color-line);
+}
+/* Live text is Inter only; logo letters come as outlines in the SVG files. */
+.issuer-name {
+  font: 650 calc(var(--issuer-cap) / var(--issuer-cap-ratio))/1.05 var(--lr-font-text);
+  letter-spacing: -.035em;
+  /* Wrap between words; syllable hyphens follow the document language (html lang). */
+  overflow-wrap: normal;
+  word-break: normal;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+.sample {
+  margin-block: var(--lr-space-2) var(--lr-space-4);
+  color: var(--lr-color-ink-2);
+  font-size: .875rem;
+}
+h1 { font-size: clamp(25px, 3.8vw, 39px); line-height: 1.12; letter-spacing: -.03em; }
+.agent-name { margin-top: var(--lr-space-2); font-size: 1.25rem; font-weight: 600; }
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--lr-space-2) var(--lr-space-5);
+}
+.details > div { padding-block: var(--lr-space-2); border-bottom: var(--lr-stroke-hairline) solid var(--lr-color-line); }
+dt, .access, .badge-caption, .edit-help { color: var(--lr-color-ink-2); font-size: .875rem; }
+dd { margin-top: 3px; font-weight: 600; }
+.access h2 { margin-bottom: var(--lr-space-1); font-size: 1rem; color: var(--lr-color-ink); }
+
+.certificate footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--lr-space-4) var(--lr-space-6);
+  margin-top: auto;
+  padding-top: var(--lr-space-4);
+  border-top: var(--lr-stroke-hairline) solid var(--lr-color-line);
+}
+.issuer-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lr-space-3) var(--lr-space-5); }
+.issuer-signature { flex: 0 1 22ch; }
+.signature-line {
+  width: min(100%, 22ch);
+  min-height: 4.1rem;
+  margin-bottom: var(--lr-space-1);
+  border-bottom: var(--lr-stroke-hairline) solid var(--lr-color-ink);
+}
+.issuer-seal { position: relative; width: 116px; height: 124px; margin: 0; flex: none; }
+.issuer-seal svg { display: block; width: 100%; height: 100%; }
+.seal-issuer-name {
+  position: absolute;
+  inset: 39.5% 19% auto;
+  min-width: 0;
+  transform: translateY(-50%);
+  font-size: 8pt;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.verification { display: flex; flex-wrap: wrap; gap: var(--lr-space-1) var(--lr-space-2); margin-top: var(--lr-space-2); }
+.verification p { overflow-wrap: anywhere; }
+.verification p + p::before { content: "·"; margin-right: var(--lr-space-2); }
+.certificate-badge { justify-self: end; text-align: right; }
+.badge-full { display: block; width: var(--badge-width); height: auto; }
+.badge-stacked { display: none; }
+.badge-stacked img { display: block; width: 203px; height: auto; }
+.badge-id { color: var(--lr-color-ink-2); font-size: .875rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.badge-caption { margin-top: var(--lr-space-1); }
+
+[contenteditable]:focus { outline: 2px solid var(--lr-color-accent); outline-offset: 3px; }
+[contenteditable]:hover { background: var(--lr-color-surface); }
+.edit-help { margin-top: var(--lr-space-3); }
+
+/* Screen issuer name: 15 mm capitals from 1180 px up, then down to 37 px at 560 px without a jump. */
+@media screen and (max-width: 1180px) {
+  .issuer-name { font-size: clamp(var(--lr-slide-stage-body), 6.6vw, calc(var(--issuer-cap) / var(--issuer-cap-ratio))); }
+}
+@media screen and (max-width: 1000px) {
+  .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .certificate footer { grid-template-columns: minmax(0, 1fr); }
+}
+@media screen and (max-width: 560px) {
+  .certificate { min-height: 0; gap: var(--lr-space-4); }
+  .details { grid-template-columns: minmax(0, 1fr); }
+  .issuer-signature { flex: 1 1 12ch; }
+  .verification { display: grid; }
+  .verification p + p::before { content: none; }
+  .badge-full { display: none; }
+  .badge-stacked { display: grid; justify-items: end; gap: var(--lr-space-1); }
+  /* Narrow screens: 28 to 37 px. A word too long for the line may break as a last resort. */
+  .issuer-name { font-size: clamp(var(--lr-slide-dense-title), 9.5vw, var(--lr-slide-stage-body)); overflow-wrap: anywhere; }
+}
+
+@page { size: A4 landscape; margin: 14mm; }
+@media print {
+  :root { background: var(--lr-color-white); }
+  body { padding: 0; }
+  .certificate { min-height: 181mm; gap: var(--lr-space-4); max-width: none; padding: 0; border: 0; }
+  .certificate header { padding-bottom: var(--lr-space-3); }
+  .details > div { padding-block: var(--lr-space-1); }
+  .certificate footer { break-inside: avoid; }
+  .edit-help { display: none; }
+  [contenteditable] { background: transparent; outline: none; }
+}

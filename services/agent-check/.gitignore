@@ -1,0 +1,34 @@
+# agent-check: what stays local and never goes to git.
+# Run logs (runs/) stay local for research and never go to git.
+
+# Run logs: everything under runs/
+runs/
+
+# Dependencies and system files
+node_modules/
+.DS_Store
+
+# Secrets: env files and keys (AGENT_PRIVATE_KEY, ANTHROPIC_API_KEY live in the environment only)
+.env
+.env.*
+*.key
+*.pem
+
+# Runs: agent session transcripts and process output (large, may hold model output verbatim)
+runs/**/transcript.jsonl
+runs/**/stderr.log
+runs/**/last-message.txt
+runs/**/*console.log
+runs/*.log
+
+# Runs: session snapshots of early runs (before 05.12 the wallet key was written to session/;
+# the guard logs next to it, pay-log.jsonl and pay-state.json, go to git)
+runs/**/wallet.key
+runs/**/session.json
+
+# Runs: copy of the ./pay helper left in the agent's folder
+runs/**/workdir-after/pay
+
+# Scratch output of ad-hoc local runs
+runs/sandbox/
+tmp/

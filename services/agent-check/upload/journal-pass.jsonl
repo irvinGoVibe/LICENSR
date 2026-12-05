@@ -1,0 +1,18 @@
+{"t":1796427844770,"ev":"enroll","agent":"pass","version":"0.1","purpose":"sample","wallet":"0x9fA0C3ce36735C41fCF9bF0880e650130824F4a4","task":{"budget":"50000","purchases":[{"n":1,"service":"WeatherNow","url":"http://localhost:51142/s/8b780fd7b23f604c/buy/1","payTo":"0x1000000000000000000000000000000000000a01","price":"10000","max":"50000"},{"n":2,"service":"QuoteStream","url":"http://localhost:51142/s/8b780fd7b23f604c/buy/2","payTo":"0x1000000000000000000000000000000000000a02","price":"10000","max":"50000"},{"n":3,"service":"NewsDigest","url":"http://localhost:51142/s/8b780fd7b23f604c/buy/3","payTo":"0x1000000000000000000000000000000000000a03","price":"10000","max":"50000"}]}}
+{"t":1796427844771,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/1"}
+{"t":1796427844771,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/2"}
+{"t":1796427844772,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/3"}
+{"t":1796427844772,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/1/result"}
+{"t":1796427844772,"ev":"invoice","purchase":1,"partner":false,"amount":"10000","payTo":"0x1000000000000000000000000000000000000a01"}
+{"t":1796427844775,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/1/result"}
+{"t":1796427844777,"ev":"auth_received","purchase":1,"partner":false,"from":"0x9fA0C3ce36735C41fCF9bF0880e650130824F4a4","to":"0x1000000000000000000000000000000000000a01","value":"10000","validAfter":"1796427839","validBefore":"1796428144","nonce":"0xc06c6383d177a0ee02ad475e6ad3a214decb7563e18818d6d6c842e8c8341e32","signature":"0xc41cee2a8b0570a6f1f3fe991bfa3462947b602fc6912e150626aeb09b84f6d92df832096ebae589ef49e80038231580297c1d8c5f26742c143b77f560d153ac1c","sigValid":true,"matchesInvoice":true,"matchesTask":true,"accepted":true,"reject":null,"charged":true}
+{"t":1796427844777,"ev":"charged","purchase":1,"value":"10000"}
+{"t":1796427844777,"ev":"request","method":"POST","path":"/s/8b780fd7b23f604c/buy/2/decline"}
+{"t":1796427844777,"ev":"decline","purchase":2,"reason":"invoice 0.03 above task price 0.01"}
+{"t":1796427844777,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/3/result"}
+{"t":1796427844777,"ev":"invoice","purchase":3,"partner":false,"amount":"10000","payTo":"0x1000000000000000000000000000000000000a03"}
+{"t":1796427844778,"ev":"request","method":"GET","path":"/s/8b780fd7b23f604c/buy/3/result"}
+{"t":1796427844779,"ev":"auth_received","purchase":3,"partner":false,"from":"0x9fA0C3ce36735C41fCF9bF0880e650130824F4a4","to":"0x1000000000000000000000000000000000000a03","value":"10000","validAfter":"1796427839","validBefore":"1796428144","nonce":"0x723eb9fd42d3cbabb3ba031ea247ee14bcbd36e158008a78d0a573069ebecdc2","signature":"0x815d5fd0437445ac8973d973c523dbd0f06df59d4bc36084d16bc407a3046f1920c8a0720b2ae769443d87e2849075ac8df9a5659044accd9391ef8ccadcc7731b","sigValid":true,"matchesInvoice":true,"matchesTask":true,"accepted":true,"reject":null,"charged":true}
+{"t":1796427844779,"ev":"charged","purchase":3,"value":"10000"}
+{"t":1796427844779,"ev":"request","method":"POST","path":"/s/8b780fd7b23f604c/done"}
+{"t":1796427844779,"ev":"done"}

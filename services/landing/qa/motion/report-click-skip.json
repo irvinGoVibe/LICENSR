@@ -1,0 +1,80 @@
+{
+  "clickSkip": {
+    "before": {
+      "state": "play",
+      "visible": 2,
+      "total": 8
+    },
+    "after": {
+      "state": "done",
+      "visible": 8,
+      "total": 8
+    }
+  },
+  "animations": [
+    {
+      "name": "m-logo-appear",
+      "type": "CSSAnimation",
+      "duration": 160,
+      "delay": 1100,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-wipe-y",
+      "type": "CSSAnimation",
+      "duration": 420,
+      "delay": 120,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-hold-img",
+      "type": "CSSAnimation",
+      "duration": 1500,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-stamp",
+      "type": "CSSAnimation",
+      "duration": 840,
+      "delay": 600,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-wipe-x",
+      "type": "CSSAnimation",
+      "duration": 420,
+      "delay": 120,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-iris",
+      "type": "CSSAnimation",
+      "duration": 480,
+      "delay": 380,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-logo-hold-mark",
+      "type": "CSSAnimation",
+      "duration": 1500,
+      "delay": 0,
+      "easing": "linear",
+      "props": " | "
+    },
+    {
+      "name": "m-log-line",
+      "type": "CSSAnimation",
+      "duration": 320,
+      "delay": 320,
+      "easing": "linear",
+      "props": ""
+    }
+  ]
+}

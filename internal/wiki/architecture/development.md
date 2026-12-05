@@ -25,6 +25,7 @@
 | Сквозной тест Base mainnet | `npm run e2e` (схемы, ключ Licensr с ETH на Base, закрытый и публичный Blob; создаёт записи и публичный тестовый JSON) |
 | Независимый пересчёт квитанций | `npm run verify-receipts [-- --certificate-uid <uid>]`; только чтение EAS и `dataUri`. Env: `CHAIN_ID`, `LICENSR_ATTESTER`, `SCHEMA_UID_RECEIPT_BATCH`, `SCHEMA_UID_CERTIFICATE_STATS`, `SCHEMA_UID_ISSUER_STATS`, `SCHEMA_UID_AGENT`, `SCHEMA_UID_MASTER`; необязательно `RECEIPT_ACCEPTORS`, `RPC_URL`, `EAS_ADDRESS`, `EAS_GRAPHQL_URL`. Печатает JSON, при `fail` код выхода 1. В сети не запускался |
 | Замер газа квитанций | `npm run gas-receipts -- --out <новый файл> --gas-price-gwei <n> --eth-usd <n>`; необязательно `--k`, `--k-day`, `--receipts-per-certificate`, `--data-uri`. Только `CHAIN_ID=84532`, отправляет транзакции. Env: `GAS_BENCH_PRIVATE_KEY` (адрес не равен `LICENSR_ATTESTER`) и три `SCHEMA_UID_*` квитанций. В сети не запускался |
+| Песочница проверки трат агента | `services/agent-check/` (Bun): `bun test`, `bun run licensr master|agent …` готовит критерии и отчёт для `issuer` ([README](../../../services/agent-check/README.md#licensr-от-вердикта-к-сертификату)) |
 | Deployment / rollback | `vercel deploy --prod` из `services/certification/`; подробности в [deployment](deployment.md) |
 
 Пример `fields.json` для `agent` (STORY-0002: `manifest` вместо `codeDigest`; `report.codeDigest` —
