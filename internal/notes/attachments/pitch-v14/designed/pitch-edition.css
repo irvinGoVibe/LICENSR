@@ -459,3 +459,7 @@
 #deck #steps{--foot-top:652px}
 /* 23 (#sources, 05.12): one more row, tighter line spacing, text unchanged */
 #deck #sources .src th,#deck #sources .src td{line-height:1.1;padding:1.25px 6px}
+/* 1 (#cover, 05.12): endorsement lockup from the logobook. Minimum by logobook ch. 09: Licensr part 288 px,
+   so the lockup is 288 x 497.14 / 333.38 = 430 px wide, 73.4 px high; clear space 16 u = 13.8 px (free to y 127, art starts at 136) */
+#deck .ed-cover .ed-cover-rail{height:auto;align-items:flex-start}
+#deck .ed-cover .ed-logo-endorsed{width:430px;height:auto}
