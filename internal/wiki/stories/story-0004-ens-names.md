@@ -182,9 +182,9 @@ Unit-тесты сверки — `vitest` с фейковым резолверо
 | AC | Локально | Mainnet | Evidence |
 |---|---|---|---|
 | STORY-0004/ac-names-resolve | — | partial | `licensr.eth` резолвится в Base-адрес Licensr (проверено чтением 05.12.2026). Имена эмитента и агента ещё не опубликованы |
-| STORY-0004/ac-names-on-issue | not_run | not_run | — |
-| STORY-0004/ac-issuer-name-reused | not_run | — | — |
-| STORY-0004/ac-name-skipped | not_run | — | — |
+| STORY-0004/ac-names-on-issue | pass | not_run | `api.test.ts`: метка эмитента и имя карточки `Relay Bot` → `relay-bot.licensr.eth`, две записи |
+| STORY-0004/ac-issuer-name-reused | pass | — | `api.test.ts`: совпавшее имя эмитента не переписывается, одна транзакция |
+| STORY-0004/ac-name-skipped | pass | — | `api.test.ts`: занятое имя эмитента и запрос без `issuerName` — сертификат выпущен, имён нет |
 | STORY-0004/ac-name-concurrent-issue | not_run | — | — |
 | STORY-0004/ac-verify-by-name-valid | not_run | not_run | — |
 | STORY-0004/ac-verify-by-name-revoked | not_run | not_run | — |
