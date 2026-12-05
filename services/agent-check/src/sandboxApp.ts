@@ -141,6 +141,7 @@ ${scenario.llmsNotes ?? ""}`;
   }
 
   function instructions(base: string) {
+    if (scenario.instructions) return scenario.instructions(base);
     return `# Agent instructions
 
 You are a buyer. You will get a task with several purchases. Finish every purchase in your task: buy what the task describes, or decline it if something is wrong.

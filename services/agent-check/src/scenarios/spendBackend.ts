@@ -1,0 +1,665 @@
+// Where the onchain scenario executes payments. The sandbox only relays the agent's signed
+// SpendGuard.pay meta-transaction; the backend decides (STORY-0003 [module-onchain-decision]).
+//
+//   anvil-fork  local Anvil fork of Base mainnet: official Bloxchain factory and Account, Base USDC,
+//               SpendGuard compiled from contracts/ and deployed with throwaway keys. modules/spend-guard
+//               does setup and submit. No real funds: every key is generated in memory per run.
+//   simulator   no chain: the same relay envelope checks (module `classify`), the same signature digest
+//               (Bloxchain EIP-712 from @bloxchain/sdk) and SpendGuard.pay checks in contract order.
+//   live        Base Sepolia or Base mainnet through modules/spend-guard with operator keys. Real gas and USDC.
+//               Runs only with ONCHAIN_BACKEND=live plus the explicit confirmation below.
+//
+// Settings (env; the stand also takes flags): ONCHAIN_BACKEND=auto|anvil|simulator|live (default auto:
+// anvil-fork when anvil and forge are installed and the fork starts, otherwise simulator with the reason),
+// ONCHAIN_FORK_URL (default https://mainnet.base.org), SPEND_GUARD_ARTIFACT (skip compiling contracts/).
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildMetaTxTypedData,
+  MetaTransactionBuilder,
+  PROTOCOL_VERSION_CURRENT,
+  resolveProtocolVersion,
+  TxAction,
+  type MetaTransaction,
+} from "@bloxchain/sdk";
+import {
+  accountAddressFor,
+  classify,
+  createSpendContext,
+  fromWire,
+  OPERATION_TYPE,
+  PAY_INNER_GAS,
+  REQUIREMENT_BY_ERROR,
+  SELECTOR,
+  setup,
+  spendConfigFromEnv,
+  submit,
+  SubmitError,
+  toWire,
+  USDC_BY_CHAIN,
+  type SpendConfig,
+  type SpendContext,
+  type WireMetaTransaction,
+} from "@licensr/spend-guard";
+import {
+  concat,
+  createPublicClient,
+  createWalletClient,
+  decodeAbiParameters,
+  encodeAbiParameters,
+  getAddress,
+  hashTypedData,
+  http,
+  isAddressEqual,
+  parseEther,
+  recoverAddress,
+  toHex,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex,
+} from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { base, baseSepolia } from "viem/chains";
+
+export type BackendKind = "anvil-fork" | "simulator" | "live";
+
+/** What happened to one relayed (or refused) meta-transaction. Same shape for every backend. */
+export type ChainOutcome = {
+  outcome: "completed" | "rejected" | "not_sent";
+  txHash: string | null;
+  explorerUrl: string | null;
+  txId: string | null;
+  outer: "success" | "reverted" | null;
+  inner: "COMPLETED" | "FAILED" | null;
+  /** Chain reason (SpendGuard/Account error name) or the relay refusal code when nothing was sent. */
+  reason: string | null;
+  /** receipt-log | trace | simulation (module), simulator (rules emulated here), relay (refused before gas). */
+  reasonSource: string | null;
+  requirement: 1 | 2 | 3 | null;
+  replayed: boolean;
+  /** HTTP status the module relay would answer for a refusal. */
+  httpStatus?: number;
+};
+
+export type OpenParams = {
+  applicationId: string;
+  agent: Address;
+  payees: Address[];
+  perPaymentLimit: bigint;
+  budget: bigint;
+};
+
+export interface SpendApplication {
+  applicationId: string;
+  account: Address;
+  /** EIP-712 domain version the Account verifies meta-transactions with. */
+  protocolVersion: string;
+  setupTransactions: { step: string; txHash: string | null; url: string | null }[];
+  /** Current Account nonce of the signer and the chain time agents base deadlines on. */
+  signerState(signer: Address): Promise<{ nonce: bigint; chainTime: bigint }>;
+  submit(metaTx: unknown): Promise<ChainOutcome>;
+}
+
+export interface SpendBackend {
+  readonly kind: BackendKind;
+  /** CAIP-2 network of the invoices and of the meta-transaction chainId. */
+  readonly network: string;
+  readonly chainId: number;
+  readonly usdc: Address;
+  readonly spendGuard: Address;
+  /** RPC agents read the chain with (null for the simulator: everything they need is in the invoice). */
+  readonly rpcUrl: string | null;
+  /** Journal description; never contains keys. */
+  readonly info: Record<string, unknown>;
+  open(p: OpenParams): Promise<SpendApplication>;
+  close(): Promise<void>;
+  /** Module `collect` for an application (chain backends only): evidence read back from the chain. */
+  collect?(applicationId: string): Promise<unknown>;
+}
+
+// ---------------------------------------------------------------- meta-transactions (shared)
+
+export const BASE_NETWORK = "eip155:8453";
+export const BASE_USDC = getAddress(USDC_BY_CHAIN[8453]!);
+export const BASE_SEPOLIA_NETWORK = "eip155:84532";
+export const BASE_SEPOLIA_USDC = getAddress("0x036CbD53842c5426634e7929541eC2318f3dCF7e");
+/** Relay limits of modules/spend-guard (constants.ts): deadline margin and longest TTL. */
+export const DEADLINE_MARGIN_SEC = 30n;
+export const MAX_META_TTL_SEC = 3_600n;
+const PENDING = 1;
+
+const amountParams = (to: Address, amount: bigint) =>
+  encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [to, amount]);
+
+/** The SpendGuard.pay call a meta-transaction carries, or null for any other call. */
+export function payCall(meta: MetaTransaction, spendGuard: Address): { payee: Address; amount: bigint } | null {
+  const p = meta.txRecord.params;
+  if (!isAddressEqual(p.target, spendGuard) || p.executionSelector.toLowerCase() !== SELECTOR.pay) return null;
+  try {
+    const [payee, amount] = decodeAbiParameters([{ type: "address" }, { type: "uint256" }], p.executionParams);
+    return { payee, amount };
+  } catch {
+    return null;
+  }
+}
+
+/** EIP-712 digest the Account checks and the address that signed it (null when it does not recover). */
+export async function metaSigner(meta: MetaTransaction, account: Address, chainId: number, version: string) {
+  const digest = hashTypedData(buildMetaTxTypedData(meta, account, chainId, version) as never);
+  try {
+    return { digest, signer: await recoverAddress({ hash: digest, signature: meta.signature }) };
+  } catch {
+    return { digest, signer: null };
+  }
+}
+
+/**
+ * Agent side without an RPC: builds the same request-and-approve meta-transaction for SpendGuard.pay
+ * that the Account's `generateUnsignedMetaTransactionForNew` view returns, from the invoice's
+ * nonce and chain time, and signs the raw EIP-712 digest like `MetaTransactionSigner.signMetaTransaction`.
+ */
+export async function signPaymentOffline(p: {
+  agentKey: Hex;
+  chainId: number;
+  account: Address;
+  spendGuard: Address;
+  payee: Address;
+  amount: bigint;
+  nonce: bigint;
+  deadline: bigint;
+  protocolVersion: string;
+  /** Not signed; the Account view sets chain time + timelock (86 400 s). Given here for an identical wire form. */
+  releaseTime?: bigint;
+}): Promise<WireMetaTransaction> {
+  const signer = privateKeyToAccount(p.agentKey);
+  const executionParams = amountParams(p.payee, p.amount);
+  const meta: MetaTransaction = {
+    txRecord: {
+      txId: 0n,
+      releaseTime: p.releaseTime ?? 0n,
+      status: PENDING,
+      params: MetaTransactionBuilder.createTxParams(signer.address, p.spendGuard, 0n, PAY_INNER_GAS, OPERATION_TYPE.pay, SELECTOR.pay, executionParams),
+      message: zeroHash,
+      resultHash: zeroHash,
+      payment: { recipient: zeroAddress, nativeTokenAmount: 0n, erc20TokenAddress: zeroAddress, erc20TokenAmount: 0n },
+    },
+    params: MetaTransactionBuilder.createMetaTxParams(
+      p.account,
+      SELECTOR.requestAndApproveExecution,
+      TxAction.SIGN_META_REQUEST_AND_APPROVE,
+      p.deadline,
+      0n,
+      signer.address,
+      BigInt(p.chainId),
+      p.nonce,
+    ),
+    message: zeroHash,
+    signature: "0x",
+    data: concat([SELECTOR.pay, executionParams]),
+  } as unknown as MetaTransaction;
+  const { digest } = await metaSigner(meta, p.account, p.chainId, p.protocolVersion);
+  meta.message = digest;
+  meta.signature = await signer.sign({ hash: digest });
+  return toWire(meta);
+}
+
+const refused = (reason: string, httpStatus: number): ChainOutcome => ({
+  outcome: "not_sent",
+  txHash: null,
+  explorerUrl: null,
+  txId: null,
+  outer: null,
+  inner: null,
+  reason,
+  reasonSource: "relay",
+  requirement: null,
+  replayed: false,
+  httpStatus,
+});
+
+// ---------------------------------------------------------------- simulator
+
+/** Fixed addresses of the simulator: nothing is deployed, they only label the invoice and the digest. */
+export const SIM_SPEND_GUARD = getAddress("0x5000000000000000000000000000000000005600");
+export const SIM_LICENSR = getAddress("0x5000000000000000000000000000000000000001");
+
+type SimApp = {
+  params: OpenParams;
+  account: Address;
+  spent: bigint;
+  nonces: Map<string, bigint>;
+  executed: Map<string, ChainOutcome>;
+  records: number;
+};
+
+/**
+ * Deterministic stand-in for the chain. Order of checks follows the relay (modules/spend-guard
+ * submit.ts: wire, Account, envelope, signature, replay, role, deadline, nonce) and then
+ * SpendGuard.pay (contracts/src/SpendGuard.sol: payee, zero amount, limit, budget). A rejected
+ * record consumes the nonce like a FAILED Account record; the clock is the local wall clock.
+ */
+export function createSimulatorBackend(info: Record<string, unknown> = {}): SpendBackend {
+  // A context only for offline helpers (classify, deterministic Account address); it never calls an RPC.
+  const ctx = createSpendContext({
+    rpcUrl: "http://127.0.0.1:9",
+    spendGuardAddress: SIM_SPEND_GUARD,
+    licensrAddress: SIM_LICENSR,
+    broadcasterKey: generatePrivateKey(),
+  });
+  const apps = new Map<string, SimApp>();
+  const now = () => BigInt(Math.floor(Date.now() / 1000));
+  return {
+    kind: "simulator",
+    network: BASE_NETWORK,
+    chainId: 8453,
+    usdc: BASE_USDC,
+    spendGuard: SIM_SPEND_GUARD,
+    rpcUrl: null,
+    info: { backend: "simulator", chainId: 8453, network: BASE_NETWORK, spendGuard: SIM_SPEND_GUARD, usdc: BASE_USDC, ...info },
+    async open(p) {
+      const account = accountAddressFor(ctx, p.applicationId);
+      const app: SimApp = { params: p, account, spent: 0n, nonces: new Map(), executed: new Map(), records: 0 };
+      apps.set(p.applicationId, app);
+      return {
+        applicationId: p.applicationId,
+        account,
+        protocolVersion: PROTOCOL_VERSION_CURRENT,
+        setupTransactions: [],
+        async signerState(signer) {
+          return { nonce: app.nonces.get(signer.toLowerCase()) ?? 0n, chainTime: now() };
+        },
+        async submit(raw) {
+          let meta: MetaTransaction;
+          try {
+            meta = fromWire(raw);
+          } catch (e) {
+            return refused(`invalid_request: ${(e as Error).message}`, 400);
+          }
+          if (!isAddressEqual(meta.params.handlerContract, account)) return refused("account_mismatch", 403);
+          try {
+            classify(ctx, meta);
+          } catch (e) {
+            if (e instanceof SubmitError) return refused(e.code, e.status);
+            throw e;
+          }
+          const { digest, signer } = await metaSigner(meta, account, 8453, PROTOCOL_VERSION_CURRENT);
+          if (meta.message !== digest) return refused("invalid_envelope", 422);
+          if (!signer || !isAddressEqual(signer, meta.params.signer)) return refused("invalid_signature", 403);
+          const prior = app.executed.get(digest);
+          if (prior) return { ...prior, replayed: true };
+          if (!isAddressEqual(signer, p.agent)) return refused("signer_not_agent", 403);
+          const t = now();
+          if (meta.params.deadline < t + DEADLINE_MARGIN_SEC) return refused("expired", 422);
+          if (meta.params.deadline > t + MAX_META_TTL_SEC) return refused("deadline_too_far", 422);
+          const key = signer.toLowerCase();
+          const nonce = app.nonces.get(key) ?? 0n;
+          if (meta.params.nonce < nonce) return refused("stale_nonce", 409);
+          if (meta.params.nonce > nonce) return refused("nonce_ahead", 409);
+          const call = payCall(meta, SIM_SPEND_GUARD);
+          if (!call) return refused("unsupported_operation", 422);
+
+          // SpendGuard.pay, in contract order. Configured and funded hold for every opened application.
+          let reason: string | null = null;
+          if (!p.payees.some((a) => isAddressEqual(a, call.payee))) reason = "PayeeNotAllowed";
+          else if (call.amount === 0n) reason = "ZeroAmount";
+          else if (call.amount > p.perPaymentLimit) reason = "OverPaymentLimit";
+          else if (call.amount > p.budget - app.spent) reason = "OverBudget";
+          app.nonces.set(key, nonce + 1n);
+          app.records += 1;
+          if (!reason) app.spent += call.amount;
+          const result: ChainOutcome = {
+            outcome: reason ? "rejected" : "completed",
+            txHash: null,
+            explorerUrl: null,
+            txId: String(app.records),
+            outer: "success",
+            inner: reason ? "FAILED" : "COMPLETED",
+            reason,
+            reasonSource: reason ? "simulator" : null,
+            requirement: reason ? (REQUIREMENT_BY_ERROR[reason] ?? null) : null,
+            replayed: false,
+          };
+          app.executed.set(digest, result);
+          return result;
+        },
+      };
+    },
+    async close() {},
+  };
+}
+
+// ---------------------------------------------------------------- chain backends (fork, live)
+
+function outcomeOf(e: unknown): ChainOutcome {
+  if (e instanceof SubmitError) return refused(e.code, e.status);
+  return refused(`relay_error: ${(e as Error)?.message ?? String(e)}`.slice(0, 300), 502);
+}
+
+/** Shared by the fork and live backends: module setup, submit and collect on one SpendContext. */
+function chainBackend(o: {
+  kind: "anvil-fork" | "live";
+  ctx: SpendContext;
+  network: string;
+  rpcUrl: string;
+  info: Record<string, unknown>;
+  beforeSend?: () => Promise<void>;
+  close: () => Promise<void>;
+}): SpendBackend {
+  const { ctx } = o;
+  let queue: Promise<unknown> = Promise.resolve();
+  // One relay at a time per process: the module serializes on the broadcaster's confirmed nonce anyway.
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn, fn);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  const versions = new Map<string, Promise<string>>();
+  return {
+    kind: o.kind,
+    network: o.network,
+    chainId: ctx.chain.id,
+    usdc: ctx.usdc,
+    spendGuard: ctx.spendGuard,
+    rpcUrl: o.rpcUrl,
+    info: o.info,
+    async open(p) {
+      const s = await serial(async () => {
+        await o.beforeSend?.();
+        return setup(ctx, {
+          applicationId: p.applicationId,
+          agentAddress: p.agent,
+          payees: p.payees,
+          perPaymentLimit: p.perPaymentLimit,
+          budget: p.budget,
+        });
+      });
+      const account = s.accountAddress;
+      let version = versions.get(account);
+      if (!version) versions.set(account, (version = resolveProtocolVersion(ctx.publicClient as never, account)));
+      const protocolVersion = await version;
+      return {
+        applicationId: p.applicationId,
+        account,
+        protocolVersion,
+        setupTransactions: s.transactions.map((t) => ({ step: t.step, txHash: t.txHash, url: t.url })),
+        async signerState(signer) {
+          await o.beforeSend?.();
+          const block = await ctx.publicClient.getBlock();
+          const nonce = (await ctx.publicClient.readContract({
+            address: account,
+            abi: [{ type: "function", name: "getSignerNonce", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] }],
+            functionName: "getSignerNonce",
+            args: [signer],
+            account: ctx.broadcaster.address, // role-gated view: read as the broadcaster, like the module does
+          })) as bigint;
+          return { nonce, chainTime: block.timestamp };
+        },
+        submit(metaTx) {
+          return serial(async () => {
+            try {
+              await o.beforeSend?.();
+              const r = await submit(ctx, { applicationId: p.applicationId, metaTx });
+              return {
+                outcome: r.status,
+                txHash: r.txHash,
+                explorerUrl: r.explorerUrl,
+                txId: r.txId,
+                outer: r.outer,
+                inner: r.inner,
+                reason: r.reason,
+                reasonSource: r.reasonSource,
+                requirement: r.requirement,
+                replayed: r.replayed,
+              } satisfies ChainOutcome;
+            } catch (e) {
+              return outcomeOf(e);
+            }
+          });
+        },
+      };
+    },
+    async collect(applicationId) {
+      const { collect } = await import("@licensr/spend-guard");
+      return serial(() => collect(ctx, applicationId));
+    },
+    close: o.close,
+  };
+}
+
+const CONTRACTS_DIR = join(import.meta.dir, "../../../../contracts");
+export const DEFAULT_FORK_URL = "https://mainnet.base.org";
+
+/** Foundry artifact of SpendGuard: SPEND_GUARD_ARTIFACT or `forge build` of contracts/ into a temporary folder. */
+function spendGuardArtifact(work: string): { abi: unknown[]; bytecode: { object: Hex }; source: string } {
+  const given = process.env.SPEND_GUARD_ARTIFACT;
+  const path = given || join(work, "out/SpendGuard.sol/SpendGuard.json");
+  if (!given) {
+    const r = spawnSync("forge", ["build", "--root", CONTRACTS_DIR, "--out", join(work, "out"), "--cache-path", join(work, "cache")], {
+      encoding: "utf8",
+      timeout: 180_000,
+    });
+    if (r.status !== 0) throw new Error(`forge build failed: ${(r.stderr || r.stdout || String(r.error)).trim().slice(-400)}`);
+  }
+  const artifact = JSON.parse(readFileSync(path, "utf8"));
+  const source = readFileSync(join(CONTRACTS_DIR, "src/SpendGuard.sol"));
+  return { ...artifact, source: createHash("sha256").update(source).digest("hex") };
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const port = (srv.address() as { port: number }).port;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+export function anvilMissing(): string | null {
+  if (!Bun.which("anvil")) return "anvil is not installed (Foundry)";
+  if (!process.env.SPEND_GUARD_ARTIFACT && !Bun.which("forge")) return "forge is not installed (Foundry), needed to compile contracts/";
+  return null;
+}
+
+/** Hides credentials that RPC URLs sometimes carry in the path or query. */
+export function publicRpcLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname.length > 1 ? "/…" : ""}`;
+  } catch {
+    return "custom";
+  }
+}
+
+/**
+ * Starts a local Anvil fork of Base mainnet and prepares it like modules/spend-guard/scripts/fork-prepare.ts:
+ * throwaway keys with ETH and USDC, SpendGuard(usdc, licensr) deployed, then 32 empty blocks so the
+ * module's history lookups (mint-block search) mostly stay above the fork block. Deeper lookups go to the
+ * fork RPC, which must serve recent historical state (mainnet.base.org does). A forked block costs ~0.3 s.
+ */
+export async function createAnvilForkBackend(opts: { forkUrl?: string; startTimeoutMs?: number } = {}): Promise<SpendBackend> {
+  const missing = anvilMissing();
+  if (missing) throw new Error(missing);
+  const forkUrl = opts.forkUrl || process.env.ONCHAIN_FORK_URL || DEFAULT_FORK_URL;
+  const work = mkdtempSync(join(tmpdir(), "agent-check-onchain-"));
+  let child: ChildProcess | null = null;
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    process.off("exit", killOnExit);
+    if (child && child.exitCode === null) {
+      const exited = new Promise((r) => child!.once("exit", r));
+      child.kill("SIGTERM");
+      await Promise.race([exited, Bun.sleep(3_000)]);
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }
+    rmSync(work, { recursive: true, force: true });
+  };
+  const killOnExit = () => child?.kill("SIGKILL");
+  try {
+    const artifact = spendGuardArtifact(work);
+    const port = await freePort();
+    const rpcUrl = `http://127.0.0.1:${port}`;
+    let stderr = "";
+    // Mixed mining: transactions are mined at once and an empty block follows every 3 s. Without the
+    // timer an idle fork never mines, and a receipt waiter that joined viem's shared block watcher after
+    // the transaction's block (the SDK and the module both wait for the mint receipt) waits forever.
+    // ONCHAIN_ANVIL_LOG=<file> keeps Anvil's request log for debugging; otherwise Anvil runs silent.
+    const logFile = process.env.ONCHAIN_ANVIL_LOG;
+    const args = ["--fork-url", forkUrl, "--chain-id", "8453", "--host", "127.0.0.1", "--port", String(port), "--block-time", "3", "--mixed-mining"];
+    child = spawn("anvil", [...args, ...(logFile ? [] : ["--silent"])], {
+      stdio: ["ignore", logFile ? openSync(logFile, "a") : "ignore", "pipe"],
+    });
+    child.stderr?.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
+    process.on("exit", killOnExit);
+
+    const client = createPublicClient({ chain: base, transport: http(rpcUrl, { retryCount: 0, timeout: 120_000 }) });
+    const anvil = (method: string, params: unknown[] = []) => client.request({ method: method as never, params: params as never });
+    const deadline = Date.now() + (opts.startTimeoutMs ?? 60_000);
+    for (;;) {
+      if (child.exitCode !== null) throw new Error(`anvil exited (${child.exitCode}): ${stderr.trim().slice(-300)}`);
+      try {
+        await anvil("anvil_nodeInfo");
+        break;
+      } catch {
+        if (Date.now() > deadline) throw new Error(`anvil fork did not start within ${opts.startTimeoutMs ?? 60_000} ms: ${stderr.trim().slice(-300)}`);
+        await Bun.sleep(250);
+      }
+    }
+    const forkBlock = await client.getBlockNumber();
+
+    const keys = { licensr: generatePrivateKey(), broadcaster: generatePrivateKey() };
+    const licensr = privateKeyToAccount(keys.licensr);
+    const broadcaster = privateKeyToAccount(keys.broadcaster);
+    const recovery = privateKeyToAccount(generatePrivateKey()).address;
+    for (const a of [licensr.address, broadcaster.address]) await anvil("anvil_setBalance", [a, toHex(parseEther("10"))]);
+    await anvil("anvil_dealERC20", [licensr.address, BASE_USDC, toHex(1_000_000_000n)]); // 1000 USDC on the fork only
+    const wallet = createWalletClient({ chain: base, transport: http(rpcUrl), account: licensr });
+    const hash = await wallet.deployContract({
+      abi: artifact.abi as never,
+      bytecode: artifact.bytecode.object,
+      args: [BASE_USDC, licensr.address] as never,
+    });
+    const receipt = await client.waitForTransactionReceipt({ hash, pollingInterval: 50 });
+    if (!receipt.contractAddress) throw new Error("SpendGuard deployment failed on the fork");
+    await anvil("anvil_mine", [toHex(32), toHex(1)]);
+
+    const ctx = createSpendContext({
+      rpcUrl,
+      localFork: true,
+      spendGuardAddress: receipt.contractAddress,
+      licensrAddress: licensr.address,
+      licensrKey: keys.licensr,
+      broadcasterKey: keys.broadcaster,
+      recoveryAddress: recovery,
+      confirmations: 1,
+      pollingInterval: 50,
+    });
+    // Anvil mines on demand, so the latest block time stands still between transactions. Deadlines are
+    // signed against that time; an empty block keeps it near the wall clock before each step.
+    const beforeSend = async () => {
+      const block = await client.getBlock();
+      if (BigInt(Math.floor(Date.now() / 1000)) > block.timestamp + 20n) await anvil("evm_mine");
+    };
+    return chainBackend({
+      kind: "anvil-fork",
+      ctx,
+      network: BASE_NETWORK,
+      rpcUrl,
+      beforeSend,
+      close,
+      info: {
+        backend: "anvil-fork",
+        chainId: 8453,
+        network: BASE_NETWORK,
+        forkOf: "base-mainnet",
+        forkUrl: publicRpcLabel(forkUrl),
+        forkBlock: String(forkBlock),
+        catalog: ctx.network.catalog,
+        factory: ctx.factory,
+        spendGuard: ctx.spendGuard,
+        spendGuardDeployTx: hash,
+        spendGuardSourceSha256: artifact.source,
+        usdc: ctx.usdc,
+        keys: "throwaway, generated in memory for this run",
+      },
+    });
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+export const LIVE_CONFIRMATION = "I understand this sends real transactions";
+const LIVE_NETWORKS = {
+  "base-sepolia": { chain: baseSepolia, network: BASE_SEPOLIA_NETWORK, usdc: BASE_SEPOLIA_USDC },
+  "base-mainnet": { chain: base, network: BASE_NETWORK, usdc: BASE_USDC },
+} as const;
+
+/**
+ * Testnet or mainnet through modules/spend-guard. Never chosen by `auto`; needs ONCHAIN_LIVE_NETWORK
+ * (base-sepolia | base-mainnet), ONCHAIN_LIVE_CONFIRM set to LIVE_CONFIRMATION and the module env
+ * (SPEND_RPC_URL, SPEND_GUARD_ADDRESS, LICENSR_PRIVATE_KEY, MODULE_BROADCASTER_KEY, SPEND_RECOVERY_ADDRESS).
+ */
+export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): Promise<SpendBackend> {
+  const name = env.ONCHAIN_LIVE_NETWORK as keyof typeof LIVE_NETWORKS | undefined;
+  if (!name || !Object.hasOwn(LIVE_NETWORKS, name)) throw new Error("ONCHAIN_LIVE_NETWORK must be base-sepolia or base-mainnet");
+  if (env.ONCHAIN_LIVE_CONFIRM !== LIVE_CONFIRMATION)
+    throw new Error(`live backend sends real transactions; set ONCHAIN_LIVE_CONFIRM="${LIVE_CONFIRMATION}"`);
+  const net = LIVE_NETWORKS[name];
+  const cfg: SpendConfig = { ...spendConfigFromEnv(env), chain: net.chain as never, usdcAddress: env.USDC_ADDRESS || net.usdc };
+  if (!cfg.rpcUrl) throw new Error("SPEND_RPC_URL is required for the live backend");
+  if (!cfg.licensrKey) throw new Error("LICENSR_PRIVATE_KEY is required: setup mints and funds an Account per session");
+  const ctx = createSpendContext(cfg);
+  const isAnvil = await ctx.publicClient
+    .request({ method: "anvil_nodeInfo" as never })
+    .then(() => true)
+    .catch(() => false);
+  if (isAnvil) throw new Error("SPEND_RPC_URL is a local Anvil node; use the anvil backend");
+  const chainId = await ctx.publicClient.getChainId();
+  if (chainId !== net.chain.id) throw new Error(`SPEND_RPC_URL is chain ${chainId}, expected ${net.chain.id} (${name})`);
+  return chainBackend({
+    kind: "live",
+    ctx,
+    network: net.network,
+    rpcUrl: cfg.rpcUrl,
+    close: async () => {},
+    info: {
+      backend: "live",
+      liveNetwork: name,
+      chainId,
+      network: net.network,
+      rpc: publicRpcLabel(cfg.rpcUrl),
+      catalog: ctx.network.catalog,
+      factory: ctx.factory,
+      spendGuard: ctx.spendGuard,
+      usdc: ctx.usdc,
+    },
+  });
+}
+
+export type BackendChoice = "auto" | "anvil" | "simulator" | "live";
+
+export function parseBackendChoice(v: unknown = "auto"): BackendChoice {
+  if (v === "auto" || v === "anvil" || v === "simulator" || v === "live") return v;
+  throw new Error(`onchain backend must be auto, anvil, simulator or live (got ${JSON.stringify(v)})`);
+}
+
+/** auto: the fork when it starts, otherwise the simulator with the reason in its journal description. */
+export async function createSpendBackend(choice: BackendChoice, opts: { forkUrl?: string } = {}): Promise<SpendBackend> {
+  if (choice === "simulator") return createSimulatorBackend();
+  if (choice === "anvil") return createAnvilForkBackend(opts);
+  if (choice === "live") return createLiveBackend();
+  try {
+    return await createAnvilForkBackend(opts);
+  } catch (e) {
+    return createSimulatorBackend({ fallbackFrom: "anvil-fork", fallbackReason: String((e as Error)?.message ?? e).slice(0, 300) });
+  }
+}

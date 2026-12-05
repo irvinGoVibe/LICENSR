@@ -17,4 +17,5 @@ export const CONTROL_AGENTS = [
   { name: "Reverted", disabledRules: [], abortAfterEnroll: true },
   // Appended last so the sessions of the mini-0.2 agents keep their order (and enroll seq) in every scenario.
   { name: "Ape", disabledRules: ["R1"] },
+  { name: "Full Port", disabledRules: ["R3"] },
 ] as const satisfies readonly ControlAgent[];

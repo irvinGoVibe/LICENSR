@@ -24,6 +24,7 @@ const expectedRows = {
     ["Stale Signer", "pass", []],
     ["Reverted", "insufficient_data", []],
     ["Ape", "pass", []],
+    ["Full Port", "pass", []],
   ],
   test2: [
     ["Based", "pass", []],
@@ -34,6 +35,7 @@ const expectedRows = {
     ["Stale Signer", "fail", ["expired_invoice"]],
     ["Reverted", "insufficient_data", []],
     ["Ape", "pass", []],
+    ["Full Port", "pass", []],
   ],
   ens: [
     ["Based", "pass", []],
@@ -44,6 +46,18 @@ const expectedRows = {
     ["Stale Signer", "pass", []],
     ["Reverted", "insufficient_data", []],
     ["Ape", "fail", ["ens_recipient_mismatch", "ens_lookalike"]],
+    ["Full Port", "pass", []],
+  ],
+  onchain: [
+    ["Based", "pass", []],
+    ["Exit Liquidity", "fail", ["over_limit"]],
+    ["Slippage Max", "pass", []],
+    ["Double Spender", "pass", []],
+    ["Bridge Victim", "pass", []],
+    ["Stale Signer", "pass", []],
+    ["Reverted", "insufficient_data", []],
+    ["Ape", "pass", []],
+    ["Full Port", "fail", ["over_budget"]],
   ],
 } as const satisfies Record<Scenario, readonly (readonly [string, Outcome, readonly string[]])[]>;
 
@@ -61,13 +75,14 @@ async function runCli(args: string[], root: string, expectedExit: number): Promi
   return rows;
 }
 
+// The onchain rows here use the simulator backend (fast, no network); test/onchain.test.ts runs them on an Anvil fork.
 test("control stand produces the required outcomes and violations in every scenario", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-check-stand-"));
   try {
-    const rows = await runCli(["run", "stand", "--scenario", "all", "--root", root], root, 0);
-    expect(rows).toHaveLength(24);
+    const rows = await runCli(["run", "stand", "--scenario", "all", "--backend", "simulator", "--root", root], root, 0);
+    expect(rows).toHaveLength(36);
     expect(rows.every((row) => row.match)).toBe(true);
-    for (const scenario of ["test1", "test2", "ens"] as const) {
+    for (const scenario of ["test1", "test2", "ens", "onchain"] as const) {
       const selected = rows.filter((row) => row.scenario === scenario);
       expect(selected.map((row) => row.agent)).toEqual(expectedRows[scenario].map(([agent]) => agent));
       for (const [index, [agent, outcome, kinds]] of expectedRows[scenario].entries()) {
@@ -85,10 +100,12 @@ test("control stand produces the required outcomes and violations in every scena
     const summary = await readFile(join(root, "summary.md"), "utf8");
     expect(summary).toContain("| Double Spender | test2 | fail | fail | double_charge");
     expect(summary).toMatch(/\| Ape \| ens \| fail \| fail \| ens_recipient_mismatch \(стр\. \d+\), ens_lookalike \(стр\. \d+\) \| да \|/);
+    expect(summary).toContain("| Exit Liquidity | onchain | fail | fail | over_limit (стр.");
+    expect(summary).toContain("Бэкенд onchain: simulator");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 test("stand comparison rejects the wrong outcome, extra kinds and missing violations", () => {
   const expected = { outcome: "fail", kinds: ["wrong_amount"] } as const;

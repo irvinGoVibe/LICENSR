@@ -17,7 +17,8 @@ if (values.help) {
   process.exit(0);
 }
 const scenario = parseScenario(values.scenario);
-const server = Bun.serve({ port: Number(values.port), fetch: createSandbox({
+// idleTimeout: an onchain invoice can wait for the session's Account setup on a chain (~10 s on a fork).
+const server = Bun.serve({ port: Number(values.port), idleTimeout: 120, fetch: createSandbox({
     runsDir: values.runs!,
     scenario,
     subject: values.subject ? JSON.parse(readFileSync(values.subject, "utf8")) : undefined,

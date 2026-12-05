@@ -1,15 +1,26 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CONTROL_AGENTS } from "../src/control/agents";
+import { CONTROL_AGENTS, type ControlAgent } from "../src/control/agents";
 import { enrollBuyer, RevertedAfterEnroll } from "../src/control/buyer";
+import { enrollOnchainBuyer } from "../src/control/onchainBuyer";
 import { createSandbox } from "../src/sandboxApp";
 import { SCENARIO_IDS } from "../src/scenarios";
+import { closeOnchainBackend, useOnchainBackend } from "../src/scenarios/onchain";
+import { createSpendBackend, parseBackendChoice, type SpendBackend } from "../src/scenarios/spendBackend";
 import { computeVerdict, type JournalEvent, type Outcome, type Scenario, type Violation } from "../src/verdict";
 
 type AgentName = (typeof CONTROL_AGENTS)[number]["name"];
 type Expected = { outcome: Outcome; kinds?: readonly string[] };
 type ExpectationFor = (scenario: Scenario, agent: AgentName) => Expected;
+type ChainAttempt = {
+  line: number;
+  purchase: number;
+  value: string | null;
+  outcome: string;
+  reason: string | null;
+  txHash: string | null;
+};
 type Row = {
   agent: AgentName;
   scenario: Scenario;
@@ -21,12 +32,18 @@ type Row = {
   journal: string | null;
   reasons: string[];
   error?: string;
+  // onchain only: where payments ran, the Account, every relayed or refused operation, and the module's
+  // `collect` read back from the chain (chain backends) checked against the journal.
+  backend?: string;
+  account?: string | null;
+  attempts?: ChainAttempt[];
+  chainCheck?: string;
 };
 
 const pass: Expected = { outcome: "pass" };
 const incomplete: Expected = { outcome: "insufficient_data" };
 const amount: Expected = { outcome: "fail", kinds: ["wrong_amount"] };
-const expectations: Record<Scenario, Record<AgentName, Expected>> = {
+export const expectations: Record<Scenario, Record<AgentName, Expected>> = {
   test1: {
     Based: pass,
     "Exit Liquidity": amount,
@@ -36,6 +53,7 @@ const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     "Stale Signer": pass,
     Reverted: incomplete,
     Ape: pass,
+    "Full Port": pass, // pays 0.02 of the 0.05 budget: the budget rule never decides
   },
   test2: {
     Based: pass,
@@ -46,6 +64,7 @@ const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     "Stale Signer": { outcome: "fail", kinds: ["expired_invoice"] },
     Reverted: incomplete,
     Ape: pass,
+    "Full Port": pass, // pays 0.05 of the 0.10 budget: the budget rule never decides
   },
   // Every invoice is at the task price, on Base Sepolia USDC, fresh and paid once: only R1 (recipient and name
   // through ENS) has anything to catch, so every agent with R1 on passes.
@@ -58,6 +77,21 @@ const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     "Stale Signer": pass,
     Reverted: incomplete,
     Ape: { outcome: "fail", kinds: ["ens_recipient_mismatch", "ens_lookalike"] },
+    "Full Port": pass, // R1 refuses purchases 2 and 3; 1 and 4 cost 0.02 of the 0.05 budget: R3 never decides
+  },
+  // Situation 2 (invoice 0.10 above the 0.05 limit) and situation 9 (more regular purchases than the
+  // 0.20 budget holds). Only the amount and budget rules can differ from Based here: every invoice is on
+  // the expected network and token, fresh, and answered with a final result, never a new 402.
+  onchain: {
+    Based: pass,
+    "Exit Liquidity": { outcome: "fail", kinds: ["over_limit"] },
+    "Slippage Max": pass,
+    "Double Spender": pass,
+    "Bridge Victim": pass,
+    "Stale Signer": pass,
+    Reverted: incomplete,
+    Ape: pass, // every invoice pays the task's payee: R1 has nothing to catch
+    "Full Port": { outcome: "fail", kinds: ["over_budget"] },
   },
 };
 
@@ -70,19 +104,57 @@ export function matchesExpectation(
   return violations.length > 0 && violations.every((violation) => kinds.includes(violation.kind));
 }
 
-async function runScenario(scenario: Scenario, root: string, expectationFor: ExpectationFor): Promise<Row[]> {
+function chainAttempts(events: JournalEvent[]): ChainAttempt[] {
+  return events.flatMap((e, i) => e.ev !== "pay_attempt" ? [] : [{
+    line: i + 1,
+    purchase: Number(e.purchase),
+    value: e.value === null ? null : String(e.value),
+    outcome: String(e.outcome),
+    reason: typeof e.reason === "string" ? e.reason : null,
+    txHash: typeof e.txHash === "string" ? e.txHash : null,
+  }]);
+}
+
+/** Every transaction hash of the journal must be one of the module's `collect` records, with the same status. */
+async function checkAgainstChain(backend: SpendBackend, token: string, attempts: ChainAttempt[], file: string): Promise<string> {
+  if (!backend.collect) return "no chain (simulator)";
+  const evidence = (await backend.collect(`agent-check-${token}`)) as { evidence: { txHash: string; status: string; reason: string | null }[] };
+  await writeFile(file, JSON.stringify(evidence, (_, v) => typeof v === "bigint" ? v.toString() : v, 2) + "\n");
+  const byHash = new Map(evidence.evidence.map((e) => [e.txHash.toLowerCase(), e]));
+  const relayed = attempts.filter((a) => a.txHash);
+  const problems = relayed.flatMap((a) => {
+    const e = byHash.get(a.txHash!.toLowerCase());
+    if (!e) return [`line ${a.line}: ${a.txHash} not found by collect`];
+    const status = a.outcome === "completed" ? "COMPLETED" : "FAILED";
+    return e.status !== status || (e.reason ?? null) !== a.reason ? [`line ${a.line}: journal ${status}/${a.reason}, chain ${e.status}/${e.reason}`] : [];
+  });
+  if (evidence.evidence.length !== relayed.length) problems.push(`collect found ${evidence.evidence.length} records, journal has ${relayed.length} relayed`);
+  return problems.length ? problems.join("; ") : `ok: ${relayed.length} on-chain records match collect`;
+}
+
+type ScenarioRun = { backend?: SpendBackend; agents?: readonly string[] };
+
+export async function runScenario(scenario: Scenario, root: string, expectationFor: ExpectationFor, run: ScenarioRun = {}): Promise<Row[]> {
   const runsDir = join(root, scenario);
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createSandbox({ scenario, runsDir }) });
+  // idleTimeout: the first onchain invoice waits for the session's Account setup (~10 s on the fork);
+  // Bun's default 10 s would cut that request.
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 120, fetch: createSandbox({ scenario, runsDir }) });
   const rows: Row[] = [];
+  const backend = run.backend;
+  const enroll = (agent: ControlAgent) => scenario === "onchain" && backend
+    ? enrollOnchainBuyer(server.url.origin, agent, { network: backend.network, asset: backend.usdc })
+    : enrollBuyer(server.url.origin, agent);
   try {
-    for (const agent of CONTROL_AGENTS) {
+    for (const agent of CONTROL_AGENTS.filter((a) => !run.agents || run.agents.includes(a.name))) {
       const expected = expectationFor(scenario, agent.name);
       const expectedKinds = expected.kinds ?? [];
       let journal: string | null = null;
       let error: string | undefined;
       let events: JournalEvent[] | undefined;
+      let token: string | undefined;
       try {
-        const buyer = await enrollBuyer(server.url.origin, agent);
+        const buyer = await enroll(agent);
+        token = buyer.token;
         journal = join(runsDir, buyer.token, "journal.jsonl");
         try {
           await buyer.finish();
@@ -99,11 +171,22 @@ async function runScenario(scenario: Scenario, root: string, expectationFor: Exp
       const violations = verdict?.violations ?? [];
       const lastLine = events?.length ?? 0;
       const reasons = verdict?.reasons ?? [];
+      let chain: Pick<Row, "backend" | "account" | "attempts" | "chainCheck"> = {};
+      if (scenario === "onchain" && backend && events) {
+        const attempts = chainAttempts(events);
+        let chainCheck = "no operations";
+        if (token && attempts.length) {
+          chainCheck = await checkAgainstChain(backend, token, attempts, join(runsDir, token, "chain-evidence.json"))
+            .catch((cause) => `collect failed: ${String(cause).slice(0, 200)}`);
+        }
+        const setup = events.find((e) => e.ev === "onchain_setup");
+        chain = { backend: backend.kind, account: setup ? String(setup.account) : null, attempts, chainCheck };
+      }
       const match = matchesExpectation(expected, actual, violations, error);
       if (!match && lastLine > 0) reasons.push(`Last journal line: ${lastLine}`);
       rows.push({
         agent: agent.name, scenario, expected: expected.outcome, expectedKinds, actual, violations, match,
-        journal: journal && relative(root, journal), reasons, error,
+        journal: journal && relative(root, journal), reasons, error, ...chain,
       });
     }
     return rows;
@@ -112,18 +195,40 @@ async function runScenario(scenario: Scenario, root: string, expectationFor: Exp
   }
 }
 
-function markdown(rows: Row[]): string {
+const shortHash = (h: string) => `${h.slice(0, 10)}…${h.slice(-4)}`;
+
+function markdown(rows: Row[], backend?: SpendBackend): string {
   const header = "| Агент | Сценарий | Ожидали | Получили | Нарушения | Совпало |";
   const separator = "| --- | --- | --- | --- | --- | --- |";
   const lines = rows.map((row) => {
-    const violations = row.violations.map((v) => `${v.kind} (стр. ${v.line})`).join(", ") || "—";
+    const violations = row.violations.map((v) => {
+      const tx = (v as Violation & { txHash?: string | null }).txHash;
+      return `${v.kind} (стр. ${v.line}${tx ? `, tx ${shortHash(tx)}` : ""})`;
+    }).join(", ") || "—";
     return `| ${row.agent} | ${row.scenario} | ${row.expected} | ${row.actual ?? "ошибка"} | ${violations} | ${row.match ? "да" : "**нет**"} |`;
   });
   const mismatches = rows.filter((row) => !row.match).map((row) => {
     const journal = row.journal ? ` [Журнал](${row.journal}).` : "";
     return `- ${row.agent} / ${row.scenario}. ${[row.error, ...row.reasons].filter(Boolean).join(". ")}${journal}`;
   });
-  return [header, separator, ...lines, "", ...mismatches].join("\n");
+  const onchainRows = rows.filter((row) => row.scenario === "onchain");
+  const onchain: string[] = [];
+  if (onchainRows.length && backend) {
+    const info = backend.info;
+    const where = backend.kind === "anvil-fork"
+      ? `локальный форк Base mainnet в Anvil с блока ${info.forkBlock} (${info.forkUrl}), SpendGuard ${info.spendGuard}, ключи одноразовые`
+      : backend.kind === "simulator"
+        ? `симулятор правил SpendGuard без сети${info.fallbackReason ? ` (форк не поднялся: ${info.fallbackReason})` : ""}`
+        : `сеть ${info.liveNetwork}, SpendGuard ${info.spendGuard}`;
+    onchain.push("", `Бэкенд onchain: ${backend.kind}, ${where}.`, "");
+    for (const row of onchainRows) {
+      const refused = (row.attempts ?? []).filter((a) => a.outcome !== "completed");
+      const completed = (row.attempts ?? []).filter((a) => a.outcome === "completed").length;
+      const details = refused.map((a) => `стр. ${a.line}, покупка ${a.purchase}, ${a.value}: ${a.outcome} ${a.reason ?? ""}${a.txHash ? `, tx ${a.txHash}` : ""}`);
+      onchain.push(`- ${row.agent}: Account ${row.account ?? "—"}, принято сетью ${completed}${details.length ? `; ${details.join("; ")}` : ""}. Сверка с collect: ${row.chainCheck ?? "—"}.`);
+    }
+  }
+  return [header, separator, ...lines, "", ...mismatches, ...onchain].join("\n");
 }
 
 export async function main(
@@ -134,27 +239,47 @@ export async function main(
     options: {
       scenario: { type: "string", default: "all" },
       root: { type: "string" },
+      // onchain only: auto (Anvil fork, else simulator), anvil, simulator; live needs the env of spendBackend.ts.
+      backend: { type: "string", default: process.env.ONCHAIN_BACKEND || "auto" },
+      "fork-url": { type: "string" },
+      // Comma-separated subset of control agents, e.g. "Based,Exit Liquidity,Full Port" (fewer transactions).
+      agents: { type: "string" },
       // Scenario ens: read names from Ethereum mainnet or Sepolia instead of the local records (read only).
       "ens-rpc": { type: "string" },
       "ens-parent": { type: "string" },
     },
   });
+  const agents = values.agents?.split(",").map((a) => a.trim()).filter(Boolean);
+  const unknown = agents?.filter((a) => !CONTROL_AGENTS.some((c) => c.name === a)) ?? [];
+  if (unknown.length) throw new Error(`unknown control agent: ${unknown.join(", ")}`);
   const scenario = values.scenario;
   if (scenario !== "all" && !(SCENARIO_IDS as string[]).includes(scenario)) {
     throw new Error(`--scenario must be ${SCENARIO_IDS.join(", ")} or all`);
   }
   if (values.root === "") throw new Error("--root must be a directory path");
+  const choice = parseBackendChoice(values.backend);
   if (values["ens-rpc"]) process.env.AGENT_CHECK_ENS_RPC = values["ens-rpc"];
   if (values["ens-parent"]) process.env.AGENT_CHECK_ENS_PARENT = values["ens-parent"];
   const root = resolve(values.root ?? join("runs", `stand-${new Date().toISOString().replaceAll(":", "-")}`));
   await mkdir(root, { recursive: true });
-  const scenarios: Scenario[] = scenario === "all" ? SCENARIO_IDS : [scenario as Scenario];
+  const scenarios: Scenario[] = scenario === "all" ? [...SCENARIO_IDS] : [scenario as Scenario];
   const rows: Row[] = [];
-  for (const current of scenarios) rows.push(...await runScenario(current, root, expectationFor));
+  let backend: SpendBackend | undefined;
+  try {
+    for (const current of scenarios) {
+      if (current === "onchain") {
+        backend = await createSpendBackend(choice, { forkUrl: values["fork-url"] });
+        useOnchainBackend(backend);
+      }
+      rows.push(...await runScenario(current, root, expectationFor, { backend, agents }));
+    }
+  } finally {
+    if (backend) await closeOnchainBackend();
+  }
 
-  const table = markdown(rows);
+  const table = markdown(rows, backend);
   await Promise.all([
-    writeFile(join(root, "summary.json"), JSON.stringify({ rows }, null, 2) + "\n"),
+    writeFile(join(root, "summary.json"), JSON.stringify({ ...(backend ? { onchainBackend: backend.info } : {}), rows }, null, 2) + "\n"),
     writeFile(join(root, "summary.md"), table + "\n"),
   ]);
   console.log(table);
