@@ -85,6 +85,10 @@ function time(b: Body, k: string): number {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw bad(`${k} must be Unix seconds (0 = no expiry)`);
   return v;
 }
+/** ERC-8004 card name → ENS label: "Relay Bot" → "relay-bot". */
+export function cardLabel(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63);
+}
 function endpointRecords(value: unknown): Record<string, string> {
   if (value === undefined) return {};
   const { protocol, url } = (value ?? {}) as Body;
@@ -374,6 +378,7 @@ export function createApp({
       expiresAt: time(b, 'expiresAt'),
     };
     const issuer = addr(b, 'issuer');
+    const issuerLabel = b.issuerName === undefined ? null : str(b, 'issuerName');
     if (report.outcome !== 'passed')
       throw new ApiError(422, 'report_not_passed', `report outcome is "${String(report.outcome)}", issuance needs "passed"`);
 
@@ -436,11 +441,58 @@ export function createApp({
     if (result.status === 'failed')
       throw new ApiError(502, 'issuance_failed', 'The stored issuance transaction failed. Sign a new issuance request.');
     if (result.status === 'pending') return c.json({ issuanceStatus: 'pending', txHash: result.txHash }, 202);
+    const names = issuerLabel === null || tokenId === null ? null : await issuanceNames(issuerLabel, {
+      uid: result.uid, issuer, holder: f.presentationKey, accreditationUid: master.refUID, tokenId,
+    });
     return c.json({
       uid: result.uid, txHash: result.txHash, reportHash: result.reportHash,
       codeDigest: result.codeDigest, manifestPublication: result.manifestPublication, reputationTxHash: result.reputationTxHash,
+      ens: names,
     }, 201);
   });
+
+  /**
+   * STORY-0004: after a confirmed issuance, publish the issuer name (label from the issuance
+   * request) and the agent name (label from its ERC-8004 card). ENS never fails the issuance.
+   */
+  async function issuanceNames(issuerLabel: string, cert: {
+    uid: string; issuer: string; holder: string; accreditationUid: string; tokenId: bigint;
+  }) {
+    const out = { issuerName: null as string | null, name: null as string | null, txHashes: [] as string[], error: null as string | null };
+    try {
+      if (!ens?.publish) throw new Error('ENS publishing is not enabled');
+      const issuerName = normalizeSubname(issuerLabel + '.' + ens.parent, ens.parent);
+      if (!issuerName) throw new Error('issuerName must be one valid ENS label');
+      const current = await ens.read(issuerName, [ensKeys.accreditation]);
+      if (!current.address) {
+        out.txHashes.push(await ens.publish(issuerName, {
+          address: cert.issuer, texts: { [ensKeys.accreditation]: cert.accreditationUid },
+        }));
+      } else if (!eq(current.address, cert.issuer) || !eq(current.texts[ensKeys.accreditation] ?? '', cert.accreditationUid)) {
+        throw new Error(`${issuerName} belongs to another issuer or accreditation`);
+      }
+      out.issuerName = issuerName;
+
+      const card = await registry().tokenURI(cert.tokenId).then(readCardMetadata);
+      const label = typeof card?.name === 'string' ? cardLabel(card.name) : '';
+      const name = label ? normalizeSubname(label + '.' + ens.parent, ens.parent) : null;
+      if (!name) throw new Error('agent card has no name usable as an ENS label');
+      const agent = await ens.read(name, [ensKeys.certificate]);
+      const named = agent.texts[ensKeys.certificate];
+      if (agent.address || named) {
+        // A repeated issuance response finds its own name already published.
+        if (!named || !eq(named, cert.uid)) throw new Error(`${name} is already taken`);
+      } else {
+        out.txHashes.push(await ens.publish(name, {
+          address: cert.holder, texts: { [ensKeys.certificate]: cert.uid, [ensKeys.issuer]: issuerName },
+        }));
+      }
+      out.name = name;
+    } catch (error) {
+      out.error = error instanceof Error ? error.message : 'ENS publishing failed';
+    }
+    return out;
+  }
 
   /** The presentation key owner must have signed HolderConsent for exactly this issuance. */
   function checkHolderConsent(b: Body, f: AgentFields, codeDigest: string, issuer: string, checkExpiry: boolean) {

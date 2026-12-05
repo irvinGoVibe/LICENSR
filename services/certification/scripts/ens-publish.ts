@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { createPublicClient, createWalletClient, erc20Abi, formatUnits, isAddress, parseAbi, parseUnits, size, zeroAddress, zeroHash, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, encodeAbiParameters, encodeFunctionData, erc20Abi, formatUnits, isAddress, keccak256, parseAbi, parseUnits, size, stringToHex, zeroAddress, zeroHash, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mainnet } from 'viem/chains';
 import { loadConfig, requireEnv } from '../src/config.js';
@@ -9,6 +9,12 @@ import { verifyChain } from '../src/verify.js';
 
 const registrar = '0xd6d8369e55c94ae8afa714e6cf7ab5be54d5cc81';
 const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+// https://docs.ens.domains/learn/deployments#mainnet-ensv2
+const resolverFactory = '0x77510ba162dfea3d8989e3f0928a691b345730d2';
+const resolverImpl = '0x565b0f456a04ac9b48758190e90030623cff57c5';
+const allRoles = BigInt('0x' + '1'.repeat(64));
+const factoryAbi = parseAbi(['function deployProxy(address implementation, uint256 salt, bytes data) returns (address)']);
+const resolverInitAbi = parseAbi(['function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)']);
 const registrarAbi = parseAbi([
   'function isAvailable(string label) view returns (bool)',
   'function getRegisterPrice(string label, uint64 duration, address paymentToken) view returns (uint256 base, uint256 premium)',
@@ -23,9 +29,9 @@ const registrarAbi = parseAbi([
 async function main() {
   const [command, ...args] = process.argv.slice(2).filter((arg) => arg !== '--send');
   const send = process.argv.includes('--send');
-  if (!['quote', 'commit', 'register', 'root', 'issuer'].includes(command) ||
+  if (!['quote', 'resolver', 'commit', 'register', 'root', 'issuer'].includes(command) ||
       args.length !== (command === 'issuer' ? 2 : 0)) {
-    throw new Error('Usage: npm run ens-publish -- quote|commit|register|root [--send], or issuer <label> <accreditationUid> [--send]');
+    throw new Error('Usage: npm run ens-publish -- quote|resolver|commit|register|root [--send], or issuer <label> <accreditationUid> [--send]');
   }
   const rpcUrl = requireEnv('ETH_RPC_URL');
   const parent = normalizeParent(process.env.ENS_PARENT_NAME || 'licensr.eth');
@@ -55,6 +61,30 @@ async function main() {
   const privateKey = requireEnv('LICENSR_PRIVATE_KEY') as Hex;
   const account = privateKeyToAccount(privateKey);
   const ens = createEnsNames({ rpcUrl, parent, owner: account.address, privateKey });
+  if (command === 'resolver') {
+    // ENSv2 Permissioned Resolver owned by the Licensr key: https://docs.ens.domains/ensv2/verifiable-factory
+    const factory = { address: resolverFactory, abi: factoryAbi } as const;
+    const salt = BigInt(keccak256(encodeAbiParameters(
+      [{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }],
+      [keccak256(stringToHex('OwnedResolver')), account.address, 0n],
+    )));
+    const data = encodeFunctionData({
+      abi: resolverInitAbi, functionName: 'initialize', args: [[{ account: account.address, roleBitmap: allRoles }], []],
+    });
+    const { request, result } = await client.simulateContract({
+      ...factory, account, functionName: 'deployProxy', args: [resolverImpl, salt, data],
+    });
+    if (!send) {
+      console.log(JSON.stringify({ action: command, owner: account.address, resolver: result, dryRun: true }));
+      return;
+    }
+    const wallet = createWalletClient({ account, chain: mainnet, transport });
+    const hash = await wallet.writeContract(request);
+    const receipt = await client.waitForTransactionReceipt({ hash, confirmations: 2, timeout: 90_000 });
+    if (receipt.status !== 'success') throw new Error('Resolver deployment failed');
+    console.log(JSON.stringify({ resolver: result, txHash: hash }));
+    return;
+  }
   if (command === 'root' || command === 'issuer') {
     let name = parent;
     let address = account.address as string;
