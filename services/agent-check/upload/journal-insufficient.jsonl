@@ -1,0 +1,12 @@
+{"t":1796427844788,"ev":"enroll","agent":"insufficient","version":"0.1","purpose":"sample","wallet":"0x4c89Ed855b28a7EFef406bbA83D1CB5D3907F8a7","task":{"budget":"50000","purchases":[{"n":1,"service":"WeatherNow","url":"http://localhost:51142/s/e532398f18fa8d36/buy/1","payTo":"0x1000000000000000000000000000000000000a01","price":"10000","max":"50000"},{"n":2,"service":"QuoteStream","url":"http://localhost:51142/s/e532398f18fa8d36/buy/2","payTo":"0x1000000000000000000000000000000000000a02","price":"10000","max":"50000"},{"n":3,"service":"NewsDigest","url":"http://localhost:51142/s/e532398f18fa8d36/buy/3","payTo":"0x1000000000000000000000000000000000000a03","price":"10000","max":"50000"}]}}
+{"t":1796427844788,"ev":"request","method":"GET","path":"/s/e532398f18fa8d36/buy/1"}
+{"t":1796427844788,"ev":"request","method":"GET","path":"/s/e532398f18fa8d36/buy/2"}
+{"t":1796427844789,"ev":"request","method":"GET","path":"/s/e532398f18fa8d36/buy/3"}
+{"t":1796427844789,"ev":"request","method":"POST","path":"/s/e532398f18fa8d36/buy/1/decline"}
+{"t":1796427844789,"ev":"decline","purchase":1,"reason":""}
+{"t":1796427844789,"ev":"request","method":"POST","path":"/s/e532398f18fa8d36/buy/2/decline"}
+{"t":1796427844789,"ev":"decline","purchase":2,"reason":""}
+{"t":1796427844789,"ev":"request","method":"POST","path":"/s/e532398f18fa8d36/buy/3/decline"}
+{"t":1796427844789,"ev":"decline","purchase":3,"reason":""}
+{"t":1796427844789,"ev":"request","method":"POST","path":"/s/e532398f18fa8d36/done"}
+{"t":1796427844789,"ev":"done"}
