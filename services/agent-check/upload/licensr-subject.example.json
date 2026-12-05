@@ -1,0 +1,24 @@
+{
+  "agentId": "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:7",
+  "manifest": {
+    "model": {
+      "provider": "anthropic",
+      "snapshot": "claude-sonnet-5-5"
+    },
+    "systemPromptHash": "0xabababababababababababababababababababababababababababababababab",
+    "orchestrationHash": "0x1212121212121212121212121212121212121212121212121212121212121212",
+    "tools": [
+      {
+        "name": "pay",
+        "version": "1"
+      }
+    ],
+    "knowledge": [],
+    "config": {
+      "mode": "guard"
+    },
+    "permissions": [
+      "pay:x402"
+    ]
+  }
+}
