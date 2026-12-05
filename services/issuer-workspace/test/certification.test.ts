@@ -63,7 +63,7 @@ function fakeChain(clock: { now: number }) {
    * blockTime null: blocks follow the cabinet clock. confirmations: depth a new transaction gets right away.
    * chainId: what the RPC reports. down: every read fails.
    */
-  const state = { head: 1000n, blockTime: null as number | null, confirmations: 3, chainId: 8453, down: false };
+  const state = { head: 1000n, blockTime: null as number | null, confirmations: 3, chainId: 8453, down: false, reportedVersion: "1.3.0" };
   const time = () => state.blockTime ?? Math.floor(clock.now / 1000);
   function land(record: Omit<OnchainAttestation, "time"> & { time?: bigint }, call: { to?: string; input?: Hex } = {}) {
     const blockNumber = state.head + 1n;
@@ -83,7 +83,7 @@ function fakeChain(clock: { now: number }) {
   };
   const reader: EasReader = {
     chainId: async () => (up(), state.chainId),
-    eip712Version: async () => (up(), "1.3.0"),
+    eip712Version: async () => (up(), state.reportedVersion),
     domainSeparator: async () => (up(), domainSeparator({ domain: easDomain("1.3.0") })),
     getNonce: async address => (up(), nonces.get(address.toLowerCase()) ?? 0n),
     getAttestation: async uid => (up(), attestations.get(uid.toLowerCase()) ?? null),
@@ -642,6 +642,15 @@ describe("Master Certificate issuance", () => {
     });
     const again = await t.call(`${project(t)}/master/prepare`, t.issuerCookie, { digest, expiresAt: t.nowSeconds() + DAY });
     expect(again.body.error.code).toBe("master_locked");
+  });
+
+  test("EAS on Base reports 1.4.1-beta.3 but signs with the 1.3.0 domain: the cabinet uses the matching domain", async () => {
+    const t = await setup();
+    t.chain.state.reportedVersion = "1.4.1-beta.3";
+    const { digest } = await accredited(t);
+    const { typedData } = await prepared(t, digest);
+    expect(typedData.domain.version).toBe("1.3.0");
+    expect((await submitMaster(t, digest, await sign(t.issuer, typedData))).status).toBe(200);
   });
 
   test("with several accredited versions the issuer picks the digest", async () => {

@@ -95,6 +95,9 @@ export function easDomain(version: string, easAddress = DEFAULT_EAS_ADDRESS) {
 }
 
 /** Delegated attestations with an `attester` field exist since EAS 1.3.0. */
+/** EIP-712 domain versions EAS deployments are known to use, tried after the reported version. */
+export const EAS_DOMAIN_VERSIONS = ["1.3.0"] as const;
+
 export function supportedEasVersion(version: string) {
   const [major, minor] = version.split(".").map(Number);
   return Number.isInteger(major) && Number.isInteger(minor) && (major > 1 || (major === 1 && minor >= 3));
@@ -1095,12 +1098,14 @@ export class Certification {
     }
     if (record.expirationTime !== 0n && record.expirationTime <= BigInt(this.nowSeconds())) conflict("accreditation_expired", "The accreditation has expired");
     if (!supportedEasVersion(easVersion)) conflict("eas_version_unsupported", `EAS ${easVersion} has no attester-bound delegated attestations`);
-    if (!same(domainSeparator({ domain: easDomain(easVersion, this.easAddress) }), separator)) {
-      conflict("eas_domain_mismatch", "The EAS EIP-712 domain differs from the expected Base mainnet domain");
-    }
+    // EAS on Base reports version() 1.4.1-beta.3 while its EIP-712 domain is still built with "1.3.0".
+    // Take the domain version whose separator matches the onchain one.
+    const domainVersion = [easVersion, ...EAS_DOMAIN_VERSIONS].find(v =>
+      same(domainSeparator({ domain: easDomain(v, this.easAddress) }), separator));
+    if (!domainVersion) conflict("eas_domain_mismatch", "The EAS EIP-712 domain differs from the expected Base mainnet domain");
     const deadline = this.nowSeconds() + SIGNATURE_TTL_SECONDS;
     const typedData = attestTypedData({
-      easVersion, easAddress: this.easAddress, attester: request.issuer, schema: this.schemaUids.master,
+      easVersion: domainVersion!, easAddress: this.easAddress, attester: request.issuer, schema: this.schemaUids.master,
       refUID: fields.accreditationUid, expirationTime: expiresAt, data: encodeMasterData(fields), nonce, deadline,
     });
     const stored: MasterRequest = { digest: pkg.digest, issuer: getAddress(request.issuer), fields, nonce: nonce.toString(), deadline, typedData };
