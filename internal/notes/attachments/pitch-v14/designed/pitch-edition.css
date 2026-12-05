@@ -1,0 +1,465 @@
+/* Licensr pitch edition. Applied by pitch/design/apply_edition.py to deck-ru.html and deck-en.html.
+   Canvas 1280 x 720 = master 1600 x 900 scaled by 0.8.
+   Grid: side margins 76, 12 columns x 72, gutter 24 (content 1128). Module 8.
+   Zones (y): rail 40..79 | title from 104 | subtitle 10 under title | body 22 under subtitle
+              | footnote zone 588..680 (body ends at 572 when a slide has footnotes). */
+:root{
+  --paper:#fff;--ink:#15171b;--muted:#56585f;--line:#d7d8dd;--surface:#f3f3f2;--accent:#d83e00;--warm:#fff3eb;--link:#913000;
+  --d-paper:#111318;--d-ink:#f1f3f6;--d-muted:#c0c4cc;--d-surface:#20232b;--d-line:#414650;--d-accent:#ff650f;
+  --side:76px;--col:72px;--gut:24px;--content:1128px;
+  --rail-top:40px;--title-top:104px;--foot-top:588px;--bottom:40px;
+  --title-size:28px;--title-lh:36px;--sub-size:17px;--sub-lh:24px;--foot-size:12px;--foot-lh:16px;
+}
+@media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+#deck{font-family:Inter,"Helvetica Neue",Arial,sans-serif;color:var(--ink);font-feature-settings:"cv11","ss01" 0}
+#deck section.s::after{content:none}
+#deck .s.ed{padding:var(--title-top) var(--side) var(--bottom);display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border-radius:0;gap:0}
+#deck .s.ed.has-foot{padding-bottom:calc(720px - var(--foot-top) + 16px)}
+#deck .s.ed svg text{font-family:Inter,"Helvetica Neue",Arial,sans-serif}
+
+/* Rail: logo at the top and left margins, slide number at the right margin. */
+#deck .ed-rail{position:absolute;top:var(--rail-top);left:var(--side);right:var(--side);height:39px;display:flex;align-items:center;justify-content:space-between}
+#deck .ed-logo{display:block;width:154px;height:auto}
+#deck .ed-rail-r{display:flex;align-items:center;gap:16px;font-size:12px;line-height:16px;color:var(--muted)}
+#deck .ed-num{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);min-width:20px;text-align:right}
+#deck .ed-num::before{content:counter(slide, decimal-leading-zero)}
+
+/* Head: one title style and one subtitle style for slides 2..23. */
+#deck .ed-head{flex:none;max-width:var(--content)}
+#deck .ed-head h2{font-weight:700;font-size:var(--title-size);line-height:var(--title-lh);letter-spacing:-.022em;margin:0;max-width:var(--content);color:var(--ink);text-wrap:balance}
+#deck .ed-head h2 .ed-appx{color:var(--muted);font-weight:600}
+#deck .ed-head h2 .tag,#deck .ed-head .lead .tag{font-size:12px;line-height:16px;font-weight:600;letter-spacing:0;padding:2px 8px;margin:0 8px 0 4px;border:1px solid var(--line);border-radius:2px;color:var(--muted);vertical-align:middle;position:relative;top:-3px}
+#deck .ed-head .lead .tag{margin-left:0;top:-1px}
+#deck .ed-head .lead{font-weight:400;font-size:var(--sub-size);line-height:var(--sub-lh);color:var(--muted);margin:10px 0 0;max-width:var(--content)}
+#deck .ed-head .lead sup,#deck .ed-head h2 sup{font-size:.6em}
+
+/* Body: main zone. One gap between blocks, top-aligned. */
+#deck .ed-body{flex:1 1 auto;min-height:0;margin-top:22px;display:flex;flex-direction:column;gap:16px}
+#deck .ed-body>*{margin:0}
+#deck .ed-body p,#deck .ed-body li{font-size:15px;line-height:1.42}
+#deck .ed-body>p{font-size:16px;line-height:1.45;max-width:var(--content)}
+#deck .ed-body h3{font-size:16px;line-height:1.3;font-weight:700;margin:0 0 6px}
+#deck .ed-body>h3{margin:0 0 -8px}
+#deck .ed-body .small,#deck .ed-body .small li{font-size:14px;line-height:1.4}
+#deck .ed-body ul{margin:0;padding-left:18px}
+#deck .ed-body li{margin-bottom:5px}
+#deck .ed-body li:last-child{margin-bottom:0}
+#deck .ed-body a{color:var(--link)}
+
+/* Footnote zone: fixed position, one size and colour. */
+#deck .ed-foot{position:absolute;left:var(--side);right:var(--side);top:var(--foot-top);border-top:1px solid var(--line);padding-top:8px;color:var(--muted)}
+#deck .ed-foot>*{position:static;margin:0;font-weight:400;font-size:var(--foot-size);line-height:var(--foot-lh);color:var(--muted);border:0;padding:0;max-width:var(--content)}
+#deck .ed-foot>*+*{margin-top:4px}
+#deck .ed-foot p{font-weight:400;font-size:var(--foot-size);line-height:var(--foot-lh)}
+#deck .ed-foot b{color:var(--ink)}
+#deck .ed-foot a{color:var(--link)}
+
+/* Cards: grey, square, equal height in a row, gutters on the 12-column grid. */
+#deck .ed .box,#deck .ed .payc,#deck .ed .rcol{border:0;border-radius:0;background:var(--surface);padding:16px}
+#deck .ed .box p:last-child,#deck .ed .box ul:last-child{margin-bottom:0}
+#deck .ed .grid2,#deck .ed .grid3,#deck .ed .roles,#deck .ed .pay,#deck .ed .road,#deck .ed .mkt,#deck .ed .sol,#deck .ed .team{column-gap:var(--gut)!important;row-gap:var(--gut);width:var(--content);margin-left:auto;margin-right:auto}
+#deck .ed .grid2{grid-template-columns:repeat(2,1fr)}
+#deck .ed .grid3{grid-template-columns:repeat(3,1fr)}
+#deck .ed .box h3{font-size:16px}
+#deck .ed .box p,#deck .ed .box li{font-size:15px;line-height:1.4}
+#deck .ed .box .small,#deck .ed .box .small li{font-size:14px}
+#deck .ed .arrow{color:var(--accent)}
+#deck .ed .tag{border-radius:2px}
+
+/* Flows with arrows: boxes on equal columns, the arrow sits in the gutter. */
+#deck .ed .flow{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:var(--gut);margin:0;width:var(--content)}
+#deck .ed .flow>.box{position:relative}
+#deck .ed .flow .arrow{position:absolute;right:calc(-1 * var(--gut));top:50%;width:var(--gut);transform:translateY(-50%);text-align:center;font-size:18px;line-height:1;margin:0}
+#deck .ed .flow>.box:last-child{background:var(--warm);box-shadow:inset 0 3px 0 var(--accent)}
+
+/* Tables: one scheme. */
+#deck .ed table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;margin:0}
+#deck .ed th{font-size:12.5px;line-height:1.3;font-weight:700;color:var(--muted);text-align:left;vertical-align:bottom;background:none;border:0;border-bottom:1.5px solid var(--ink);padding:5px 8px}
+#deck .ed td{font-size:14px;line-height:1.3;border:0;border-bottom:1px solid var(--line);padding:5px 8px;vertical-align:top;background:none}
+#deck .ed td span{font-size:12.5px;color:var(--muted)}
+#deck .ed tr.lic td,#deck .ed tr.hl td,#deck .ed tr.tot td,#deck .ed tr.ok td{background:var(--warm);border-top:1.5px solid var(--accent);border-bottom:1.5px solid var(--accent)}
+#deck .ed td.num{color:var(--muted)}
+#deck .ed table a{color:var(--link)}
+
+/* 2. Contents */
+#deck #toc .toc{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(11,auto);column-gap:var(--gut);row-gap:0;margin:0}
+#deck #toc .toci{border-bottom:1px solid var(--line);padding:5px 0;gap:12px;color:var(--ink)}
+#deck #toc .toci .tn{color:var(--accent);font-variant-numeric:tabular-nums;width:22px}
+#deck #toc .toci b{font-size:14px;line-height:1.25}
+#deck #toc .toci .tq{font-size:12.5px;line-height:1.3;color:var(--muted)}
+
+/* 3. Problem */
+#deck #problem .grid3:first-of-type .box{background:var(--paper);box-shadow:inset 0 3px 0 var(--accent);border:1px solid var(--line);border-top:0}
+
+/* 4. Roles */
+#deck #solution .roles{grid-template-columns:repeat(4,1fr)}
+#deck #solution .role{padding:16px;box-shadow:inset 0 3px 0 #b9bac0}
+#deck #solution .role h3{font-size:18px;margin:0 0 10px}
+#deck #solution .role .chips{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
+#deck #solution .chip{background:var(--paper);border:1px solid var(--line);border-radius:2px;font-size:12.5px;color:var(--ink)}
+#deck #solution .role-lic{background:var(--warm);box-shadow:inset 0 3px 0 var(--accent)}
+#deck #solution .role p{font-size:15px}
+
+/* 5. How it works: brand palette in the diagram */
+
+/* 6. Demo: brought onto the common grid */
+#deck #demo.ed{display:flex;padding:var(--title-top) var(--side) calc(720px - var(--foot-top) + 16px);gap:0;color:var(--ink)}
+#deck #demo .ed-head h2{font-weight:700;font-size:var(--title-size);line-height:var(--title-lh);letter-spacing:-.022em;max-width:var(--content)}
+#deck #demo .ed-head .lead{font-weight:400;font-size:var(--sub-size);line-height:var(--sub-lh);color:var(--muted)}
+#deck #demo .demo-route{grid-template-columns:264px 360px 456px;gap:var(--gut)}
+#deck #demo .demo-route div{padding:14px 16px;background:var(--surface);border:0}
+#deck #demo .demo-route .demo-focus{background:var(--warm);box-shadow:inset 0 3px 0 var(--accent)}
+#deck #demo .demo-route small{font-size:13px;line-height:18px}
+#deck #demo .demo-route strong{font-size:28px;line-height:34px}
+#deck #demo .demo-details{grid-template-columns:1fr 1fr;gap:var(--gut)}
+#deck #demo .demo-details h3{font-size:16px;line-height:1.3;margin:0 0 8px}
+#deck #demo .demo-cases li,#deck #demo .demo-states div{font-size:14.5px;line-height:20px;border-top-color:var(--line)}
+#deck #demo .demo-footer{position:static;margin:0;border:0;padding:0}
+#deck #demo .demo-footer p{font-weight:400;font-size:var(--foot-size);line-height:var(--foot-lh);color:var(--muted)}
+#deck #demo .demo-footer p+p{margin-top:4px}
+#deck #demo .demo-footer a{color:var(--link)}
+#deck #demo .ed-foot .demo-accent{color:var(--accent)}
+
+/* 7. MVP */
+#deck #mvp .grid2 .box:first-child{box-shadow:inset 0 3px 0 #b9bac0}
+#deck #mvp .grid2 .box:last-child{box-shadow:inset 0 3px 0 var(--accent)}
+#deck #mvp .grid2 li{font-size:14.5px}
+
+/* 8. Competitors */
+#deck #competitors .cmp th{font-size:12px}
+#deck #competitors .cmp td{font-size:13.5px}
+#deck #competitors .cmp td span{font-size:12px;margin-top:1px}
+#deck #competitors .cmp td span.ks{font-size:11px;margin:0 0 3px}
+
+/* 9. Market */
+#deck #market .mkt{grid-template-columns:repeat(3,1fr);margin:0}
+#deck #market .mkt .box{min-height:0;padding:18px 16px;border:0!important;background:var(--surface)!important}
+#deck #market .mkt .box h3{font-size:12.5px;letter-spacing:.06em;color:var(--muted)}
+#deck #market .mkt .box .num{font-size:34px;line-height:1.1;letter-spacing:-.03em;margin:4px 0 10px}
+#deck #market .mkt .box:first-child{background:var(--paper)!important;box-shadow:inset 0 3px 0 var(--accent);border:1px solid var(--line)!important;border-top:0!important}
+#deck #market .mkt .box:first-child .num{color:var(--accent);font-size:44px}
+#deck #market .mkt .box p{font-size:14.5px}
+
+/* 10. Money */
+#deck #money .pay{margin:0}
+#deck #money .payc{padding:12px 16px;border:0}
+#deck #money .payc h3{font-size:17px;margin-bottom:6px}
+#deck #money .payc .tag{background:var(--ink);color:#fff;border:0;border-radius:2px;font-size:12px;padding:2px 8px;margin-bottom:8px}
+#deck #money .payc .k{font-size:11.5px;color:var(--muted)}
+#deck #money .payc .get{border-bottom-color:var(--line);margin:0 0 6px;padding-bottom:6px}
+#deck #money .payc p{font-size:14px;line-height:1.3}
+#deck #money .payc.free{background:var(--warm);box-shadow:inset 0 3px 0 var(--accent)}
+#deck #money .payc.free .tag{background:var(--accent)}
+#deck #money .ed-body{gap:10px}
+#deck #money .ed-body>p.small{font-size:13.5px;line-height:1.35}
+#deck #money .ed-body>h3{margin:2px 0 -6px}
+#deck #money .lad td{font-size:13px;line-height:1.25;padding:3px 8px}
+#deck #money .lad th{padding:3px 8px}
+
+/* 11. Loop */
+#deck #loop .grid2{grid-template-columns:648px 456px!important;align-items:start}
+#deck #loop svg{width:100%;max-height:360px}
+#deck #loop svg .lb{fill:var(--surface);stroke:#8d8f96;stroke-width:1.2}
+#deck #loop .grid2 h3{margin:0 0 6px}
+#deck #loop .grid2 ul.small{margin:0 0 12px!important}
+#deck #loop .grid2 ul.small li{font-size:13.5px;line-height:1.36;margin-bottom:4px}
+
+/* 12. Roadmap and 18. Directions */
+#deck .ed .road{margin:0}
+#deck .ed .rcol{background:var(--surface);padding:16px}
+#deck .ed .rcol h3{font-size:12.5px;letter-spacing:.06em;color:var(--muted);margin:0 0 10px}
+#deck .ed .rcol li{font-size:14px;line-height:1.3;margin:0 0 10px}
+#deck .ed .rcol li b{font-size:15px}
+#deck .ed .rcol li span{font-size:13.5px;color:var(--muted)}
+#deck .ed .rcol.now{background:var(--warm);box-shadow:inset 0 3px 0 var(--accent)}
+
+/* 13. Team */
+#deck #team .team .box{padding:16px;gap:16px}
+#deck #team .team img{border-radius:0;width:132px;height:132px}
+#deck #team .team li{font-size:14px;line-height:1.36}
+#deck #team .team h3{font-size:17px;margin-bottom:2px}
+#deck #team .team .prole{font-size:13px;margin:0 0 8px}
+
+/* 14. Final slide, dark */
+#deck .s.ed.ed-dark{background:var(--d-paper);color:var(--d-ink)}
+#deck .ed-dark .ed-rail-r,#deck .ed-dark .ed-num{color:var(--d-muted)}
+#deck .ed-dark .ed-body{margin-top:32px;gap:32px}
+#deck .ed-dark .ed-body>div{font-size:16px!important;line-height:1.5!important;column-gap:var(--gut)!important;row-gap:14px!important;grid-template-columns:168px 1fr!important;margin:0!important}
+#deck .ed-dark .ed-body>div>div{color:var(--d-ink)!important}
+#deck .ed-dark .ed-body>div>div:nth-child(odd){color:var(--d-accent)!important;font-weight:600!important}
+#deck .ed-dark .ed-body>p{font-size:24px!important;line-height:1.35!important;font-weight:600;color:var(--d-ink);border-left:4px solid var(--d-accent);padding:4px 0 4px 24px;max-width:1000px}
+
+/* 15..23 appendix specifics */
+#deck #steps .flow .box p,#deck #expert .flow .box p{font-size:14px;line-height:1.38}
+#deck #steps .grid2 li{font-size:14px;line-height:1.36}
+#deck #expert .flow .box h3{font-size:15px}
+#deck #history .sol .box{min-height:0;padding:16px;background:var(--surface)}
+#deck #history .sol .box:first-child{background:var(--warm);box-shadow:inset 0 3px 0 var(--accent)}
+#deck #history .sol .box h3{font-size:16px}
+#deck #history .sol .box p{font-size:15px}
+#deck #chain table td:first-child{font-weight:600}
+#deck #demo-matrix .demo td,#deck #situations .sit td{font-size:13px;line-height:1.25;padding:3.5px 8px}
+#deck #demo-matrix .demo td span,#deck #situations .sit td span{font-size:12px}
+#deck #calc .calc td{font-size:13px;line-height:1.25;padding:4px 8px}
+#deck #sources .src th,#deck #sources .src td{font-size:11.5px;line-height:1.22;padding:2px 8px}
+#deck #sources .src td a{color:var(--link)}
+
+/* 1. Cover */
+#deck .s.ed.ed-cover{padding:0;background:var(--paper);display:block}
+#deck .ed-cover .ed-cover-rail{right:auto}
+#deck .ed-cover .ed-cover-event{position:absolute;top:var(--rail-top);right:var(--side);height:39px;display:flex;align-items:center;margin:0;font-size:13px;line-height:16px;color:var(--muted)}
+#deck .ed-cover .ed-cover-title{position:absolute;left:var(--side);top:200px;width:552px;margin:0;font-size:52px;line-height:58px;font-weight:700;letter-spacing:-.04em;color:var(--ink)}
+#deck .ed-cover .ed-cover-summary{position:absolute;left:var(--side);top:392px;width:504px;margin:0;font-size:18px;line-height:27px;color:var(--ink)}
+#deck .ed-cover .ed-cover-name{position:absolute;left:var(--side);bottom:var(--bottom);margin:0;font-size:13px;line-height:16px;font-weight:400;color:var(--muted)}
+#deck .ed-cover .ed-cover-name span{font-weight:400}
+#deck .ed-cover .ed-cover-protocols{position:absolute;left:calc(var(--side) + 6 * (var(--col) + var(--gut)));bottom:var(--bottom);margin:0;font-size:13px;line-height:16px;color:var(--muted)}
+#deck .ed-cover .ed-cover-art{position:absolute;left:calc(var(--side) + 6 * (var(--col) + var(--gut)));top:136px;width:552px;height:392px}
+#deck .ed-cover .ed-cover-art::before{content:"";position:absolute;left:40px;top:40px;right:-36px;bottom:-40px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 82%,84% 100%,0 100%)}
+#deck .ed-cover .ed-cover-art img{position:relative;display:block;width:100%;height:100%;object-fit:cover}
+#deck .ed-cover .nw{white-space:nowrap}
+
+/* Fit pass: dense slides kept at reading size inside the main zone. */
+#deck .ed-head h2 sup{line-height:0}
+#deck #toc .toci{padding:4px 0}
+#deck #toc .toci b{font-size:13.5px;line-height:1.22}
+#deck #competitors .cmp td{padding:4px 8px;line-height:1.25}
+#deck #competitors .cmp th{padding:4px 8px}
+#deck #money .ed-body{gap:8px}
+#deck #money .payc{padding:10px 16px}
+#deck #money .payc h3{margin-bottom:4px}
+#deck #money .payc .tag{margin-bottom:6px}
+#deck #money .payc .get{margin:0 0 4px;padding-bottom:4px}
+#deck #money .payc p{font-size:13.5px;line-height:1.26}
+#deck #money .lad td{font-size:12.5px;line-height:1.2;padding:2.5px 8px}
+#deck #money .lad th{font-size:12px;padding:2px 8px}
+#deck #loop .grid2{grid-template-columns:456px 648px!important}
+#deck #team .team img{width:120px;height:120px}
+#deck #team .team .box{padding:14px 16px}
+#deck #team .team li{font-size:13.5px;line-height:1.32;margin-bottom:3px}
+#deck #demo-matrix .demo td{font-size:12.5px;line-height:1.22;padding:3px 8px}
+#deck #situations .sit td{font-size:12.5px;line-height:1.18;padding:2.5px 8px}
+#deck #situations .sit td span{font-size:11.5px}
+#deck #sources .src th,#deck #sources .src td{font-size:11px;line-height:1.18;padding:1.5px 6px}
+#deck .ed .nw{white-space:nowrap}
+#deck #demo .demo-cases{padding:0}
+#deck #sources .src th:nth-child(1){width:6%!important}
+#deck #sources .src th:nth-child(2){width:50%!important}
+
+/* ===== Round 2 (05.12): rules from Yaroslav ===== */
+:root{--accent-text:#b83b00}   /* dark accent for text: 5.73:1 on white, 5.26:1 on #fff3eb */
+#deck .ed-body p,#deck .ed-body li,#deck .ed-body td,#deck .ed-head .lead,#deck .ed-foot p{text-wrap:pretty}
+
+/* Slide number: seal star from the logo, hanging left of the number, no dash. */
+#deck .ed-num-wrap{display:flex;align-items:center}
+#deck .ed-star{display:block;width:11px;height:11px;fill:var(--accent);margin-right:6px;position:relative;top:-0.5px}
+#deck .ed-dark .ed-star{fill:var(--d-accent)}
+
+/* Titles: orange punctuation and orange dots over i, j, ё (overlay on the real glyph). */
+#deck .ed-pn{color:var(--accent)}
+#deck .ed-dark .ed-pn{color:var(--d-accent)}
+#deck .ed-ai{color:var(--accent)}
+
+/* Footnote asterisks: next to orange text on white both markers are black. */
+#deck .ast-black .ed-ast{color:#000;font-weight:700}
+
+/* Diagram slide 5 (rebuilt by design/diagrams.py). */
+#deck #how .ed-diagram{display:block;width:var(--content);height:auto;margin:0}
+#deck .ed-diagram .ed-n{fill:var(--surface);stroke:#8d8f96;stroke-width:1}
+#deck .ed-diagram .ed-c{fill:var(--warm);stroke:var(--accent);stroke-width:1.5}
+#deck .ed-diagram .ed-div{stroke:#f2c9b5;stroke-width:1}
+#deck .ed-diagram text{font-family:Inter,"Helvetica Neue",Arial,sans-serif}
+#deck .ed-diagram .ed-t{font-size:18px;font-weight:700;fill:var(--ink)}
+#deck .ed-diagram .ed-u{font-size:13px;fill:var(--muted)}
+#deck .ed-diagram .ed-f{font-size:14px;fill:var(--ink)}
+#deck .ed-diagram .ed-l{font-size:13.5px;fill:var(--ink)}
+#deck .ed-diagram .ed-stepchar{font-size:1px;fill:transparent}
+#deck .ed-diagram .ed-a{fill:none;stroke:var(--ink);stroke-width:2;marker-end:url(#ed-ah)}
+#deck .ed-diagram marker path{fill:var(--ink)}
+#deck .ed-badge circle{fill:var(--accent)}
+#deck .ed-badge path{fill:#fff}
+
+/* Arrows elsewhere: dark, about 2 px. */
+#deck #loop svg .la{stroke:var(--ink);stroke-width:2.6}
+#deck #loop svg marker path{fill:var(--ink)}
+#deck #loop svg .ls{font-size:15px}
+#deck #loop svg .lt{font-size:17.5px}
+#deck .ed .flow .arrow{color:var(--ink);font-weight:700;font-size:20px}
+
+/* No yellow: statuses in the orange range. */
+#deck .ed .ks{background:var(--warm);border:0;color:var(--accent-text);border-radius:2px;font-size:12px;font-weight:600;padding:0 6px;line-height:16px}
+#deck .ed td.y{color:var(--ink)}
+#deck .ed td.h{color:var(--accent-text)}
+#deck .ed td.n{color:var(--muted)}
+#deck .ed td.num{color:var(--muted)}
+#deck .ed td.pass{color:var(--ink)}
+#deck .ed .rcol.now h3{color:var(--accent-text)}
+#deck .ed .sit .rq,#deck .ed .ed-st{display:inline-block;font-size:11.5px;line-height:15px;font-weight:700;padding:0 6px;border-radius:2px;border:1px solid transparent}
+#deck .ed td.pass .ed-st{padding:0;color:var(--ink)}
+#deck #situations .ed-foot span[style]{display:inline;padding:0 4px;border-radius:2px;border:1px solid transparent;font-weight:700}
+/* Variant A: refusal = orange fill, white text; remark = orange outline, dark-accent text. */
+#deck.status-a .ed .sit .rq.c,#deck.status-a .ed td.fail .ed-st,#deck.status-a #situations .ed-foot span[style]:first-of-type{background:var(--accent);color:#fff!important}
+#deck.status-a .ed .sit .rq.w,#deck.status-a .ed td.warn .ed-st,#deck.status-a #situations .ed-foot span[style]:nth-of-type(2){background:#fff;border-color:var(--accent);color:var(--accent-text)!important}
+/* Variant B: refusal = ink fill, white text; remark = warm tint, dark-accent text. */
+#deck.status-b .ed .sit .rq.c,#deck.status-b .ed td.fail .ed-st,#deck.status-b #situations .ed-foot span[style]:first-of-type{background:var(--ink);color:#fff!important}
+#deck.status-b .ed .sit .rq.w,#deck.status-b .ed td.warn .ed-st,#deck.status-b #situations .ed-foot span[style]:nth-of-type(2){background:var(--warm);color:var(--accent-text)!important}
+#deck .ed td.fail,#deck .ed td.warn{color:inherit}
+
+/* Slide 14: title on the common grid, palette kept. */
+#deck .ed-dark .ed-head h2{color:var(--d-ink);font-size:var(--title-size);line-height:var(--title-lh);letter-spacing:-.022em;max-width:var(--content)}
+#deck .ed-dark .ed-body{margin-top:22px}
+
+/* Slide 8 EN, 10, 11 fit. */
+#deck #competitors .cmp td{padding:3px 8px;line-height:1.22}
+#deck #money .pay{grid-template-rows:auto auto auto}
+#deck #money .payc{grid-row:span 3;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
+#deck #money .payc h3{grid-column:1;margin:0 0 6px;white-space:nowrap}
+#deck #money .payc .tag{grid-column:2;justify-self:start;align-self:start;margin:1px 0 0}
+#deck #money .payc .get,#deck #money .payc .give{grid-column:1/-1;align-self:start}
+#deck #money .ed-body{gap:16px}
+#deck #money .ed-body>h3{margin:0 0 -8px}
+#deck .ed-ast{color:var(--accent)}
+#deck .ast-black .ed-ast{color:#000;font-weight:700}
+#deck #money .lad td{padding:2px 8px}
+#deck #money .lad th{padding:2px 8px}
+#deck .ed .nw{display:inline!important;white-space:nowrap;color:inherit!important;font-size:inherit!important;font-weight:inherit;margin:0!important;padding:0}
+#deck .ed .ed-st .nw,#deck .ed .rq .nw{color:inherit!important}
+#deck .ed .sit .rq,#deck .ed .ed-st{white-space:nowrap}
+#deck .ed-key{color:var(--accent)}
+#deck .ed-dark .ed-key{color:var(--d-accent)}
+#deck .ed .ed-st{display:inline;white-space:normal;-webkit-box-decoration-break:clone;box-decoration-break:clone;line-height:17px}
+
+/* Arrows: orange, about 2 px, clear head (Yaroslav, 05.12). */
+#deck .ed-diagram .ed-a{stroke:var(--accent)}
+#deck .ed-diagram marker path{fill:var(--accent)}
+#deck #loop svg .la{stroke:var(--accent);stroke-width:2.6}
+#deck #loop svg marker path{fill:var(--accent)}
+#deck .ed .flow .arrow{color:var(--accent)}
+
+/* Route marks from the logo: start, turn, seal. */
+#deck .ed-dark .ed-body>p{position:relative}
+/* Step numbers: no fill, orange outline and orange bold digit (Yaroslav, 05.12). */
+#deck .ed-badge circle{fill:#fff;stroke:var(--accent);stroke-width:1.5}
+#deck .ed-badge path{fill:var(--accent)}
+/* Logobook star file next to the number (section 03: cap height, gap >= half its width). */
+#deck .ed-star{display:block;width:9px;height:9px;margin-right:6px;position:relative;top:-0.5px}
+/* Final slide watermark: logobook white watermark, 40 % baked in, inside the margins. */
+#deck .ed-watermark{position:absolute;right:var(--side);bottom:var(--bottom);width:192px;height:auto;pointer-events:none}
+/* Number: no minimum width, so the visible gap to the star is set per first digit by the script. */
+#deck .ed-num{min-width:0}
+#deck .ed-star{top:0}
+#deck .ed-num{width:16px;min-width:16px;text-align:right}
+/* Founder photos keep their colour: orange rim light and contour are in the image (founder_glow.py). */
+#deck #team .team img.ed-founder{filter:none}
+/* Dark final, round 2b: one system. Labels in columns 1-2 (168 px), descriptions from column 3
+   (x 268). The conclusion text starts on the same column 3; its orange bar hangs in the gutter
+   before it, the seal sits in the label column on the first line. Under it a 1128 px strip for
+   the image (cover-art/final-*.webp), 32 px below the conclusion down to the work-zone bottom. */
+#deck .ed-dark .ed-body>p{margin:0 0 0 168px!important;max-width:none!important;border-left:4px solid var(--d-accent);padding:0 0 0 20px!important}
+#deck .ed-dark .ed-final-art{flex:1 1 auto;min-height:0;width:var(--content);margin-top:0;overflow:hidden}
+#deck .ed-dark .ed-final-art img{display:block;width:100%;height:100%;object-fit:cover}
+/* Final image: crop to the 185 px slot around the line and the opening, edges fade into the page. */
+#deck .ed-dark .ed-final-art img{object-position:50% 46%;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%),linear-gradient(180deg,transparent 0,#000 22%,#000 78%,transparent 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%),linear-gradient(180deg,transparent 0,#000 22%,#000 78%,transparent 100%);mask-composite:intersect}
+/* Accent icons (design/icons_apply.py): inline, aligned by metrics.json; never shrink in flex titles. */
+#deck .ed-icon{display:inline-block;flex:none;max-width:none}
+/* slide 10: with the icon the tag must stay one line next to the title */
+#deck #money .payc .tag{white-space:nowrap}
+#deck #money .payc{column-gap:8px}
+/* Sparse slides (Yaroslav, 05.12): the zone is filled by the size of the content, not by gaps.
+   Inside a card everything runs from the top in one rhythm: card title, 12 px, text; 22 px
+   between items; on slide 9 amount, 12 px, explanation. Cards in a row share the height of the
+   longest one. If the block is still shorter than the zone, parity.py centres it. */
+#deck #history .ed-body,#deck #expert .ed-body,#deck #roadmap .ed-body{gap:24px}
+/* 9 */
+#deck #market .mkt .box{padding:28px}
+#deck #market .mkt .box h3{font-size:13px;margin:0 0 12px}
+#deck #market .mkt .box .num{font-size:40px;margin:0 0 12px}
+#deck #market .mkt .box:first-child .num{font-size:52px}
+#deck #market .mkt .box p{font-size:17px;line-height:1.42}
+/* 12 and 18 */
+#deck #roadmap .rcol,#deck #directions .rcol{padding:24px}
+#deck #roadmap .rcol h3,#deck #directions .rcol h3{font-size:14px;margin:0 0 12px}
+#deck #roadmap .rcol li,#deck #directions .rcol li{margin:0 0 22px;line-height:1.3}
+#deck #roadmap .rcol li:last-child,#deck #directions .rcol li:last-child{margin-bottom:0}
+#deck #roadmap .rcol li b,#deck #directions .rcol li b{font-size:18px;line-height:1.3}
+#deck #roadmap .rcol li span,#deck #directions .rcol li span{font-size:16px;line-height:1.4}
+/* 16 */
+#deck #expert .flow .box{padding:28px 20px}
+#deck #expert .flow .box h3{font-size:18px;margin:0 0 12px}
+#deck #expert .flow .box p{font-size:16px;line-height:1.42}
+/* 17 */
+#deck #history .sol .box{padding:28px 24px}
+#deck #history .sol .box h3{font-size:19px;margin:0 0 12px}
+#deck #history .sol .box p{font-size:17px;line-height:1.42}
+/* 19 */
+#deck #chain table th{font-size:13px;padding:10px 12px}
+#deck #chain table td{font-size:16px;line-height:1.4;padding:16px 12px;vertical-align:top}
+/* New source text 05.12: slide 8 got a sixth row (Visa, Mastercard and Cloudflare apart),
+   slide 3 longer card texts. Tighter rows and card padding keep both inside the main zone. */
+#deck #competitors .cmp td{padding:2px 8px;line-height:1.16}
+#deck #competitors .cmp th{padding:2px 8px;line-height:1.16}
+#deck #problem .grid3 .box{padding-top:12px;padding-bottom:12px}
+#deck .ed .ed-by-text{display:flex;align-items:stretch}
+#deck #roadmap .rcol ul,#deck #directions .rcol ul{padding-left:0}
+#deck .ed-glue{white-space:nowrap;display:inline!important;font:inherit!important;color:inherit!important;letter-spacing:inherit!important;margin:0!important;padding:0!important;background:none!important;border:0!important}
+/* 18 has the least text: the top of the ranges (items 19 px, text 17 px, card padding 28 px) */
+#deck #directions .rcol{padding:28px}
+#deck #directions .rcol li b{font-size:19px}
+#deck #directions .rcol li span{font-size:17px}
+#deck #expert .flow .box p{text-wrap:balance}
+/* Text package 05.12: slide 12 got a fourth "next step" item and is no longer sparse, its type
+   goes back to the dense scale; slide 10 got longer texts and a longer line under the cards. */
+#deck #roadmap .rcol{padding:20px}
+#deck #roadmap .rcol li{margin:0 0 14px}
+#deck #roadmap .rcol li b{font-size:16px}
+#deck #roadmap .rcol li span{font-size:14.5px}
+#deck #money .ed-body{gap:10px}
+#deck #money .lad td,#deck #money .lad th{padding:2px 8px}
+#deck #money .ed-body{gap:8px}
+#deck #money .lad td,#deck #money .lad th{line-height:1.15}
+#deck #money .payc{padding-top:8px;padding-bottom:8px}
+/* Text package 2 (05.12): longer slide titles wrap in the contents; tighter rows keep both columns in the zone */
+#deck #toc .toci{padding:3px 0}
+#deck #toc .toci b{font-size:13px;line-height:1.18}
+#deck #toc .toci .tq{font-size:12px;line-height:1.2}
+/* the two columns no longer share row heights: a long title on one side left gaps on the other */
+#deck #toc .toc{display:block;columns:2;column-gap:var(--gut);column-fill:auto;height:auto}
+#deck #toc .toci{break-inside:avoid}
+#deck #toc .toci:nth-child(12){break-before:column}
+#deck #roadmap .rcol li{margin-bottom:12px}
+#deck #roadmap .rcol li:last-child{margin-bottom:0}
+#deck .ed-cover .ed-cover-summary{text-wrap:balance}
+/* Content rebuild 05.12: longer footnotes on 21 and 22, a longer table on 9.
+   The footnote zone moves per slide: 22 has a short table, so its six-line note starts at 572;
+   21 has a long table and a shorter note, so its note starts lower, at 600. */
+#deck #calc{--foot-top:572px}
+#deck #situations{--foot-top:600px}
+#deck #situations .sit td{line-height:1.12;padding:2px 8px}
+#deck #competitors .cmp td,#deck #competitors .cmp th{line-height:1.12}
+/* 6 (#passport, new 05.12): sparse like 17, same scale: step title 18 px, text 16 px, padding 28 / 20 */
+#deck #passport .flow .box{padding:28px 20px}
+#deck #passport .flow .box h3{font-size:18px;margin:0 0 12px}
+#deck #passport .flow .box p{font-size:16px;line-height:1.42}
+#deck #passport .ed-body{gap:24px}
+/* 6 (#passport): the accent is on the certificate step; it is the last step again (05.12), so the default flow rule applies */
+/* 13 (#roadmap, 05.12): three items per column again, back to the sparse scale (items 18 px, text 16 px, padding 24 px, 22 px between items) */
+#deck #roadmap .rcol{padding:24px}
+#deck #roadmap .rcol li{margin:0 0 22px}
+#deck #roadmap .rcol li:last-child{margin-bottom:0}
+#deck #roadmap .rcol li b{font-size:18px}
+#deck #roadmap .rcol li span{font-size:16px}
+/* 12 (#loop, 05.12): one item fewer, the lists go back to the small size of the neighbour slides (14 px / 1.4) */
+#deck #loop .grid2 ul.small li{font-size:14px;line-height:1.4;margin-bottom:5px}
+/* 13 (#roadmap, 05.12): the 2027 column grew, back to the dense scale */
+#deck #roadmap .rcol{padding:20px}
+#deck #roadmap .rcol li{margin:0 0 14px}
+#deck #roadmap .rcol li:last-child{margin-bottom:0}
+#deck #roadmap .rcol li b{font-size:16px}
+#deck #roadmap .rcol li span{font-size:14.5px}
+/* 16 (#steps, 05.12): one-line footnote, foot zone lower as on slides with a short foot */
+#deck #steps{--foot-top:652px}
+/* 23 (#sources, 05.12): one more row, tighter line spacing, text unchanged */
+#deck #sources .src th,#deck #sources .src td{line-height:1.1;padding:1.25px 6px}
+/* 1 (#cover, 05.12): endorsement lockup from the logobook. Minimum by logobook ch. 09: Licensr part 288 px,
+   so the lockup is 288 x 497.14 / 333.38 = 430 px wide, 73.4 px high; clear space 16 u = 13.8 px (free to y 127, art starts at 136) */
+#deck .ed-cover .ed-cover-rail{height:auto;align-items:flex-start}
+#deck .ed-cover .ed-logo-endorsed{width:430px;height:auto}
