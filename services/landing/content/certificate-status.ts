@@ -2,7 +2,7 @@
 export type CertificateStatus = "valid" | "revoked" | "expired";
 export interface StatusInput {status:CertificateStatus;expiresAt:string;revokedAt?:number}
 export interface PublicPlateField {key:string;label:string;value:string;display?:string;mono?:boolean;copy?:boolean}
-export interface PublicCertificate extends StatusInput {uid:string;checkedAt:string;checkedLabel:string;checkedDisplay:string;checkAgainUrl:string;plate:PublicPlateField[];publicUrl:string;note:string;statusTag:string}
+export interface PublicCertificate extends StatusInput {uid:string;assessmentVersion:string;checkedAt:string;checkedLabel:string;checkedDisplay:string;checkAgainUrl:string;plate:PublicPlateField[];publicUrl:string;note:string;statusTag:string}
 export interface PublicRegistryRow {id:string;record:string;uid:string;subject:string;signedBy:string;status:CertificateStatus;expires:string;sample:boolean;statusTag:string;publicUrl?:string;revokedAt?:number;checkedAt?:string}
 export interface PublicAssessmentLog {title:string;caption:string;journalSha256:string;steps:{time:string;step:string;result:string}[]}
 export function truncateHex(value:string,head=4,tail=4):string {if(!value.startsWith("0x")||value.length<=2+head+tail+1)return value;return `0x${value.slice(2,2+head)}…${value.slice(-tail)}`}
