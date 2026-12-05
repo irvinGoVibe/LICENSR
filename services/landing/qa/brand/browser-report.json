@@ -1,0 +1,922 @@
+{
+  "pages": [
+    {
+      "page": "/brand",
+      "width": 1440,
+      "title": "Brand kit | Licensr",
+      "heading": "Brand kit.",
+      "viewport": 1440,
+      "broken": []
+    },
+    {
+      "page": "/brand",
+      "width": 390,
+      "title": "Brand kit | Licensr",
+      "heading": "Brand kit.",
+      "viewport": 390,
+      "broken": []
+    },
+    {
+      "page": "/brand-kit/logobook/index.html",
+      "width": 1440,
+      "title": "Licensr Logobook",
+      "heading": "The Licensr logo",
+      "viewport": 1440,
+      "broken": []
+    },
+    {
+      "page": "/brand-kit/logobook/index.html",
+      "width": 390,
+      "title": "Licensr Logobook",
+      "heading": "The Licensr logo",
+      "viewport": 390,
+      "broken": []
+    },
+    {
+      "page": "/brand-kit/brandbook/index.html",
+      "width": 1440,
+      "title": "Licensr Brandbook",
+      "heading": "Licensr brandbook",
+      "viewport": 1440,
+      "broken": []
+    },
+    {
+      "page": "/brand-kit/brandbook/index.html",
+      "width": 390,
+      "title": "Licensr Brandbook",
+      "heading": "Licensr brandbook",
+      "viewport": 390,
+      "broken": []
+    }
+  ],
+  "responses": [
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/0_6ahh4_htbz5.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/fonts/inter-latin.woff2"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/fonts/mona-latin.woff2"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/3cc9in72cwkvm.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/3b2e2hlmp0878.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2mq-pu4_mzyzw.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/turbopack-2lihmh2pdnr2x.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand/licensr-by-evallens-color-light.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2atuq5t7g8p36.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2_4g45w4lkcg-.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/1zx68xt6kr0hs.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2kditb2q_1a8m.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/3f59deov-4q1z.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/proof?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/methodology?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/how-it-works?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/?_rsc=mkEmdw2zGkt1A9Fi"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/?_rsc=Tr7DF0vDDclOr2CN"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/how-it-works?_rsc=DEex6Xa-PwV1BWF-"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/methodology?_rsc=4nLc1j6sqRX2JZqR"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/proof?_rsc=zXyUx4dwVO8swoPq"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/icon.svg?icon.0vt_9mpciylaa.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/about?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2jq6ns9r00wnr.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/about?_rsc=ywCRNgrlw2H7mj_K"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/3cc9in72cwkvm.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/0_6ahh4_htbz5.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/3b2e2hlmp0878.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2mq-pu4_mzyzw.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2kditb2q_1a8m.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/3f59deov-4q1z.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/turbopack-2lihmh2pdnr2x.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2atuq5t7g8p36.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/1zx68xt6kr0hs.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/_next/static/chunks/2_4g45w4lkcg-.js"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/fonts/mona-latin.woff2"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/fonts/inter-latin.woff2"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand/licensr-by-evallens-color-light.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/?_rsc=mkEmdw2zGkt1A9Fi"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/?_rsc=Tr7DF0vDDclOr2CN"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/how-it-works?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/methodology?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/proof?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/about?_rsc=ahPz4a_SRoBZZM6X"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/index.html"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-mono-black.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-16-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-24-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-32-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/construction.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/fonts/inter.woff2"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-small-16.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-small-24.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-small-32.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-mark-40.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-mark-32.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-mark-48.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-lockup-192.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-white.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-photo-calm.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-tint-bad.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-dark-bad.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-photo-busy-plate.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-orange-bad.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h28-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h20-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h20-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h24-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h28-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h20-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h28-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h24-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h20-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h28-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/favicon/favicon.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/avatar/licensr-avatar-dark-400.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/avatar/licensr-avatar-light-400.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/email/licensr-email-signature@2x.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/social/licensr-og-1200x630.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/watermark/licensr-watermark-white.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/mark-intro-last-color-light.png"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/logo-intro-last-color-light.png"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-mark-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-logo-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/favicon/favicon.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/index.html"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/construction.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-16-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-24-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-32-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-small-16.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-small-24.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-small-32.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-mark-32.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-mark-40.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/fonts/inter.woff2"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-mark-48.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/px-lockup-192.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-white.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-photo-calm.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-photo-busy-plate.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-tint-bad.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-dark-bad.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/bg-orange-bad.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h20-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h28-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h20-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h28-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h24-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h20-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h24-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-certified-on-compact-h28-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h20-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h24-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/compact/licensr-accredited-by-compact-h28-color-dark-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/favicon/favicon.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/avatar/licensr-avatar-dark-400.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/avatar/licensr-avatar-light-400.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/watermark/licensr-watermark-white.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/email/licensr-email-signature@2x.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/social/licensr-og-1200x630.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/mark-intro-last-color-light.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/assets/logo-intro-last-color-light.png"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/endorsement/licensr-by-evallens-color-dark-rgb.svg"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-mark-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-logo-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/index.html"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/tokens.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/concrete-logo.webp"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/typography.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/logobook-style.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/site.css"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/components.css"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/next-dark.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/start-dark.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/certificate-small-dark.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/decision-dark.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/assessment-dark.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-light-rgb.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/img/motion/licensr-mark-intro-color-light-poster.jpg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-white.svg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/img/motion/licensr-logo-intro-color-light-poster.jpg"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/img/pitch-en-reference.webp"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/watermark/licensr-watermark-white.svg"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-mark-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-logo-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/site.js"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/fonts/inter.woff2"
+    },
+    {
+      "status": 200,
+      "url": "http://localhost:3429/brand-kit/brandbook/index.html"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/tokens.css"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/site.css"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/typography.css"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/logobook-style.css"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/components.css"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/concrete-logo.webp"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-mono-black.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-dark-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-mark-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/start-dark.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/next-dark.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/certificate-small-dark.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/decision-dark.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/media/assessment-dark.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/img/motion/licensr-mark-intro-color-light-poster.jpg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/img/motion/licensr-logo-intro-color-light-poster.jpg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/img/pitch-en-reference.webp"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-color-light-rgb.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/svg/licensr-logo-horizontal-mono-white.svg"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/fonts/inter.woff2"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/watermark/licensr-watermark-white.svg"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-mark-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 206,
+      "url": "http://localhost:3429/brand-kit/logobook/files/derivatives/motion/licensr-logo-intro-color-light-1080p.mp4"
+    },
+    {
+      "status": 304,
+      "url": "http://localhost:3429/brand-kit/brandbook/brandbook/site.js"
+    }
+  ]
+}

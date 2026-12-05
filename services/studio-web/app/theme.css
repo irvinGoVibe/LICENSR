@@ -1,0 +1,70 @@
+/* Studio IDE layout and the dark theme. Colours come only from brandbook tokens (tokens.css):
+   light medium = --lr-color-*, dark medium = --lr-color-dark-*. Orange marks the main action,
+   the selected item and "needs you"; statuses are told by words and the dark/light block pair. */
+
+/* ---------- Dark theme ---------- */
+:root[data-theme="dark"] {
+  --ink: var(--lr-color-dark-ink);
+  --ink-2: var(--lr-color-dark-ink-2);
+  --ink-3: var(--lr-shell-dark-ink-2);
+  --ink-4: #6E737D;
+  --paper: var(--lr-color-dark-surface);
+  --desk: var(--lr-color-dark-field);
+  --well: #2A2E37;
+  --rule: var(--lr-color-dark-line);
+  --rule-soft: var(--lr-shell-dark-line);
+  --rule-strong: #6E737D;
+  --signal: var(--lr-color-dark-accent);
+  --signal-text: var(--lr-color-dark-accent-text);
+  --signal-tint: var(--lr-color-dark-accent-tint);
+  --mismatch-bg: var(--lr-color-dark-ink);
+  --mismatch-text: var(--lr-color-dark-field);
+  --on-ink: var(--lr-color-dark-field);
+  --on-signal: var(--lr-color-dark-field);
+  --ctl-bg: var(--lr-shell-dark-page);
+  --del-bg: var(--lr-shell-dark-page);
+  --shadow: rgba(0, 0, 0, .6);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --ink: var(--lr-color-dark-ink);
+    --ink-2: var(--lr-color-dark-ink-2);
+    --ink-3: var(--lr-shell-dark-ink-2);
+    --ink-4: #6E737D;
+    --paper: var(--lr-color-dark-surface);
+    --desk: var(--lr-color-dark-field);
+    --well: #2A2E37;
+    --rule: var(--lr-color-dark-line);
+    --rule-soft: var(--lr-shell-dark-line);
+    --rule-strong: #6E737D;
+    --signal: var(--lr-color-dark-accent);
+    --signal-text: var(--lr-color-dark-accent-text);
+    --signal-tint: var(--lr-color-dark-accent-tint);
+    --mismatch-bg: var(--lr-color-dark-ink);
+    --mismatch-text: var(--lr-color-dark-field);
+    --on-ink: var(--lr-color-dark-field);
+    --on-signal: var(--lr-color-dark-field);
+    --ctl-bg: var(--lr-shell-dark-page);
+    --del-bg: var(--lr-shell-dark-page);
+    --shadow: rgba(0, 0, 0, .6);
+    color-scheme: dark;
+  }
+}
+.logo-d { display: none; }
+:root[data-theme="dark"] .logo-l { display: none; }
+:root[data-theme="dark"] .logo-d { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .logo-l { display: none; }
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .logo-d { display: inline; }
+}
+
+
+/* status marks: filled = works, ring = in progress, hollow = off, orange = needs you */
+.mk { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink-4); vertical-align: 1px; }
+.mk.live { background: var(--ink); border-color: var(--ink); }
+.mk.run { border-color: var(--ink); background: linear-gradient(90deg, var(--ink) 50%, transparent 50%); }
+.mk.turn { background: var(--signal); border-color: var(--signal); }
+.theme { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--rule); border-radius: 8px; }
+.theme button { background: none; border: 0; border-radius: 6px; padding: 3px 8px; font: 12px var(--font-inter), Inter, sans-serif; color: var(--ink-3); cursor: pointer; }
+.theme button[aria-pressed="true"] { background: var(--well); color: var(--ink); }
