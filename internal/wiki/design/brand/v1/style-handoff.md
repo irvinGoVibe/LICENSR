@@ -9,7 +9,7 @@ authored_by: "agent"
 owner: null
 updated_at: "2026-12-05"
 verified_at: null
-sources: ["internal/notes/attachments/licensr-brand-v1/brand-guidelines.html", "internal/notes/attachments/licensr-brand-v1/pitch-designed/deck-ru.html"]
+sources: ["internal/wiki/design/brand/v1/brand-guidelines.html", "internal/wiki/design/brand/v1/pitch-designed/deck-ru.html"]
 approved_by: null
 approval_ref: null
 source_system: "file"
@@ -26,9 +26,9 @@ feature_ids: []
 
 1. [Русский дек](pitch-designed/deck-ru.html) и последние решения в питч-сессии. Найди слайд по заголовку или смыслу. Номера меняются.
 2. [Английский дек](pitch-designed/deck-en.html). На момент передачи он отстаёт. Собирай EN по актуальным тезисам RU, если Ярослав не дал другой исходник.
-3. [Документация](../../../../PROJECT-ENTRYPOINT.md) и [глоссарий](../../../wiki/product/glossary.md). Из них бери роли и определения. Статус демо сверяй с прогоном или с Владом.
+3. [Документация](../../../../../PROJECT-ENTRYPOINT.md) и [глоссарий](../../../product/glossary.md). Из них бери роли и определения. Статус демо сверяй с прогоном или с Владом.
 4. [Брендбук](brand-guidelines.html), раздел «Исследование. Как показывать смысл Licensr», и [логобук](logo-brand-guide.html) для выбора файла знака.
-5. [Пять листов титула](title-studies/index.html), [исследование](../../research/licensr-brand-research.md) и пара слайдов демо (локальная проба, в репозиторий не положена). Отсюда бери композицию. Тезисы, статусы и факты сверяй с актуальным сценарием и источниками.
+5. [Пять листов титула](title-studies/index.html), [исследование](../../../../notes/research/licensr-brand-research.md) и пара слайдов демо (локальная проба, в репозиторий не положена). Отсюда бери композицию. Тезисы, статусы и факты сверяй с актуальным сценарием и источниками.
 
 Работай в копии HTML. Перед переносом проверь, какие правки появились в рабочем файле за это время. Решения по словам, порядку рассказа и версии знака бери из согласований Ярослава.
 
