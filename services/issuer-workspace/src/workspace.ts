@@ -101,6 +101,7 @@ const runColumns = `id, revision, request_hash AS requestHash, input_hash AS inp
 const packageColumns = "digest, revision, manifest, receipt, created_at AS createdAt";
 
 const now = () => new Date().toISOString();
+const isMcpAuthor = (proposedBy: string) => proposedBy.startsWith("mcp:");
 /** How long an issuer can confirm a proposal after it was created. */
 export const CONFIRMATION_TTL_MS = 10 * 60_000;
 const parse = <T>(value: string): T => JSON.parse(value);
@@ -435,6 +436,10 @@ export class Workspace {
   }
 
   propose(projectId: string, revision: number, change: ProposalChange, reason: string, proposedBy: string, grantId: string | null = null) {
+    // An MCP proposal is bound to the authorization that created it, so its confirmation can check revocation.
+    if (isMcpAuthor(proposedBy) && !grantId) {
+      throw new WorkspaceError(403, "authorization_required", "An MCP proposal requires its OAuth authorization");
+    }
     return this.write(() => {
       assertRevision(this.state(projectId), revision);
       let diff;
@@ -477,9 +482,19 @@ export class Workspace {
           throw new WorkspaceError(403, "confirmation_forbidden", "Only the issuer who owns the project can confirm it");
         }
         const grantId = this.get<{ grantId: string | null }>("SELECT grant_id AS grantId FROM change_proposal WHERE id = ?", id)?.grantId;
+        if (isMcpAuthor(row.proposedBy) && !grantId) {
+          // A proposal stored before grant binding (or without it) cannot prove its authorization is still live.
+          throw new WorkspaceError(403, "authorization_revoked", "The MCP authorization behind this proposal is unknown");
+        }
         if (grantId) {
-          const grant = this.get<{ issuerAddress: string; projectId: string; revokedAt: number | null }>(`SELECT issuer_address AS issuerAddress,
-            project_id AS projectId, revoked_at AS revokedAt FROM oauth_grant WHERE id = ?`, grantId);
+          let grant: { issuerAddress: string; projectId: string; revokedAt: number | null } | null = null;
+          try {
+            grant = this.get<{ issuerAddress: string; projectId: string; revokedAt: number | null }>(`SELECT issuer_address AS issuerAddress,
+              project_id AS projectId, revoked_at AS revokedAt FROM oauth_grant WHERE id = ?`, grantId);
+          } catch {
+            // Without the OAuth tables the authorization cannot be verified; fail closed.
+            grant = null;
+          }
           if (!grant || grant.revokedAt !== null) {
             throw new WorkspaceError(403, "authorization_revoked", "The MCP authorization behind this proposal was revoked");
           }
