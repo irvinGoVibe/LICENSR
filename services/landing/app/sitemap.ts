@@ -1,0 +1,1 @@
+import type {MetadataRoute} from "next";export default function sitemap():MetadataRoute.Sitemap{const origin=process.env.NEXT_PUBLIC_SITE_URL;if(!origin)return [];return ["","/how-it-works","/proof","/methodology","/about","/issuers","/agents","/acceptors","/pricing","/insights","/docs","/trust","/brand","/faq"].map(path=>({url:`${origin.replace(/\/$/,"")}${path}`}))}

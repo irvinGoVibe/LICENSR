@@ -1,0 +1,1 @@
+import type {Metadata} from "next";import Link from "next/link";import {Section} from "@/components";export const metadata:Metadata={title:"FAQ"};export default function Page(){return <Section><h1>FAQ<span className="period">.</span></h1><p className="lead">More information is coming soon.</p><Link href="/">Return to home</Link></Section>}
