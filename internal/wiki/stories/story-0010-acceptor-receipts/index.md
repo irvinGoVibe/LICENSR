@@ -312,6 +312,15 @@ Linear не подключён. Предложение (не согласова�
 QA-приёмка локальной части: pass, коммит `593af92`, 06.12.2026 (typecheck, `npm test` 198 passed / 1 skipped, `register-schemas --dry-run`, `docs_check` ok). Сетевые прогоны не выполнялись.
 После удаления builder code и Base Sepolia (06.12.2026, на базе `455fee2`, без коммита): typecheck ok, `npm test` 186 passed / 1 skipped, `register-schemas -- --dry-run` — UID всех шести схем не изменились. Сетевые прогоны не выполнялись.
 
+**Прогон в Base mainnet, 06.12.2026** (локальный сервис на коммите `2a3c1c1`, ключ Licensr `0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0`, production Blob, тестовый акцептор `0x070a39147bf2b7652932c9a002c743c2a7598db8`, Agent Certificate `0x9d41acf31e14b9e026613542b7fadec04c69351ed8e2581290dcef7f2aa58d92`):
+- Схемы зарегистрированы: `Receipt Batch` tx `0x09968ebcd77189c8938c407e9e57b23c5178876109e84daf782a0b4e3cdf0fe5`, `Certificate Stats` tx `0x986c6f44148244e3c5152cc4d298cfe301c2b374c4dcd4c43ff3cdce834082e3`, `Issuer Stats` tx `0x00b19f33f87acf3036368f24240ce35210285dd19dd9dab267e74f17133c4e4f`.
+- `ac-idempotent-retry`, `ac-invalid-receipts` (частично): SDK — 6 и 4 `accepted`, повтор тех же пакетов — все `duplicate`; квитанция акцептора вне allowlist — `acceptor_not_allowed`.
+- `ac-epoch-published`: две эпохи — `Receipt Batch` `0x7b620623ebfee0678d255375472d2646ac4983630d9e82f2b7042e64ae21b012` (count 6) и `0x9be5c99fa5e7d4208c1e1a85419cc9ca13cf1af85204b6106a25cf29fa97db76` (count 4); файлы по постоянным URL Blob, `dataHash` совпал; пустая эпоха — без транзакции.
+- `ac-proof-verifies`: proof из API + лист дают `root` записи в EAS для обеих эпох; изменённая квитанция не проходит.
+- `ac-daily-stats`: одна `multiAttest` tx `0x29cfc83305d254b995eefa177fd9812bb9751322ad5e1c4813f19cf2292de457` (Certificate Stats `0xc6a75cca84dc0ab067641424fcc6c3034bc2eeb047a56958e3d33adaef0cca53`: presented 5, completed 4, failed 1); повтор без изменений — без транзакции.
+- `ac-independent-recount`: `npm run verify-receipts` по EAS и `dataUri` — `status: pass`, 2 эпохи, 10 квитанций, сертификат и эмитент сходятся, дублей Batch нет.
+- `ac-verify-card`: API `/certificates/:uid/verify?include=transaction` отдаёт счётчики, разбивку по акцептору и `statsUid`; визуальная проверка в браузере не выполнена. `ac-gas-budget`: не выполнен (кошелёк замера не пополнен).
+
 ## Выпуск и откат
 
 Тестовая сеть не используется; газ оплачивается в ETH на Base mainnet.
