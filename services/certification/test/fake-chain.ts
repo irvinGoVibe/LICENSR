@@ -1,7 +1,7 @@
 import type { Signature } from '@ethereum-attestation-service/eas-sdk';
 import { Delegated, ZERO_BYTES32 } from '../src/sdk.js';
 import { keccak256, toBeHex } from 'ethers';
-import type { AttestParams, Attestation, Chain } from '../src/eas.js';
+import type { AttestationProgress, AttestParams, Attestation, Chain, PreparedAttestation } from '../src/eas.js';
 import { attestMessage, revokeMessage, verifyAttestSignature, verifyRevokeSignature } from '../src/requests.js';
 
 export const EAS_ADDRESS = '0x4200000000000000000000000000000000000021';
@@ -13,6 +13,10 @@ export class FakeChain implements Chain {
   /** Number of "transactions" sent. */
   txCount = 0;
   now = 1_000_000n;
+  beforeConfirm: Promise<void> | undefined;
+  rejectPrepared = false;
+  private readonly prepared = new Map<string, [AttestParams, string, Signature, bigint]>();
+  private readonly advanced = new Map<string, Promise<AttestationProgress>>();
   readonly delegated = new Delegated({ address: EAS_ADDRESS, chainId: 8453n, version: '1.2.0' }, null as never);
 
   constructor(readonly licensrAddress: string) {}
@@ -64,6 +68,26 @@ export class FakeChain implements Chain {
     if (!verifyAttestSignature(this.delegated, attester, attestMessage(p, nonce, deadline), signature)) throw new Error('InvalidSignature');
     this.nonces.set(attester.toLowerCase(), nonce + 1n);
     return this.put(p, attester);
+  }
+  async prepareAttestation(p: AttestParams, attester: string, signature: Signature, deadline: bigint) {
+    const raw = toBeHex(this.prepared.size + 1, 32);
+    const txHash = keccak256(raw);
+    this.prepared.set(txHash, [p, attester, signature, deadline]);
+    return { raw, txHash };
+  }
+  async advanceAttestation(tx: PreparedAttestation): Promise<AttestationProgress> {
+    let previous = this.advanced.get(tx.txHash);
+    if (!previous) {
+      const prepared = this.prepared.get(tx.txHash);
+      if (!prepared) throw new Error('unknown transaction');
+      previous = (async () => {
+        await this.beforeConfirm;
+        if (this.rejectPrepared) return { status: 'failed' };
+        return { status: 'confirmed', ...await this.attestByDelegation(...prepared) };
+      })();
+      this.advanced.set(tx.txHash, previous);
+    }
+    return previous;
   }
   async revokeByDelegation(schema: string, uid: string, revoker: string, signature: Signature, deadline: bigint) {
     const nonce = await this.getNonce(revoker);

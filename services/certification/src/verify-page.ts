@@ -249,6 +249,7 @@ export const verifyPage = String.raw`<!doctype html>
         </div>
         <details class="disclosure">
           <summary>Certificate fields and sources</summary>
+          <p>This certificate covers the version shown below. Changes to code or settings in its manifest require a new assessment.</p>
           <dl id="proof-fields" class="proof-fields"></dl>
         </details>
       </footer>
@@ -359,6 +360,8 @@ export const verifyPage = String.raw`<!doctype html>
       ["Scope", record.scope, eas(master?.uid)],
       ["Assessment hash", record.assessment?.hash, eas(master?.uid)],
       ["Agent version hash", record.agent?.codeDigest, eas(agent.uid)],
+      ["Agent manifest", record.agent?.manifestMatches === true && isHash(record.agent.codeDigest) ? "Download verified JSON" : null,
+        isHash(record.agent?.codeDigest) ? "/manifests/" + record.agent.codeDigest : null],
       ["Report hash", agent.reportHash, eas(agent.uid)]
     ];
     byId("proof-fields").replaceChildren(...fields.filter(([, value]) => value).map(([label, value, href]) => {

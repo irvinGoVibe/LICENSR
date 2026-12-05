@@ -1,6 +1,6 @@
 import type { Delegated, Signature } from '@ethereum-attestation-service/eas-sdk';
 import { EAS, ZERO_BYTES32 } from './sdk.js';
-import { JsonRpcProvider, Wallet } from 'ethers';
+import { JsonRpcProvider, Transaction, Wallet, type TransactionReceipt } from 'ethers';
 
 /** On-chain attestation as read from EAS (only the fields the service uses). */
 export interface Attestation {
@@ -28,6 +28,16 @@ export interface WriteResult {
   txHash: string;
 }
 
+export interface PreparedAttestation {
+  raw: string;
+  txHash: string;
+}
+
+export type AttestationProgress =
+  | { status: 'pending' }
+  | { status: 'failed' }
+  | ({ status: 'confirmed' } & WriteResult);
+
 /** Everything the service needs from EAS. Real implementation below; tests use an in-memory fake. */
 export interface Chain {
   getAttestation(uid: string): Promise<Attestation | null>;
@@ -38,6 +48,8 @@ export interface Chain {
   /** Revoke signed by the Licensr key. */
   revoke(schema: string, uid: string): Promise<WriteResult>;
   attestByDelegation(p: AttestParams, attester: string, signature: Signature, deadline: bigint): Promise<WriteResult>;
+  prepareAttestation(p: AttestParams, attester: string, signature: Signature, deadline: bigint): Promise<PreparedAttestation>;
+  advanceAttestation(tx: PreparedAttestation, deadline: number, wait: boolean): Promise<AttestationProgress>;
   revokeByDelegation(schema: string, uid: string, revoker: string, signature: Signature, deadline: bigint): Promise<WriteResult>;
 }
 
@@ -64,6 +76,19 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
   const eas = new EAS(opts.easAddress);
   eas.connect(wallet);
   let delegated: Promise<Delegated> | undefined;
+
+  const delegatedTransaction = (p: AttestParams, attester: string, signature: Signature, deadline: bigint) =>
+    eas.attestByDelegation({ schema: p.schema, data: { ...p, revocable: true, value: 0n }, attester, signature, deadline });
+
+  function attestationResult(receipt: TransactionReceipt): AttestationProgress {
+    if (receipt.status !== 1) return { status: 'failed' };
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== opts.easAddress.toLowerCase()) continue;
+      const event = eas.contract.interface.parseLog({ topics: [...log.topics], data: log.data });
+      if (event?.name === 'Attested') return { status: 'confirmed', uid: String(event.args.uid), txHash: receipt.hash };
+    }
+    throw new Error('Confirmed transaction did not produce an EAS UID');
+  }
 
   return {
     getAttestation: (uid) =>
@@ -98,15 +123,49 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
       }),
     attestByDelegation: (p, attester, signature, deadline) =>
       wrap(async () => {
-        const tx = await eas.attestByDelegation({
-          schema: p.schema,
-          data: { ...p, revocable: true, value: 0n },
-          attester,
-          signature,
-          deadline,
-        });
+        const tx = await delegatedTransaction(p, attester, signature, deadline);
         const uid = await tx.wait(CONFIRMATIONS);
         return { uid, txHash: tx.receipt!.hash };
+      }),
+    prepareAttestation: (p, attester, signature, deadline) =>
+      wrap(async () => {
+        const request = await delegatedTransaction(p, attester, signature, deadline);
+        const raw = await wallet.signTransaction(await wallet.populateTransaction(request.data));
+        return { raw, txHash: Transaction.from(raw).hash! };
+      }),
+    advanceAttestation: (tx, deadline, wait) =>
+      wrap(async () => {
+        const signed = Transaction.from(tx.raw);
+        if (signed.hash !== tx.txHash || signed.from !== wallet.address)
+          throw new Error('Stored attestation transaction does not match the relayer');
+
+        const [head, receipt] = await Promise.all([provider.getBlockNumber(), provider.getTransactionReceipt(tx.txHash)]);
+        const finalBlock = head - CONFIRMATIONS + 1;
+        if (receipt && receipt.blockNumber <= finalBlock) return attestationResult(receipt);
+
+        if (!receipt) {
+          const [nonce, block] = await Promise.all([
+            provider.getTransactionCount(wallet.address, finalBlock),
+            deadline ? provider.getBlock(finalBlock) : null,
+          ]);
+          if (nonce > signed.nonce || (block && block.timestamp > deadline)) {
+            // A load-balanced RPC can briefly expose the new nonce before serving the receipt.
+            if (await provider.getTransactionReceipt(tx.txHash)) return { status: 'pending' };
+            return { status: 'failed' };
+          }
+          if (!(await provider.getTransaction(tx.txHash))) {
+            try {
+              await provider.broadcastTransaction(tx.raw);
+            } catch (error) {
+              // The write may have reached another RPC node. Only ever retry the same bytes.
+              if (!(await provider.getTransaction(tx.txHash))) throw error;
+            }
+          }
+        }
+
+        if (!wait) return { status: 'pending' };
+        const confirmed = await provider.waitForTransaction(tx.txHash, CONFIRMATIONS, 20_000);
+        return confirmed ? attestationResult(confirmed) : { status: 'pending' };
       }),
     revokeByDelegation: (schema, uid, revoker, signature, deadline) =>
       wrap(async () => {

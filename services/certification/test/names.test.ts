@@ -3,6 +3,7 @@ import { createApp } from '../src/api.js';
 import { EnsNameTaken, EnsUnavailable, ensKeys, type EnsNames, type NameRecords } from '../src/ens.js';
 import { encodeAccreditation, encodeAgent, encodeMaster } from '../src/schemas.js';
 import { FakeChain, ZERO_BYTES32 } from './fake-chain.js';
+import { fakeStores } from './fake-store.js';
 
 const uid = (n: string) => '0x' + n.repeat(64);
 const address = (n: string) => '0x' + n.repeat(40);
@@ -49,7 +50,7 @@ beforeEach(() => {
     },
   };
   app = createApp({ config, chain, ens, now: () => chain.now,
-    certificateTransaction: async () => txHash });
+    manifestStores: fakeStores(), certificateTransaction: async () => txHash });
 });
 
 const issue = (over = {}, auth = true) => app.request('/names', {
@@ -127,7 +128,7 @@ it('rejects a certificate with an invalid link and preserves UID verification wi
   expect(await (await issue()).json()).toMatchObject({ error: { code: 'certificate_invalid' } });
   expect(records.size).toBe(1);
 
-  const walletOnly = createApp({ config, chain });
+  const walletOnly = createApp({ config, chain, manifestStores: fakeStores() });
   expect((await walletOnly.request('/verify')).status).toBe(200);
   expect(await (await walletOnly.request('/verify')).text()).toContain('View assessment JSON');
   expect((await walletOnly.request(`/names/${name}/verify`)).status).toBe(503);

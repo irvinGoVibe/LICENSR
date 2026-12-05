@@ -9,17 +9,17 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-05"
 verified_at: null
-sources: ["internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/decisions/dec-0001-agent-manifest-and-black-box-assessment.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/architecture/deployment.md"]
+sources: ["internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/decisions/dec-0001-agent-manifest-and-black-box-assessment.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/product/features/feat-0001-certification-methodology.md"]
 approved_by: null
 approval_ref: null
-feature_ids: ["FEAT-0003"]
+feature_ids: ["FEAT-0001", "FEAT-0002", "FEAT-0003"]
 primary_feature: "FEAT-0003"
 feature_exemption: null
-delivery_status: "backlog"
+delivery_status: "in_review"
 linear_issues: []
 execution_synced_at: null
-release_ids: []
-related_ids: ["STORY-0002", "DEC-0001", "DOC-0005", "DOC-0006"]
+release_ids: ["REL-0001"]
+related_ids: ["STORY-0002", "DEC-0001", "DOC-0005", "DOC-0006", "DOC-0007"]
 ---
 
 # Публикация манифеста агента: публичная копия в Licensr, хеш в блокчейне
@@ -30,17 +30,21 @@ related_ids: ["STORY-0002", "DEC-0001", "DOC-0005", "DOC-0006"]
 `[manifest-publication]`. Акцептор видит в сертификате хеш, но не может узнать, из чего
 состоит агент, и пересчитать хеш.
 
-Решение IrvinJang (сессия Claude Code 2026-12-05; письменного источника в репозитории нет):
-- оригинал манифеста — у владельца агента;
-- публичная копия — у Licensr, в Vercel Blob;
-- в блокчейне — только хеш (`codeDigest`); схема EAS не меняется.
+Оригинал манифеста хранит владелец агента. Licensr публикует копию в Vercel Blob
+только после подтверждённого выпуска Agent Certificate. В EAS записывается
+`codeDigest` манифеста.
+Формат привязан к конкретной аттестации и предоставляется эмитентом. Для подготовки
+манифеста предлагается локальный генератор. Изменённая версия агента проходит повторную аттестацию по правилу `FEAT-0003/material-change`.
 
-Story закрывает `STORY-0002 [manifest-publication]`. Требование — `FEAT-0003/subject-binding`,
-модель агента — [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md).
+Story закрывает `STORY-0002 [manifest-publication]`. Модель агента описана
+в [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md).
 
 ## Сейчас → требуется
-- **Хранение.** Сейчас: сервис манифест не хранит, состояния нет. Требуется: при выпуске сервис
-  сохраняет нормализованный манифест в Vercel Blob под ключом `codeDigest`.
+- **Подготовка.** Сейчас API принимает готовый JSON фиксированного формата.
+  Требуется выдавать владельцу формат выбранной версии аттестации и способ собрать JSON
+  из конкретной сборки и настроек агента.
+- **Публикация.** Сейчас сервис манифест не хранит. Требуется опубликовать нормализованный
+  JSON по `codeDigest` после подтверждения выпуска в EAS.
 - **Чтение.** Сейчас: манифест по хешу получить негде. Требуется: публичный `GET /manifests/:codeDigest`.
 - **Проверка.** Сейчас: `/verify` возвращает только `codeDigest`. Требуется: `/verify` возвращает
   манифест и признак совпадения его хеша с `codeDigest` сертификата.
@@ -48,114 +52,135 @@ Story закрывает `STORY-0002 [manifest-publication]`. Требовани
 ## Scope
 
 **In:**
-- Хранилище манифестов (`manifestStore`): Vercel Blob в сервисе, фейк в памяти в тестах.
-- `POST /agent-certificates`: запись манифеста перед отправкой транзакции.
+- Версионированный формат манифеста от эмитента для его аттестации и локальный способ его
+  собрать по [правилу методологии](../product/features/feat-0001-certification-methodology.md#сценарии-и-правила).
+- `POST /agent-certificates`: закрытая подготовка JSON и публичная запись после подтверждения.
 - `GET /manifests/:codeDigest` — публичный метод.
 - `GET /certificates/:uid/verify`: поля `agent.manifest` и `agent.manifestMatches`.
-- Демо-стенд и `npm run e2e` — через общий путь выпуска.
-- Обновление контракта API, развёртывания, глоссария, FEAT-0003, DEC-0001, STORY-0002.
+- Общий путь выпуска для демо-стенда и `npm run e2e`. В интерфейсе выпуска и просмотра
+  сертификата видно, какую версию он покрывает и когда нужна новая аттестация.
 
 **Out:**
 - Хранение манифеста в блокчейне, изменение схем EAS.
 - IPFS и другие децентрализованные хранилища — пересмотр после MVP.
 - Удаление манифеста по запросу владельца.
 - Проверка, что агент реально работает по манифесту, — [FEAT-0006](../product/features/feat-0006-post-issuance-monitoring.md).
-- Приватные манифесты и ограничение доступа на чтение.
-- Публикация манифестов ранее выпущенных сертификатов.
+- Ограничение доступа к манифесту после подтверждённого выпуска.
+- Массовое восстановление манифестов ранее выпущенных сертификатов.
+- Отдельный пользовательский путь повторной аттестации.
 
-## Решения для MVP
-Самый простой вариант; пересматривается после MVP.
+## Поведение MVP
 
 | Тема | Решение |
 |---|---|
-| Хранилище | Vercel Blob, путь `manifests/<codeDigest>.json` (`codeDigest` в нижнем регистре), чтение публичное. Env `BLOB_READ_WRITE_TOKEN` |
-| Что хранится | Нормализованный манифест (тот же `normalize`, что в `manifestDigest`: хеши `bytes32` в нижнем регистре) в каноническом JSON. `keccak256` сохранённого файла = `codeDigest` |
-| Порядок записи | После всех проверок запроса, включая подпись эмитента, и до отправки транзакции. Сбой Blob → `502 manifest_store_unavailable`, транзакция не отправляется. Если после записи откажет EAS, лишняя копия безвредна: адресация по хешу |
-| Повторный выпуск | Та же версия агента — перезапись тем же содержимым, идемпотентно |
-| Сверка в `/verify` | Сервис читает копию по `codeDigest` сертификата и пересчитывает `manifestDigest`. `agent.manifestMatches`: `true` — совпал, `false` — не совпал, `null` — копии нет. `false` не меняет `status`, только флаг |
+| Источник формата | Эмитент указывает версию формата для версии аттестации. Предлагаемый способ сборки — скрипт или команда, указанная эмитентом. Владелец запускает её в среде агента и передаёт полученный JSON в заявку. При выпуске используется тот же манифест, чей хеш указан в отчёте |
+| Что публикуется | Генератор формирует `manifest.json` из полей, разрешённых к раскрытию. Секреты остаются в среде агента. Licensr канонизирует этот JSON при проверке заявки и публикует те же канонические байты по пути `manifests/<codeDigest>.json` в нижнем регистре. `keccak256` файла равен `codeDigest` сертификата |
+| До выпуска | После валидации запроса и подписи эмитента сервис сохраняет закрытую копию и данные операции выпуска. Сбой сохранения даёт `502 manifest_store_unavailable` до отправки транзакции. Закрытую копию нельзя скачать публичным запросом |
+| После выпуска | Публичная запись разрешена, когда подтверждён Agent Certificate с соответствующим `codeDigest`. Если после подтверждения Blob недоступен, выдача остаётся успешной. Ответ сообщает `manifestPublication: pending`, сервис повторяет только публикацию из закрытой копии |
+| Повтор операции | Повтор публикации привязан к уже подтверждённому сертификату и не создаёт новую транзакцию. Если по этому хешу опубликованы те же байты, повторная запись не нужна. Публичная копия, уже открытая по более раннему выпуску, остаётся доступной |
+| Сверка в `/verify` | Сервис читает копию по `codeDigest` сертификата и хеширует её байты. `agent.manifestMatches` равен `true` для совпавшей копии, `false` при несовпадении и `null` при отсутствии копии. JSON возвращается при совпадении. Статус сертификата определяется EAS |
 | Blob недоступен при `/verify` | `/verify` не падает: `manifest: null`, `manifestMatches: null`, `status` по EAS |
 | Публичный метод | `GET /manifests/:codeDigest` → JSON манифеста; нет копии — `404 manifest_not_found`; не `bytes32` — `400 invalid_request`; Blob недоступен — `502 manifest_store_unavailable` |
-| Согласие на публикацию | Манифест в запросе выпуска = согласие владельца на его публикацию. Отдельной подписи нет; правило прописывается в контракте API. Секретные части (промпт, код оркестрации, знания) в манифесте уже представлены хешами |
-| Старые сертификаты | Манифест не восстанавливается: `manifest: null`, `manifestMatches: null` |
+| Уведомление владельца | До подтверждения выпуска видно, какой JSON станет публичным. При просмотре выданного сертификата видна проверенная версия и правило `FEAT-0003/version-disclosure` |
+| Старые сертификаты | Если у хеша нет публичной копии, оба поля манифеста равны `null`. Если та же версия позднее опубликована по успешному выпуску, любой сертификат с этим хешем может показать её копию |
 | Тесты | `manifestStore` в `AppDeps` подменяется фейком в памяти, как `holderIndexer`; без сети |
-| Окружения | preview и production пишут в общий Base mainnet — Blob store один на оба |
+| Окружения | Preview и production используют Base mainnet. Тест выпуска различает собственную операцию и уже опубликованные версии |
 
 ## Сценарии
-1. Эмитент отправляет `POST /agent-certificates` с манифестом (как в STORY-0002).
-2. Сервис проверяет запрос и подпись эмитента, сохраняет нормализованный манифест в
-   `manifests/<codeDigest>.json` и отправляет транзакцию.
-3. Акцептор вызывает `/verify` и получает сертификат, манифест и `manifestMatches: true`.
-4. Любой, зная `codeDigest`, получает манифест через `GET /manifests/:codeDigest` и сам
-   пересчитывает хеш.
-5. Демо-стенд выпускает сертификат через тот же `POST /agent-certificates`; манифест сохраняется так же.
+1. Владелец получает формат выбранной аттестации, собирает `manifest.json` и передаёт его с заявкой.
+2. После успешной аттестации эмитент вызывает `POST /agent-certificates`. Сервис проверяет манифест,
+   совпадение хеша в отчёте и подписи, сохраняет закрытую копию и отправляет транзакцию.
+3. После подтверждения Agent Certificate Licensr открывает публичную копию. При ошибке публикации
+   сохраняет UID сертификата и возобновляет только запись файла. При неподтверждённой транзакции
+   ждёт подтверждения. При окончательном отказе EAS закрытая копия остаётся недоступной для чтения.
+4. Акцептор получает манифест через `/verify` или `GET /manifests/:codeDigest` и пересчитывает хеш.
+   Если владелец меняет код или настройки, которые входят в манифест, для изменённой версии он
+   проходит повторную аттестацию.
 
 Ошибки (новые коды):
-- `502 manifest_store_unavailable` — Blob не ответил при выпуске или при `GET /manifests`;
+- `502 manifest_store_unavailable` — временное хранилище недоступно до отправки EAS или
+  публичное хранилище недоступно при `GET /manifests`;
 - `404 manifest_not_found` — копии под этим `codeDigest` нет.
 
 ## Критерии приёмки
-- [ ] **[ac-manifest-stored]** Дано, что сертификат выпущен с манифестом M. Когда запрашивают `GET /manifests/<codeDigest>`, ответ — нормализованный M, и `manifestDigest(ответ)` = `codeDigest` сертификата. Проверяет `FEAT-0003/subject-binding`.
-- [ ] **[ac-verify-returns-manifest]** Дано, что сертификат выпущен после этой Story. Когда запрашивают `/verify`, ответ содержит `agent.manifest` = сохранённый манифест и `agent.manifestMatches: true`.
+- [ ] **[ac-assessment-manifest-format]** Дано, что эмитент указал формат для версии аттестации. Владелец может получить этот формат и команду сборки для подготовки заявки. Когда владелец проверяет JSON перед отправкой, манифест с нарушением формата отклоняется. Проверяет `FEAT-0001/assessment-manifest-format` и `FEAT-0002/agent-manifest-format`.
+- [ ] **[ac-manifest-stored]** Дано, что выпуск нового хеша подтвердился и публикация завершилась. Когда запрашивают `GET /manifests/<codeDigest>`, ответ содержит канонический JSON, хеш его байтов равен `codeDigest` сертификата. Проверяет `FEAT-0003/manifest-publication`.
+- [ ] **[ac-private-until-issued]** Дано, что публичной копии по хешу ещё нет. Когда транзакция ожидает подтверждения либо завершилась отказом, публичный запрос по этому хешу возвращает `404 manifest_not_found` при доступном хранилище. Проверяет `FEAT-0003/manifest-publication`.
+- [ ] **[ac-publication-retry]** Дано, что выпуск подтверждён, а публичная запись временно недоступна. Клиент получает UID и состояние ожидающей публикации. Когда сервис возобновляет операцию после сбоя, он публикует копию для исходного UID без повторной транзакции. Проверяет `FEAT-0003/manifest-publication`.
+- [ ] **[ac-verify-returns-manifest]** Дано, что опубликована копия манифеста. Когда запрашивают `/verify`, ответ содержит `agent.manifest` и `agent.manifestMatches: true`. Это работает для каждого сертификата с тем же `codeDigest`, включая ранний выпуск.
 - [ ] **[ac-verify-mismatch]** Дано, что в хранилище под `codeDigest` сертификата лежит манифест с другим хешем. Когда запрашивают `/verify`, `agent.manifestMatches: false`, а `status` тот же, что без хранилища.
-- [ ] **[ac-verify-no-manifest]** Дано, что копии манифеста нет (сертификат выпущен до этой Story). Когда запрашивают `/verify`, `agent.manifest: null`, `agent.manifestMatches: null`, `status` не меняется.
-- [ ] **[ac-store-unavailable]** Дано, что Blob недоступен. Когда эмитент запрашивает выпуск, ответ — `502 manifest_store_unavailable`, транзакция не отправляется.
+- [ ] **[ac-verify-no-manifest]** Дано, что публичной копии манифеста нет. Когда запрашивают `/verify`, `agent.manifest: null`, `agent.manifestMatches: null`, `status` определяется EAS.
+- [ ] **[ac-store-unavailable]** Дано, что закрытую копию сохранить не удалось. Когда эмитент запрашивает выпуск, ответ содержит `502 manifest_store_unavailable`, транзакция не отправляется.
 - [ ] **[ac-manifest-not-found]** Дано, что под хешем ничего не сохранено. Когда запрашивают `GET /manifests/<хеш>`, ответ — `404 manifest_not_found`; для значения не `bytes32` — `400 invalid_request`.
 - [ ] **[ac-case-normalized]** Дано, что в манифесте хеши в верхнем регистре. Когда сертификат выпущен, сохранённый манифест содержит хеши в нижнем регистре, а `/verify` даёт `manifestMatches: true`.
+- [ ] **[ac-version-disclosure]** Дано, что владелец подтверждает выпуск или открывает выданный сертификат. Когда он смотрит сведения о версии, видит её `codeDigest` и предупреждение о необходимости повторной аттестации после изменений в манифесте. При подтверждении также видит, какой JSON станет публичным. Проверяет `FEAT-0003/version-disclosure`.
 
 ## Техническое влияние
-- `services/certification/src/manifest-store.ts` — новый: интерфейс `ManifestStore` (`put`, `get`) и реализация на Vercel Blob; ошибки хранилища — отдельный класс для `502`.
-- `src/manifest.ts`: экспорт нормализации и канонической формы (`normalizeManifest`, текст для хранения); комментарий «The service does not store manifests» убрать.
-- `src/api.ts`: `AppDeps.manifestStore`; выпуск — запись после проверки подписи эмитента, до `attestByDelegation` (разделить `delegatedAttest` на проверку и отправку); `/verify` — поля `manifest`, `manifestMatches`; маршрут `GET /manifests/:codeDigest`; обработка ошибки хранилища в `onError`.
-- `src/config.ts`, `.env.example`: `BLOB_READ_WRITE_TOKEN`.
-- `package.json`: `@vercel/blob`. API (перезапись без случайного суффикса, чтение) сверить с документацией перед реализацией.
-- `test/api.test.ts`: фейк хранилища в памяти, тесты на каждый AC; `test/stand.test.ts` — фейк в `createApp`.
-- `src/stand.ts`: своей логики записи нет — стенд отправляет выпуск в общий API; проверить тестом.
-- `scripts/e2e.ts`: проверки `ac-manifest-stored`, `ac-verify-returns-manifest`.
-- Схемы EAS и сетевые параметры не меняются; ранее выпущенные сертификаты остаются действительными. Контракт API `v0` — черновик; новые поля `/verify` добавляются без поломки.
+- Профиль манифеста связан с версией аттестации. Генератор и валидатор используют один
+  контракт формата. На выпуске хеш переданного манифеста сверяется с `report.codeDigest`.
+- `src/manifest.ts` предоставляет общую канонизацию для хеширования и записи.
+  В сервисе нужны закрытая сохранённая копия, учёт операции выпуска и публичный Blob.
+  Закрытая копия и данные операции позволяют возобновить публикацию после перезапуска.
+  При неопределённом исходе отправки сначала восстанавливается статус транзакции,
+  и только подтверждённый выпуск разрешает публикацию.
+- `src/api.ts` использует общий путь выпуска для SDK и `/stand`. Формат ответов описан
+  в [контракте](../architecture/contracts/certification-api.md#публикация-манифеста).
+  Тесты подменяют EAS и оба хранилища. Демо-интерфейс показывает состояние публикации
+  и предупреждение о версии.
+- Манифест остаётся вне EAS. Для сетевой проверки используется новый тестовый хеш,
+  чтобы ранее опубликованная копия не подменила результат.
 
 ## Влияние на документацию
-- [Контракт API](../architecture/contracts/certification-api.md): метод `GET /manifests/:codeDigest`, поля `agent.manifest`/`agent.manifestMatches` в `/verify`, коды `manifest_store_unavailable` и `manifest_not_found`, правило «манифест в запросе = согласие на публикацию»; заменить «Манифест сервис не хранит». Заодно исправить расхождение в строке 108: «регистр hex не нормализуется» — в коде хеши `bytes32` приводятся к нижнему регистру.
-- [Схемы EAS](../architecture/contracts/eas-schemas.md): `codeDigest` — где взять манифест (`GET /manifests/:codeDigest`).
-- [Развёртывание](../architecture/deployment.md): «Состояние: нет» → Vercel Blob для манифестов; `BLOB_READ_WRITE_TOKEN` в таблице env; Blob store в проекте Vercel, один на preview и production.
-- [development](../architecture/development.md): env и локальная работа с хранилищем.
-- [Глоссарий](../product/glossary.md): «Манифест агента» — где публикуется.
-- [FEAT-0003](../product/features/feat-0003-certificate-lifecycle.md): `subject-binding` — манифест версии доступен публично по `codeDigest`.
-- [DEC-0001](../decisions/dec-0001-agent-manifest-and-black-box-assessment.md), раздел «Реализация»: сервис хранит публичную копию манифеста.
-- [STORY-0002](story-0002-agent-binding.md): `[manifest-publication]` закрыт ссылкой на STORY-0005; пункт Out «сервис его не хранит» — пометка. STORY-0002 `approved`, поэтому правка — draft diff на одобрение.
-- [README сервиса](../../../services/certification/README.md): «No database», новый модуль `manifest-store.ts`, env.
+- Целевые требования закреплены в [методологии](../product/features/feat-0001-certification-methodology.md),
+  [аттестации](../product/features/feat-0002-evaluation-and-calibration.md),
+  [жизненном цикле](../product/features/feat-0003-certificate-lifecycle.md)
+  и [контракте выпуска](../architecture/contracts/certification-api.md).
+- Перед выпуском обновить эксплуатационные инструкции [развёртывания](../architecture/deployment.md)
+  и [локальной разработки](../architecture/development.md) по выбранному способу хранения и повторов.
+- После проверки выпуска добавить ссылки на публичную копию из глоссария, схем EAS
+  и [README сервиса](../../../services/certification/README.md). История прежнего поведения
+  остаётся в [STORY-0002](story-0002-agent-binding.md).
 
 ## План Linear
 Linear не подключён. Задачи не создаются; tracking ведётся в Git.
 
 ## Проверка
-Unit-тесты (`vitest`, EAS, индексатор и хранилище заменены фейками в памяти, без сети) на каждый AC;
-сквозной `npm run e2e` на Base mainnet для `ac-manifest-stored` и `ac-verify-returns-manifest`.
-Прогон в сети зависит от пополнения ключа Licensr (как в STORY-0002).
+Локальная реализация проверена в рабочей ветке поверх `25bfa7b`.
+`npm run typecheck` и `npm test` прошли, в Vitest 47 тестов. Сквозной
+сценарий на локальном Anvil использовал настоящие контракты EAS и Schema Registry,
+а Blob был заменён хранилищем в памяти. Интерфейс проверен в обычном Chrome на
+локальном тестовом стенде. Прогон публикации на Base mainnet и Vercel Blob
+записан в [REL-0001](../releases/rel-0001-manifest-publication.md).
 
 | AC | Локально | Base mainnet | Evidence |
 |---|---|---|---|
-| STORY-0005/ac-manifest-stored | not_run | not_run | Проверка ещё не выполнена |
-| STORY-0005/ac-verify-returns-manifest | not_run | not_run | Проверка ещё не выполнена |
-| STORY-0005/ac-verify-mismatch | not_run | — | Проверка ещё не выполнена |
-| STORY-0005/ac-verify-no-manifest | not_run | — | Проверка ещё не выполнена |
-| STORY-0005/ac-store-unavailable | not_run | — | Проверка ещё не выполнена |
-| STORY-0005/ac-manifest-not-found | not_run | — | Проверка ещё не выполнена |
-| STORY-0005/ac-case-normalized | not_run | — | Проверка ещё не выполнена |
+| STORY-0005/ac-assessment-manifest-format | pass | — | API выдаёт неизменяемый профиль эмитента, принимает JSON по нему и отклоняет лишнее поле. Генератор выдаёт те же байты для той же сборки |
+| STORY-0005/ac-manifest-stored | pass | pass | Хеш файла в Licensr API и напрямую из Vercel Blob совпал с `codeDigest` в Base EAS |
+| STORY-0005/ac-private-until-issued | pass | — | Vitest проверил `404` до подтверждения и при отказе EAS |
+| STORY-0005/ac-publication-retry | pass | — | Vitest и локальный Anvil подтвердили возобновление с прежним UID без новой транзакции |
+| STORY-0005/ac-verify-returns-manifest | pass | pass | Для Agent Certificate в Base mainnet `/verify` вернул `status: valid` и `agent.manifestMatches: true` |
+| STORY-0005/ac-verify-mismatch | pass | — | Vitest вернул `manifestMatches: false` при действующем сертификате |
+| STORY-0005/ac-verify-no-manifest | pass | — | Vitest вернул оба значения `null` для отсутствующей копии и при отказе чтения |
+| STORY-0005/ac-store-unavailable | pass | — | Vitest подтвердил `502` до транзакции при сбое закрытого хранилища |
+| STORY-0005/ac-manifest-not-found | pass | — | Vitest подтвердил `404` для отсутствующей копии и `400` для неверного хеша |
+| STORY-0005/ac-case-normalized | pass | — | Vitest проверил канонизацию hex с буквами верхнего регистра |
+| STORY-0005/ac-version-disclosure | pass | — | В Chrome видны предупреждение перед выпуском, хеш версии и сообщение о повторной аттестации при проверке |
 
 ## Выпуск и откат
-Деплой сервиса в Vercel по [deployment](../architecture/deployment.md). Перед деплоем: создать
-Blob store в проекте Vercel и прописать `BLOB_READ_WRITE_TOKEN` в Production и Preview.
-Миграций нет; старые сертификаты получают `manifest: null`.
-Откат — предыдущий деплой Vercel; копии в Blob остаются и ему не мешают, выпущенные сертификаты
-от отката не зависят.
+Перед релизом проверить настройку публичного Blob, закрытого хранилища и возобновление
+публикации в целевой среде по [инструкциям развёртывания](../architecture/deployment.md).
+При откате сохраняются подтверждённые сертификаты, публичные копии и данные незавершённых
+публикаций. Их обработку можно продолжить после восстановления сервиса.
 
 ## Открытые вопросы
-Решение «оригинал у владельца, публичная копия в Licensr (Vercel Blob), в блокчейне только хеш»
-принял IrvinJang в сессии Claude Code 2026-12-05.
+Локальная реализация подписывает согласие на выпуск и публикацию одним
+`HolderConsent`. Эмитент описывает свои публичные настройки схемой `config`
+и может разрешить `model: null` и `systemPromptHash: null` в профиле без модели.
+Восстановление публикации использует закрытый Blob и периодический вызов
+сервиса. На Vercel проверены оба хранилища, маршрут повтора и регистрация
+Cron. Сценарий сбоя в Vercel не воспроизводился.
 
-Неблокирующие:
-
-Not decided: [ipfs-after-mvp] Переносить ли публичные копии в IPFS или другое контентно-адресуемое хранилище после MVP? В MVP — Vercel Blob.
+Not decided: [ipfs-after-mvp] Нужен ли перенос публичных копий в IPFS или другое контентно-адресуемое хранилище после MVP?
 
 ## Definition of Done
 - [ ] Критерии проверены, evidence сохранено.
