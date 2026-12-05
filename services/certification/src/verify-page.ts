@@ -123,6 +123,16 @@ export const verifyPage = String.raw`<!doctype html>
   .source-links { display: flex; flex-wrap: wrap; gap: 5px 12px; }
   .source-links a { font-size: 12px; font-weight: 610; text-decoration-color: #a68774; }
   .source-links a:hover, .metadata a:hover { color: var(--accent); }
+  .reassessment { padding: 9px 0 2px; }
+  .reassessment summary { min-height: 44px; align-content: center; }
+  .reassessment label { display: block; margin-top: 12px; font-weight: 650; }
+  .reassessment input { height: auto; padding: 8px; border: 1px solid var(--line); }
+  .reassessment .check { margin: 8px 6px 4px 0; }
+  .reassessment p, .reassessment dl { margin-block: 6px; }
+  .reassessment code { overflow-wrap: anywhere; }
+  .reassessment dd { overflow-wrap: anywhere; font-family: var(--mono); }
+  #reassessment-message { overflow-wrap: anywhere; }
+  .reassessment [role="alert"] { color: var(--red); }
   .metadata a:hover { color: #ffbe9f; }
   .proof-fields { margin: 0; }
   .proof-fields > div { display: grid; grid-template-columns: minmax(0, 140px) minmax(0,1fr); gap: 4px 12px; padding-block: 6px; border-bottom: 1px solid var(--line); }
@@ -252,6 +262,24 @@ export const verifyPage = String.raw`<!doctype html>
           <p>This certificate covers the version shown below. Changes to code or settings in its manifest require a new assessment.</p>
           <dl id="proof-fields" class="proof-fields"></dl>
         </details>
+        <details class="disclosure reassessment" id="reassessment" hidden>
+          <summary>Reassess a changed version</summary>
+          <div id="reassessment-profile"></div>
+          <form id="reassessment-form">
+            <label for="reassessment-file">New agent manifest (JSON)</label>
+            <input type="file" id="reassessment-file" accept=".json" required aria-describedby="reassessment-message reassessment-error">
+            <button type="submit" class="check" id="reassessment-preview">Compare versions</button>
+            <button type="button" class="check" id="reassessment-start" hidden>Sign and start free assessment</button>
+            <button type="button" class="check" id="reassessment-refresh" hidden>Check run result</button>
+          </form>
+          <p id="reassessment-error" role="alert"></p>
+          <p id="reassessment-message" role="status"></p>
+          <dl id="reassessment-digests" hidden>
+            <dt>Certified version</dt><dd id="reassessment-old"></dd>
+            <dt>Submitted version</dt><dd id="reassessment-new"></dd>
+          </dl>
+          <pre id="reassessment-result" tabindex="0" aria-label="Reassessment report" hidden></pre>
+        </details>
       </footer>
     </article>
   </section>
@@ -277,6 +305,12 @@ export const verifyPage = String.raw`<!doctype html>
   const selector = byId("certificate-select");
   const submit = byId("check");
   const announcer = byId("announcer");
+  const reassessment = byId("reassessment");
+  const reassessmentFile = byId("reassessment-file");
+  const reassessmentStatus = byId("reassessment-message");
+  const reassessmentError = byId("reassessment-error");
+  const startRun = byId("reassessment-start");
+  const refreshRun = byId("reassessment-refresh");
   const isAddress = (value) => typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value);
   const isHash = (value) => typeof value === "string" && /^0x[0-9a-f]{64}$/i.test(value);
   const eas = (uid) => isHash(uid) ? "https://base.easscan.org/attestation/view/" + uid : null;
@@ -289,6 +323,7 @@ export const verifyPage = String.raw`<!doctype html>
     invalid_chain: "Invalid certificate chain", name_mismatch: "ENS records do not match"
   };
   let request;
+  let application;
 
   function setLink(id, href, label) {
     const link = byId(id);
@@ -299,6 +334,7 @@ export const verifyPage = String.raw`<!doctype html>
   }
 
   function showMessage(title, description) {
+    application = undefined;
     certificate.hidden = true;
     message.hidden = false;
     byId("message-title").textContent = title;
@@ -312,6 +348,155 @@ export const verifyPage = String.raw`<!doctype html>
     if (!response.ok) throw Object.assign(new Error("Lookup failed"), { status: response.status, code: data.error?.code });
     return data;
   }
+
+  async function postReassessment(path, data) {
+    const response = await fetch(path, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data)
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error?.message || "Reassessment is temporarily unavailable.");
+    return body;
+  }
+
+  function clearReassessment() {
+    startRun.hidden = refreshRun.hidden = byId("reassessment-digests").hidden = byId("reassessment-result").hidden = true;
+    reassessmentStatus.textContent = reassessmentError.textContent = "";
+    reassessmentFile.removeAttribute("aria-invalid");
+  }
+
+  function resetReassessment(record) {
+    reassessment.open = false;
+    reassessment.hidden = !isHash(record.chain.agent.uid) || record.status === "invalid_chain" || record.status === "name_mismatch";
+    application = { path: "/certificates/" + record.chain.agent.uid + "/reassessment" };
+    byId("reassessment-form").reset();
+    byId("reassessment-profile").replaceChildren();
+    clearReassessment();
+  }
+
+  reassessment.addEventListener("toggle", async () => {
+    const current = application;
+    if (!reassessment.open || !current || current.profile) return;
+    const container = byId("reassessment-profile");
+    container.textContent = "Loading the issuer’s manifest profile…";
+    try {
+      const data = await postReassessment(current.path + "/preview", {});
+      if (application !== current) return;
+      current.profile = true;
+      const link = document.createElement("a");
+      link.download = "profile.json";
+      link.href = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data.profile, null, 2));
+      link.textContent = "Download the issuer’s manifest profile";
+      const instructions = document.createElement("p");
+      const command = document.createElement("code");
+      command.textContent = data.generator;
+      instructions.append("Generate the manifest from the changed deployment using ", command, ".");
+      container.replaceChildren(link, instructions);
+      if (data.reason && !current.preview) reassessmentStatus.textContent = data.reason;
+    } catch (error) {
+      if (application === current) container.textContent = error.message;
+    }
+  });
+
+  reassessmentFile.addEventListener("change", () => {
+    if (!application) return;
+    application = { path: application.path, profile: application.profile };
+    clearReassessment();
+  });
+
+  byId("reassessment-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const current = application;
+    const file = reassessmentFile.files[0];
+    if (!current || !file) return;
+    const button = byId("reassessment-preview");
+    clearReassessment();
+    button.disabled = true;
+    reassessmentStatus.textContent = "Comparing versions…";
+    try {
+      if (file.size > 128_000) throw new Error("Choose a manifest smaller than 128 KB.");
+      const manifest = JSON.parse(await file.text());
+      const data = await postReassessment(current.path + "/preview", { manifest });
+      if (application !== current) return;
+      current.preview = data;
+      current.manifest = manifest;
+      byId("reassessment-old").textContent = data.previousCodeDigest;
+      byId("reassessment-new").textContent = data.newCodeDigest;
+      byId("reassessment-digests").hidden = false;
+      reassessmentStatus.textContent = data.reason || "Free assessment · " + data.assessmentId + " v" + data.assessmentVersion +
+        " · Criteria: " + data.criteria.map(({ key, title }) => title || key).join(", ") +
+        ". The existing certificate covers the previous version.";
+      startRun.hidden = !data.start;
+    } catch (error) {
+      if (application !== current) return;
+      reassessmentFile.setAttribute("aria-invalid", "true");
+      reassessmentStatus.textContent = "";
+      reassessmentError.textContent = error instanceof SyntaxError ? "Choose a valid JSON manifest." : error.message;
+      reassessmentFile.focus();
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  async function signReassessment(owner, typedData) {
+    if (!window.ethereum?.request) throw new Error("Open this page with an Ethereum wallet on Base to sign.");
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    const account = accounts.find((address) => address.toLowerCase() === owner.toLowerCase());
+    if (!account) throw new Error("Connect the wallet shown on the certificate.");
+    return window.ethereum.request({ method: "eth_signTypedData_v4", params: [account, JSON.stringify(typedData)] });
+  }
+
+  function renderRun(current, { run, report }) {
+    current.run = run;
+    const outcomes = {
+      passed: "Assessment passed. Send the report to the issuer to request a new certificate.",
+      failed: "Assessment failed. The report shows which criteria failed.",
+      insufficient_evidence: "The assessment received insufficient evidence. The report shows what is missing."
+    };
+    reassessmentStatus.textContent = report ? outcomes[report.outcome] : "Assessment started. Use this run ID to retrieve tasks with the agent: " + run.id;
+    refreshRun.hidden = !!report;
+    startRun.hidden = true;
+    const result = byId("reassessment-result");
+    result.hidden = !report;
+    result.textContent = report ? JSON.stringify(report, null, 2) : "";
+  }
+
+  startRun.addEventListener("click", async () => {
+    const current = application;
+    if (!current?.preview?.start) return;
+    startRun.disabled = true;
+    reassessmentError.textContent = "";
+    try {
+      const fresh = await postReassessment(current.path + "/preview", { manifest: current.manifest });
+      if (!fresh.start) throw new Error(fresh.reason || "This assessment is unavailable.");
+      const signature = await signReassessment(fresh.owner, fresh.start);
+      if (application !== current) return;
+      const run = await postReassessment(current.path + "/start", { manifest: current.manifest, deadline: fresh.start.message.deadline, signature });
+      if (application === current) renderRun(current, run);
+    } catch (error) {
+      if (application === current) reassessmentError.textContent = error.code === 4001 ? "Wallet signature cancelled." : error.message;
+    } finally {
+      startRun.disabled = false;
+    }
+  });
+
+  refreshRun.addEventListener("click", async () => {
+    const current = application;
+    if (!current?.run) return;
+    refreshRun.disabled = true;
+    reassessmentError.textContent = "";
+    try {
+      const path = "/reassessments/" + current.run.id;
+      const typedData = await getJson(path + "/read-challenge");
+      const signature = await signReassessment(current.run.owner, typedData);
+      if (application !== current) return;
+      const run = await postReassessment(path + "/read", { deadline: typedData.message.deadline, signature });
+      if (application === current) renderRun(current, run);
+    } catch (error) {
+      if (application === current) reassessmentError.textContent = error.code === 4001 ? "Wallet signature cancelled." : error.message;
+    } finally {
+      refreshRun.disabled = false;
+    }
+  });
 
   function renderAssessment(record) {
     const criteria = record.assessment?.criteria;
@@ -406,6 +591,7 @@ export const verifyPage = String.raw`<!doctype html>
     setLink("tx-link", isHash(agent.txHash) ? "https://basescan.org/tx/" + agent.txHash : null);
     renderAssessment(record);
     renderProof(record);
+    resetReassessment(record);
     announcer.textContent = identity + ". Certificate status: " + status;
   }
 

@@ -165,3 +165,39 @@ If an Ethereum write times out, resolve the name before retrying. Revocation is
 read from EAS on verification and does not require an ENS write.
 See [the API contract](../../internal/wiki/architecture/contracts/certification-api.md#расширение-ens)
 and [ENSv2 subname docs](https://docs.ens.domains/ensv2/subnames/).
+
+## Reassess a changed version (STORY-0007)
+
+Set `PUBLIC_URL` to the target certification service. The issuer uses
+`ISSUER_PRIVATE_KEY` locally to sign a program for the original Master Certificate.
+The program must include one task per criterion. For a master with a single
+`accuracy` criterion that allows a score of 8, a minimal program is:
+
+```json
+{
+  "freeRun": true,
+  "tasks": [{ "criterion": "accuracy", "input": { "add": [1, 2] }, "expected": 3, "score": 8 }]
+}
+```
+
+```sh
+npm run reassessment -- program <master-uid> program.json
+```
+
+On `/verify`, find the previous certificate and open **Reassess a changed version**.
+Download the issuer’s profile, generate the new manifest, compare the hashes, and
+sign the start request with the certificate holder wallet on Base. The API also
+supports starting a run from an agent with `HOLDER_PRIVATE_KEY` set locally:
+
+```sh
+npm run reassessment -- start <previous-certificate-uid> manifest.json
+npm run reassessment -- read <run-id>
+npm run reassessment -- submit <run-id> responses.json
+```
+
+Execute the tasks in the agent’s environment. For the example above,
+`responses.json` contains `{"accuracy":3}`. After submission, the holder can
+refresh the run in the browser or use `read` again. For issuance, give the issuer
+the new manifest and the complete saved `report`. Use its `results` as the
+certificate scores and sign with the ordinary issuer and holder flow described
+above. See the [API contract](../../internal/wiki/architecture/contracts/certification-api.md#повторная-аттестация).

@@ -13,7 +13,7 @@ sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/
 approved_by: null
 approval_ref: null
 feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "DOC-0006", "DOC-0007"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "DOC-0006", "DOC-0007"]
 ---
 
 # Контракт API сервиса сертификации
@@ -111,6 +111,37 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 `201 { agentId, tokenId, txHashes }`. `tokenId` — десятичная строка, `txHashes` содержит
 хеши трёх транзакций по порядку. При частичном сбое незавершённая запись может остаться у Licensr.
 Перед повтором проверьте, принадлежит ли регистрация адресу агента.
+
+### Повторная аттестация
+
+Маршруты [STORY-0007](../../stories/story-0007-agent-reassessment/index.md).
+Эмитент явно включает бесплатный повтор для версии аттестации через
+`PUT /master-certificates/:uid/reassessment-program`. Тело содержит `program`
+и hex-подпись `signature`. Программа задаётся один раз для Master Certificate.
+Она содержит `freeRun: true` и `tasks` с одной задачей на каждый критерий.
+Задача содержит `criterion` (ключ), `input` и `expected` (значения JSON),
+а также `score` в допустимых границах критерия за верный ответ.
+Стенд сравнивает канонический JSON ответа с эталоном. Эталон остаётся в закрытом хранилище.
+
+| Метод | Вход и результат |
+|---|---|
+| `POST /certificates/:uid/reassessment/preview` | `{ manifest? }`. Возвращает профиль, критерии, старый и новый хеши и причину недоступности. Для доступной изменённой версии возвращает `start` с EIP-712 данными для подписи. |
+| `POST /certificates/:uid/reassessment/start` | `{ manifest, deadline, signature }`. Подписывает держатель, который по-прежнему владеет ERC-8004 карточкой. Возвращает `{ run, report }`, где `report` равен `null` до завершения. Повтор запуска возвращает существующую заявку. |
+| `GET /reassessments/:id/read-challenge` | Возвращает EIP-712 данные для чтения результата. |
+| `POST /reassessments/:id/read` | `{ deadline, signature }`. Возвращает `{ run, report, tasks }`. Доступные задачи содержат только ключ критерия и вход. |
+| `POST /reassessments/:id/submit` | `{ responses, deadline, signature }`. Ключи `responses` — ключи критериев. Завершает прогон, возвращает `{ run, report }`. Тот же набор ответов возвращает сохранённый отчёт. Другой набор после завершения даёт 409. |
+
+Типы `Program`, `Start`, `Read` и `Submit` и помощь с подписями определены в
+[`reassessment.ts`](../../../../services/certification/src/reassessment.ts). Домен
+`{ name: "Licensr reassessment", version: "1", chainId: 8453 }`. Подписанные
+хеши — Keccak-256 канонического JSON. Запуск действует для прежнего держателя,
+той же карточки ERC-8004 и действующей программы. Платёж за прогон отсутствует.
+
+Завершённый отчёт содержит исход `passed`, `failed` или `insufficient_evidence`,
+оценки по пройденным критериям и статусы доказательств. Для выпуска с заявкой
+повторной аттестации `report` и `results` передаются из сохранённого успешного отчёта.
+Подмена или пропуск отчёта дают `422 reassessment_report_invalid`. Подписи эмитента
+и согласие владельца на выпуск требуются в обычном порядке.
 
 ### `POST /agent-certificates` — эмитент
 ```json

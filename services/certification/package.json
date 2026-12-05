@@ -11,7 +11,8 @@
     "issuer": "tsx scripts/issuer.ts",
     "manifest": "tsx scripts/manifest.ts",
     "e2e": "tsx scripts/e2e.ts",
-    "ens-publish": "tsx scripts/ens-publish.ts"
+    "ens-publish": "tsx scripts/ens-publish.ts",
+    "reassessment": "tsx scripts/reassessment.ts"
   },
   "type": "module",
   "dependencies": {
