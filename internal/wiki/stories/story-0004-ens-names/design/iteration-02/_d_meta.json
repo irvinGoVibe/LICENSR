@@ -1,0 +1,18 @@
+{
+  "type": "design",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "verify": {
+      "versions": [
+        {
+          "path": "verify.html",
+          "createdAt": "2026-12-05T00:12:30.798Z",
+          "status": "needs-review"
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-12-05T00:12:30.798Z",
+  "updatedAt": "2026-12-05T00:12:30.798Z"
+}

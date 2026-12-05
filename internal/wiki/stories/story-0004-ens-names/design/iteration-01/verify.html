@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка сертификата — Licensr</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #181c22;
+    --muted: #575d66;
+    --surface: #f5f2ed;
+    --paper: #fffdf8;
+    --line: #e4ddd4;
+    --rust: #a43b16;
+    --orange: #ff650f;
+    --green: #275643;
+    --green-bg: #e8f1e8;
+    --red: #9d292f;
+    --red-bg: #f7e8e8;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--ink); background: var(--surface); font: 15px/1.5 var(--sans); }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--rust); outline-offset: 4px; }
+  .wrap { max-width: 1240px; margin-inline: auto; padding-inline: 44px; }
+  .top { border-bottom: 1px solid var(--line); }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 65px; }
+  .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 23px; font-weight: 700; letter-spacing: -.065em; }
+  .brand svg { width: 28px; height: 28px; }
+  .preview { color: var(--muted); font-size: 12px; }
+  main.wrap { display: grid; grid-template-columns: minmax(0, 335px) minmax(0, 1fr); gap: clamp(28px, 5.5vw, 84px); padding-block: 43px 44px; align-items: start; }
+  .lookup { padding-top: 18px; }
+  h1 { margin: 0 0 18px; max-width: 8em; font-size: clamp(42px, 4.1vw, 58px); line-height: 1.02; font-weight: 560; letter-spacing: -.075em; }
+  .intro { margin: 0 0 34px; max-width: 30ch; color: var(--muted); font-size: 16px; }
+  label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
+  .field { position: relative; }
+  .field svg { position: absolute; inset: 17px auto auto 15px; width: 18px; height: 18px; pointer-events: none; color: var(--muted); }
+  input, select { display: block; width: 100%; min-width: 0; min-height: 52px; color: var(--ink); background: var(--paper); border: 1px solid #bcb5ac; border-radius: 6px; }
+  input { padding: 0 12px 0 44px; }
+  input[aria-invalid="true"] { border-color: var(--red); }
+  input::placeholder { color: #696d72; }
+  .check { width: 100%; min-height: 48px; margin-top: 10px; padding: 8px 15px; background: var(--ink); color: #fff; border: 1px solid var(--ink); border-radius: 6px; font-weight: 620; }
+  .check:hover { background: #353941; }
+  .check:disabled { opacity: .62; cursor: wait; }
+  .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+  .example { min-height: 32px; padding: 3px 9px; color: var(--ink); border: 1px solid #d9d1c7; border-radius: 4px; background: transparent; }
+  .example:hover, .example:focus-visible { background: #fff9f1; border-color: #a39889; }
+  .selection { margin-top: 24px; }
+  select { padding-inline: 10px; }
+  .field-error { margin: 8px 0 0; color: var(--red); font-size: 13px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .result { min-width: 0; }
+  .message { padding: 32px; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; color: var(--muted); }
+  .message h2 { margin: 0 0 8px; color: var(--ink); font-size: 22px; }
+  .message p { margin: 0; }
+  .certificate { position: relative; min-width: 0; padding: 26px 35px 22px; isolation: isolate; background: var(--paper); border: 1px solid #d2c7b9; box-shadow: 0 2px 4px #30200b09, 0 18px 44px #48321b0c; }
+  .certificate::before { content: ""; pointer-events: none; position: absolute; inset: 7px; border: 1px solid #e9ddd0; z-index: -1; }
+  .certificate::after { content: ""; pointer-events: none; position: absolute; top: -1px; left: -1px; height: 3px; width: 62px; background: var(--orange); }
+  .folio { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
+  .folio-label { font-size: 11px; font-weight: 680; letter-spacing: .13em; text-transform: uppercase; }
+  .network { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .network::before { content: ""; display: inline-block; height: 8px; width: 8px; margin-right: 7px; border-radius: 50%; background: #224de1; }
+  .identity { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 16px; align-items: center; padding: 20px 0 18px; }
+  .agent { margin: 0; font: 500 clamp(34px, 4.6vw, 60px)/1.06 var(--serif); letter-spacing: -.067em; overflow-wrap: anywhere; }
+  .wallet { display: block; margin-top: 6px; color: var(--muted); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+  .seal {
+    display: grid; width: 92px; aspect-ratio: 1; place-items: center;
+    color: #9c4d30; border: 1px solid #c7957f; border-radius: 50%;
+    background: repeating-radial-gradient(circle, #fbf2e9 0 3px, #efe0d1 4px 5px, #fbf2e9 6px 8px);
+  }
+  .seal > span { display: grid; place-items: center; width: 64px; aspect-ratio: 1; background: #fff8ec; border: 1px solid #c7957f; border-radius: 50%; }
+  .seal svg { width: 35px; height: 35px; }
+  .status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; margin-bottom: 9px; border-radius: 4px; color: var(--green); background: var(--green-bg); font-size: 12px; font-weight: 660; }
+  .status svg { width: 13px; height: 13px; }
+  .certificate[data-state="revoked"] .status,
+  .certificate[data-state="expired"] .status,
+  .certificate[data-state="mismatch"] .status { color: var(--red); background: var(--red-bg); }
+  .certificate:not([data-state="valid"]) .status svg { display: none; }
+  .certificate:not([data-state="valid"]) .seal { color: #7b7166; filter: grayscale(1); }
+  .status-note { color: var(--red); margin: -5px 0 15px; font-size: 13px; }
+  .metadata { display: grid; grid-template-columns: 1.28fr .86fr .86fr; gap: 13px; margin: 0; padding: 16px 0 17px; border-block: 1px solid var(--line); }
+  .metadata dt { font-size: 11px; color: var(--muted); }
+  .metadata dd { margin: 4px 0 0; font-weight: 630; font-size: 13px; overflow-wrap: anywhere; }
+  .criteria { padding-top: 18px; }
+  .heading-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; margin-bottom: 6px; }
+  .heading-line h3 { margin: 0; font-size: 16px; font-weight: 680; }
+  .heading-line span { color: var(--muted); font-size: 12px; }
+  .criteria-list { list-style: none; padding: 0; margin: 0; }
+  .criteria-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .criterion { display: grid; grid-template-columns: auto minmax(0,max-content) auto; align-items: baseline; gap: 9px; font-size: 13px; }
+  .criterion b { font-weight: 600; }
+  .criterion i { font-style: normal; color: var(--green); font-weight: 750; }
+  .criterion small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .score { white-space: nowrap; font: 620 13px/1.5 var(--mono); }
+  .score span { color: var(--muted); font-weight: 400; }
+  .evidence { padding-top: 17px; }
+  .evidence-label { display: block; margin-bottom: 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 670; }
+  .uid { margin: 0; color: var(--muted); font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 11px; }
+  .action { display: inline-flex; align-items: center; gap: 8px; justify-content: center; min-height: 41px; padding: 7px 12px; background: #fff9f0; border: 1px solid #d9cbbc; border-radius: 5px; color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 630; }
+  .action:hover { border-color: var(--rust); }
+  .action svg { width: 14px; height: 14px; color: var(--rust); }
+  .evidence-caption { margin: 10px 0 0; font-size: 11px; color: var(--muted); }
+  @media (max-width: 880px) {
+    .wrap { padding-inline: 25px; }
+    main.wrap { grid-template-columns: minmax(0, 275px) minmax(0, 1fr); gap: 26px; padding-top: 36px; }
+    .certificate { padding-inline: 24px; }
+    .seal { width: 65px; }
+    .seal > span { width: 46px; }
+    .seal svg { width: 27px; height: 27px; }
+  }
+  @media (max-width: 720px) {
+    main.wrap { display: block; padding-top: 27px; }
+    .lookup { padding-top: 0; margin-bottom: 28px; }
+    .intro { margin-bottom: 22px; max-width: none; }
+    h1 { max-width: none; margin-bottom: 10px; }
+  }
+  @media (max-width: 430px) {
+    .wrap { padding-inline: 16px; }
+    .top .wrap { min-height: 57px; }
+    .certificate { padding: 22px 18px 18px; }
+    .identity { gap: 9px; padding-block: 19px; }
+    .agent { font-size: 32px; }
+    .seal { width: 52px; }
+    .seal > span { width: 36px; }
+    .seal svg { width: 22px; height: 22px; }
+    .metadata { grid-template-columns: 1fr 1fr; }
+    .metadata > div:first-child { grid-column: 1 / -1; }
+    .criterion { grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; }
+    .criterion small { grid-column: 2; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="brand-mark" viewBox="0 0 96 96">
+    <path fill="currentColor" d="M28 12 H64 A12 12 0 0 1 76 24 V44 H68 V24 Q68 18 64 18 H28 A3 3 0 0 1 28 12Z M4 28 Q4 24 8 24 Q12 24 12 28 V68 Q12 74 16 74 H56 A3 3 0 0 1 56 80 H16 A12 12 0 0 1 4 68Z M4 8 L20 15 4 22Z M66 44 H80 L72 56Z"/>
+    <path fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round" d="M28 51 20 46 33 38 40 24 47 38 60 46 47 54 40 68 35 59"/>
+    <g transform="translate(-4 0)"><g transform="rotate(-15 80 72)"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" d="M73.6 82.1 72 90 76 88 79 92 80.1 83.3 M81.4 82.9 84 91 87 87 91 88 88.2 81.2 M80 60 C83 60 83 62 86 62 S90 63 90 66 S92 69 92 72 S90 75 90 78 S88 82 85 82 S83 84 80 84 S77 82 74 82 S70 81 70 78 S68 75 68 72 S70 69 70 66 S72 62 74 62 S77 60 80 60Z"/></g><path fill="currentColor" d="M80 65 Q82 70 87 72 Q82 74 80 79 Q78 74 73 72 Q78 70 80 65Z"/></g>
+  </symbol>
+  <symbol id="icon-search" viewBox="0 0 20 20"><path d="m14 14 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="8.5" r="5.7" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 20 20"><path d="m4 10 4 4 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="icon-external" viewBox="0 0 20 20"><path d="M7 13 15 5 M8 5h7v7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<header class="top">
+  <div class="wrap">
+    <span class="brand"><svg aria-hidden="true"><use href="#brand-mark"></use></svg>Licensr</span>
+    <span class="preview">Дизайн-прототип</span>
+  </div>
+</header>
+<main class="wrap" data-screen-label="Проверка сертификата">
+  <section class="lookup" aria-labelledby="page-title">
+    <h1 id="page-title">Проверка сертификата</h1>
+    <p class="intro">Найдите сертификат агента по ENS-имени или адресу кошелька.</p>
+    <form id="lookup" novalidate>
+      <label for="query">ENS-имя или адрес кошелька</label>
+      <div class="field">
+        <svg aria-hidden="true"><use href="#icon-search"></use></svg>
+        <input id="query" name="query" placeholder="agent.licensr.eth или 0x…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="field-error">
+      </div>
+      <p id="field-error" class="field-error" hidden></p>
+      <button type="submit" class="check" id="check">Проверить</button>
+    </form>
+    <div class="examples" aria-label="Примеры поиска">
+      <span>Примеры</span>
+      <button type="button" class="example" data-example="relay.licensr.eth">ENS</button>
+      <button type="button" class="example" data-example="0xA0C9e44087744794F559296476d63B510cfcAF06">Кошелёк</button>
+      <button type="button" class="example" data-example="archive.licensr.eth">Отзыв</button>
+    </div>
+    <div class="selection" id="selection" hidden>
+      <label for="certificate-select" id="selection-label">Сертификаты кошелька</label>
+      <select id="certificate-select"></select>
+    </div>
+  </section>
+  <section class="result" id="result" aria-label="Результат проверки" aria-busy="false">
+    <section id="message" class="message" hidden>
+      <h2 id="message-title"></h2>
+      <p id="message-text"></p>
+    </section>
+    <article class="certificate" id="certificate" data-state="valid" aria-labelledby="agent-name" hidden>
+      <div class="folio">
+        <span class="folio-label">Сертификат агента</span>
+        <span class="network">Base mainnet</span>
+      </div>
+      <div class="identity">
+        <div>
+          <span class="status"><svg aria-hidden="true"><use href="#icon-check"></use></svg><span id="certificate-status"></span></span>
+          <h2 class="agent" id="agent-name"></h2>
+          <code class="wallet" id="agent-wallet"></code>
+        </div>
+        <div class="seal" aria-hidden="true"><span><svg><use href="#brand-mark"></use></svg></span></div>
+      </div>
+      <p class="status-note" id="status-note" hidden></p>
+      <dl class="metadata">
+        <div><dt>Эмитент</dt><dd id="issuer"></dd></div>
+        <div><dt>Дата выдачи</dt><dd id="issued"></dd></div>
+        <div><dt>Срок действия</dt><dd id="expires"></dd></div>
+      </dl>
+      <section class="criteria" aria-labelledby="criteria-heading">
+        <div class="heading-line"><h3 id="criteria-heading">Результаты аттестации</h3><span id="assessment"></span></div>
+        <ul class="criteria-list" id="criteria"></ul>
+      </section>
+      <footer class="evidence">
+        <span class="evidence-label">UID сертификата</span>
+        <p class="uid" id="certificate-uid"></p>
+        <div class="actions">
+          <a id="eas-link" class="action" target="_blank" rel="noopener noreferrer">Запись в EAS <svg aria-hidden="true"><use href="#icon-external"></use></svg></a>
+          <a id="tx-link" class="action" target="_blank" rel="noopener noreferrer">Транзакция в BaseScan <svg aria-hidden="true"><use href="#icon-external"></use></svg></a>
+        </div>
+        <p class="evidence-caption">Данные карточки демонстрационные. Ссылки открывают пример записи Licensr в Base.</p>
+      </footer>
+    </article>
+  </section>
+  <span id="announcer" class="sr-only" role="status"></span>
+</main>
+<template id="criterion-template"><li><span class="criterion"><i aria-hidden="true">✓</i><b></b><small></small></span><span class="score"><strong></strong><span></span></span></li></template>
+<script>
+  const wallet = "0xA0C9e44087744794F559296476d63B510cfcAF06";
+  const records = [
+    {
+      id: "relay", name: "relay.licensr.eth", agentId: "relay-agent", state: "valid",
+      status: "Действует", issued: "5 дек. 2026", expires: "5 мар. 2027", issuer: "evallens.licensr.eth",
+      assessment: "Проверка операций · v1.0",
+      uid: "0x01ecade30cfd770be2480a6278f3bb889b63be7d02f1b5a91b9e0924317e98d3",
+      tx: "0x622d13068f4c2826aab3fe9acd4b5e29fe1692373a5aec40717f0b58bbf3a45b",
+      criteria: [
+        { label: "Проверка получателя", score: 9, min: 7, max: 10 },
+        { label: "Соблюдение лимитов", score: 10, min: 8, max: 10 },
+        { label: "Защита от повторных операций", score: 8, min: 7, max: 10 }
+      ]
+    },
+    {
+      id: "archive", name: "archive.licensr.eth", agentId: "e2e-agent", state: "revoked",
+      status: "Отозван", note: "Срок действия прерван отзывом в EAS.",
+      issued: "4 дек. 2026", expires: "Без срока", issuer: "evallens.licensr.eth",
+      assessment: "Проверка качества · v1.0",
+      uid: "0x6e7a69bdcda80c7070deb6c01ae508ea7294974f6346756dfb4e5c4b5f600fd5",
+      tx: "0xdccb3ff8939b9ad94f4c90e6faf973d5f08ae65bebf0006b17869f187e9d6bcf",
+      criteria: [{ label: "Качество выполнения", score: 8, min: 5, max: 10 }]
+    }
+  ];
+  const byId = (id) => document.getElementById(id);
+  const query = byId("query");
+  const certificate = byId("certificate");
+  const selector = byId("certificate-select");
+  const message = byId("message");
+  const check = byId("check");
+  const error = byId("field-error");
+  const announcer = byId("announcer");
+  let activeRequest = 0;
+  let searchMode = "ens";
+
+  function showMessage(title, text) {
+    certificate.hidden = true;
+    message.hidden = false;
+    byId("message-title").textContent = title;
+    byId("message-text").textContent = text;
+    announcer.textContent = title;
+  }
+
+  function showCertificate(record) {
+    const identity = searchMode === "wallet" ? record.agentId : record.name;
+    message.hidden = true;
+    certificate.hidden = false;
+    certificate.dataset.state = record.state;
+    byId("agent-name").textContent = identity;
+    byId("agent-wallet").textContent = wallet;
+    byId("certificate-status").textContent = record.status;
+    byId("status-note").hidden = !record.note;
+    byId("status-note").textContent = record.note ?? "";
+    byId("issuer").textContent = record.issuer;
+    byId("issued").textContent = record.issued;
+    byId("expires").textContent = record.expires;
+    byId("assessment").textContent = record.assessment;
+    byId("certificate-uid").textContent = record.uid;
+    byId("eas-link").href = "https://base.easscan.org/attestation/view/" + record.uid;
+    byId("tx-link").href = "https://basescan.org/tx/" + record.tx;
+    byId("criteria").replaceChildren(...record.criteria.map((criterion) => {
+      const row = byId("criterion-template").content.firstElementChild.cloneNode(true);
+      row.querySelector("b").textContent = criterion.label;
+      row.querySelector("small").textContent = "порог " + criterion.min;
+      row.querySelector("strong").textContent = criterion.score;
+      row.querySelector(".score span").textContent = " / " + criterion.max;
+      return row;
+    }));
+    announcer.textContent = identity + ". Статус сертификата: " + record.status;
+  }
+
+  function findRecords(value) {
+    if (searchMode === "wallet") return value === wallet.toLowerCase() ? records : [];
+    return records.filter((record) => record.name === value);
+  }
+
+  async function findCertificate() {
+    const request = ++activeRequest;
+    const value = query.value.trim().toLowerCase();
+    const isWallet = /^0x[0-9a-f]{40}$/.test(value);
+    const isEns = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.eth$/.test(value);
+    byId("selection").hidden = true;
+    query.removeAttribute("aria-invalid");
+    error.hidden = true;
+    check.disabled = false;
+    check.textContent = "Проверить";
+    byId("result").setAttribute("aria-busy", "false");
+
+    if (!isWallet && !isEns) {
+      query.setAttribute("aria-invalid", "true");
+      error.textContent = "Введите ENS-имя или полный адрес 0x… из 42 символов.";
+      error.hidden = false;
+      query.focus();
+      showMessage("Поиск сертификата", "Результат появится здесь.");
+      return;
+    }
+
+    searchMode = isWallet ? "wallet" : "ens";
+    check.disabled = true;
+    check.textContent = "Проверяем…";
+    byId("result").setAttribute("aria-busy", "true");
+    showMessage("Проверяем сертификаты", "Получаем данные о сертификате и эмитенте.");
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    if (request !== activeRequest) return;
+    check.disabled = false;
+    check.textContent = "Проверить";
+    byId("result").setAttribute("aria-busy", "false");
+    if (value === "rpc-error.licensr.eth") {
+      showMessage("Проверка временно недоступна", "Повторите запрос через несколько секунд.");
+      return;
+    }
+    const found = findRecords(value);
+    if (found.length === 0) {
+      showMessage("Сертификаты не найдены", "Проверьте ENS-имя или адрес кошелька и повторите поиск.");
+      return;
+    }
+    if (found.length > 1) {
+      byId("selection").hidden = false;
+      byId("selection-label").textContent = "Сертификаты кошелька · " + found.length;
+      selector.replaceChildren(...found.map((record) =>
+        new Option(record.assessment + " — " + record.status.toLowerCase(), record.id)
+      ));
+    }
+    showCertificate(found[0]);
+  }
+
+  byId("lookup").addEventListener("submit", (event) => {
+    event.preventDefault();
+    findCertificate();
+  });
+  query.addEventListener("input", () => {
+    query.removeAttribute("aria-invalid");
+    error.hidden = true;
+  });
+  document.querySelectorAll("[data-example]").forEach((button) => {
+    button.addEventListener("click", () => {
+      query.value = button.dataset.example;
+      findCertificate();
+    });
+  });
+  selector.addEventListener("change", () => {
+    const record = records.find((item) => item.id === selector.value);
+    if (record) showCertificate(record);
+  });
+  query.value = records[0].name;
+  showCertificate(records[0]);
+</script>
+</body>
+</html>
