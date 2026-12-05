@@ -27,3 +27,5 @@ feature_ids содержит все Features, primary_feature — одну из 
 без Feature требует feature_exemption. Связи принадлежат Story; обратные индексы
 выводятся из них. При подключённом Linear delivery_status — snapshot с
 execution_synced_at; без Linear tracking ведётся в Git. Завершённый пакет сохраняется.
+
+- [Кабинет эмитента Licensr. MVP](story-0008-issuer-workspace-mvp/index.md) (STORY-0008, черновик).

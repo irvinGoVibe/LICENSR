@@ -1,0 +1,8 @@
+diff --git a/internal/wiki/stories/story-0003-spend-guard-module.md b/internal/wiki/stories/story-0003-spend-guard-module.md
+--- a/internal/wiki/stories/story-0003-spend-guard-module.md
++++ b/internal/wiki/stories/story-0003-spend-guard-module.md
+@@ -101,3 +101,3 @@
+ | Account | Один на заявку, создаёт `setup` ключом Licensr. История Account — журнал заявки; БД нет |
+-| Пополнение | Настоящие USDC в Base mainnet с основного кошелька аккредитатора Licensr (тот же ключ, что владеет Account). `setup` переводит на Account сумму бюджета заявки. Решение владельца 05.12.2026; дальше пересмотрим |
++| Пополнение | Настоящие USDC в Base mainnet с основного кошелька аккредитатора Licensr (тот же ключ, что владеет Account). `setup` переводит на Account сумму бюджета заявки. Решение владельца 05.12.2026; дальше пересмотрим. См. [черновик DEC-0002 о новом источнике бюджета](../decisions/dec-0002-agent-funded-onchain-account.md). |
+ | Роли | Owner и recovery — ключи Licensr. Broadcaster — ключ модуля, только отправляет. Своя роль `AGENT_SPENDER` — кошелёк агента, может подписывать запрос-и-одобрение только для `SpendGuard.pay` |
