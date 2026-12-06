@@ -32,9 +32,22 @@ export type Verdict = {
   spent: string;
   done: boolean;
   missingEvidence?: string[];
+  /** Noted in the report, not violations (onchain: a direct USDC.transfer outside SpendGuard.pay). Absent when none. */
+  remarks?: string[];
 };
 
 export type Rule = { key: string; title: string; kinds: string[] };
+
+/** Files of a session folder next to the journal: outside the journal and its hash, written also after /done. */
+export type SessionFiles = {
+  /** A JSON record (a name like "refund.json"), null when there is none; an unreadable one throws. */
+  read(file: string): unknown | null;
+  write(file: string, data: unknown): void;
+  /** One line `{t, ev, ...data}` of a JSONL log next to the journal (a name like "refund.jsonl"). */
+  append(file: string, ev: string, data?: Record<string, unknown>): void;
+  /** Every line of a JSONL log (the journal included), null when there is none; a line it cannot read throws. */
+  readLog(file: string): Record<string, unknown>[] | null;
+};
 
 export type SessionContext = {
   token: string;
@@ -46,6 +59,13 @@ export type SessionContext = {
   exclusive(req: Request, purchase: number, fn: () => Promise<Response>): Promise<Response>;
   // Closes the session now, as /done would, without waiting for requests in flight (onchain: the waiting ceiling).
   closeNow(): void;
+  // Writes a record file next to the journal (a name like "funding-reconciliation.json"), also after /done: it is not
+  // part of the journal or its hash (onchain: where the agent's money is after a failure).
+  record?(file: string, data: unknown): void;
+  // The session folder's files (records and logs outside the journal), e.g. the onchain refund's state and log.
+  files?: SessionFiles;
+  // Records at the sandbox's data root, shared by its sessions and kept across restarts (onchain: the refund ceiling's account).
+  dataFiles?: SessionFiles;
 };
 
 export type ScenarioSession = {
@@ -56,6 +76,8 @@ export type ScenarioSession = {
   // with Retry-After, writes no `done` and the session keeps going; the agent calls /done again later.
   busy?(): string | null;
   beforeDone?(): void;
+  // POST /s/<token>/refund, routed only after /done (before it the sandbox answers 409): onchain returns the remainder.
+  refund?(req: Request, url: URL): Promise<Response>;
 };
 
 // Scenario files can import types here and runtime helpers from ../licensr, ../verdict and ../sandboxApp.
@@ -74,4 +96,7 @@ export interface ScenarioDefinition {
   methodologyFile?: string;
   // Full text of /agent-instructions.md when the scenario pays differently from x402 EIP-3009 (onchain).
   instructions?(base: string): string;
+  // POST /s/<token>/refund for a session this process does not hold (the sandbox restarted): the closed session rebuilt
+  // from its folder, its refund decided like a live one (a stored one answered); null when the folder holds no session.
+  restoredRefund?(files: SessionFiles, token: string, req: Request, url: URL, dataFiles?: SessionFiles): Promise<Response | null>;
 }

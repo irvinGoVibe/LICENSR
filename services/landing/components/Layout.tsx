@@ -1,4 +1,43 @@
-import Link from "next/link";import {Navigation} from "./Navigation";import {MobileMenu} from "./MobileMenu";import {ThemeToggle} from "./ThemeToggle";import {footerNav} from "@/content/site";
-function Brand({name}:{name:string}){return <><img className="brand-light" src={`/brand/${name}-light.svg`} alt="" width="495" height="90" loading="lazy"/><img className="brand-dark" src={`/brand/${name}-dark.svg`} alt="" width="495" height="90" loading="lazy"/></>}
-export function Header(){return <header className="header"><Link href="/" aria-label="Licensr by EvalLens" className="lockup"><Brand name="licensr-by-evallens-color"/></Link><Navigation/><div className="desktop-theme"><ThemeToggle/></div><MobileMenu/></header>}
-export function Footer(){return <footer className="footer"><div><p>Trust, made inspectable.</p><a href="https://www.evallens.io/" rel="nofollow" aria-label="EvalLens" className="footer-brand"><span>Powered by</span><Brand name="evallens-logo"/></a></div><div className="footer-contact"><a href="mailto:hello@evallens.io">hello@evallens.io</a><a href="https://calendly.com/evallens/30min">Book a 30-min call</a><a href="https://www.evallens.io/company">EvalLens company</a></div><div className="footer-groups">{footerNav.map(group=><div key={group.title}><h3>{group.title}</h3>{group.links.map(link=><Link href={link.href} rel={link.rel} key={link.href}>{link.label}</Link>)}</div>)}</div></footer>}
+import Link from "next/link";
+import { footerContacts, footerNav, headerCta, primaryNav } from "@/content/site";
+import { LogoIntroMark } from "./motion/LogoIntroMark";
+import { FooterNavigation } from "./nav/FooterNavigation";
+import { SiteHeader } from "./nav/SiteHeader";
+import { SectionIndex } from "./nav/SectionIndex";
+import { StickySplitGuard } from "./nav/StickySplitGuard";
+
+function Brand({ name }: { name: string }) {
+  const endorsement = name === "evallens-logo";
+  return (["light", "dark"] as const).map(theme => (
+    <img key={theme} className={`brand-${theme}`} src={`/brand/${name}-${theme}.svg`}
+      alt="" width={endorsement ? 720 : 495} height={endorsement ? 249 : 90} />
+  ));
+}
+
+export function Header() {
+  return <>
+    <SiteHeader groups={primaryNav} verify={headerCta}>
+      <span className="header-lockup-full"><Brand name="licensr-by-evallens-color" /><LogoIntroMark /></span>
+      <span className="header-logo-mobile">
+        <img className="brand-light" src="/brand/licensr-logo-horizontal-color-light-rgb.svg" alt="" width="333" height="85" />
+        <img className="brand-dark" src="/brand/licensr-logo-horizontal-color-dark-rgb.svg" alt="" width="333" height="85" />
+        <LogoIntroMark variant="horizontal" />
+      </span>
+    </SiteHeader>
+    <SectionIndex />
+    <StickySplitGuard />
+  </>;
+}
+
+export function Footer() {
+  return <footer className="footer">
+    <div className="footer-identity">
+      <Link prefetch={false} href="/" aria-label="Licensr"><img src="/brand/licensr-logo-horizontal-color-dark-rgb.svg" alt="" width="333" height="85" /></Link>
+      <p>Trust, made inspectable.</p>
+      <a href="https://www.evallens.io/" rel="nofollow" aria-label="EvalLens" className="footer-brand">
+        <span>Powered by</span><Brand name="evallens-logo" />
+      </a>
+    </div>
+    <FooterNavigation groups={[...footerNav, { title: "Contact", links: footerContacts }]} />
+  </footer>;
+}

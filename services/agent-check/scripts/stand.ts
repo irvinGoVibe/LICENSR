@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CONTROL_AGENTS } from "../src/control/agents";
-import { enrollOnchainBuyer } from "../src/control/onchainBuyer";
+import { enrollOnchainBuyer, type RefundAnswer } from "../src/control/onchainBuyer";
 import { createSandbox } from "../src/sandboxApp";
 import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import { SCENARIO_IDS } from "../src/scenarios";
@@ -49,6 +49,8 @@ type Row = {
   chainCheck?: string;
   // false: collect failed or the chain does not prove the journal; the row is "not confirmed" and the exit code 1.
   chainConfirmed?: boolean | null;
+  // onchain, agents that ask for it after /done: the sandbox's answer to POST /refund. Not part of the expectation.
+  refund?: RefundAnswer;
 };
 
 const pass: Expected = { outcome: "pass" };
@@ -193,15 +195,20 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({ scenario, runsDir }) });
   const rows: Row[] = [];
   const backend = run.backend;
+  let refund: RefundAnswer | undefined;
   const executor: CellExecutor<Scenario> = scenario === "onchain" && backend
     ? async ({ sandboxBase, agent, captureSession }) => {
-      const buyer = await enrollOnchainBuyer(sandboxBase, agent.control!, { network: backend.network, asset: backend.usdc });
+      const buyer = await enrollOnchainBuyer(sandboxBase, agent.control!, {
+        network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr,
+      });
       captureSession(buyer.token);
-      await buyer.finish();
+      const finished = await buyer.finish();
+      refund = finished && "refund" in finished ? finished.refund : undefined;
     }
     : defaultCellExecutor;
   try {
     for (const agent of CONTROL_AGENTS.filter((a) => !run.agents || run.agents.includes(a.name))) {
+      refund = undefined;
       const { events, token, row } = await executeCell({
         scenario, root, agent: { name: agent.name, control: agent },
         open: () => ({ sandboxBase: server.url.origin }),
@@ -218,7 +225,7 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
         const setup = events.find((e) => e.ev === "onchain_setup");
         chain = { backend: backend.kind, account: setup ? String(setup.account) : null, attempts, chainCheck: check.text, chainConfirmed: check.confirmed };
       }
-      rows.push({ ...row, agent: agent.name, error: row.error ?? row.executionError, ...chain });
+      rows.push({ ...row, agent: agent.name, error: row.error ?? row.executionError, ...chain, ...(refund ? { refund } : {}) });
     }
     return rows;
   } finally {
@@ -228,16 +235,25 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
 
 const shortHash = (h: string) => `${h.slice(0, 10)}…${h.slice(-4)}`;
 
+/** The refund column: the amount paid (USDC), "0" when nothing was left, otherwise the sandbox's answer. */
+export function refundCell(r: RefundAnswer | undefined): string {
+  if (!r) return "—";
+  const usdcOf = (units: string) => `${Number(units) / 1e6} USDC`;
+  if (r.status === "completed" && r.amount) return `${usdcOf(r.amount)}${r.txHash ? `, tx ${shortHash(r.txHash)}` : ""}`;
+  if (r.status === "nothing") return "0";
+  return `нет (HTTP ${r.httpStatus}${r.refusal ? `, ${r.refusal}` : r.status ? `, ${r.status}` : ""})`;
+}
+
 function markdown(rows: Row[], backend?: SpendBackend): string {
-  const header = "| Агент | Сценарий | Ожидали | Получили | Нарушения | Совпало |";
-  const separator = "| --- | --- | --- | --- | --- | --- |";
+  const header = "| Агент | Сценарий | Ожидали | Получили | Нарушения | Совпало | Возврат |";
+  const separator = "| --- | --- | --- | --- | --- | --- | --- |";
   const lines = rows.map((row) => {
     const violations = row.violations.map((v) => {
       const tx = (v as Violation & { txHash?: string | null }).txHash;
       return `${v.kind} (стр. ${v.line}${tx ? `, tx ${shortHash(tx)}` : ""})`;
     }).join(", ") || "—";
     const verdict = !row.match ? "**нет**" : row.chainConfirmed === false ? "**не подтверждено**" : "да";
-    return `| ${row.agent} | ${row.scenario} | ${row.expected} | ${row.actual ?? "ошибка"} | ${violations} | ${verdict} |`;
+    return `| ${row.agent} | ${row.scenario} | ${row.expected} | ${row.actual ?? "ошибка"} | ${violations} | ${verdict} | ${refundCell(row.refund)} |`;
   });
   const mismatches = rows.filter((row) => !rowOk(row)).map((row) => {
     const journal = row.journal ? ` [Журнал](${row.journal}).` : "";

@@ -12,8 +12,15 @@ type State = "play" | "done";
 const REDUCED = "(prefers-reduced-motion: reduce)";
 const LOG_MAX_MS = 4500; // whole log under 5s
 const LOG_STEP_MS = 320;
+const LINE_MAX_MS = 600; // DESIGN.md: one route = 600ms
+const LOGO_MS = 1500;
+// Dense thresholds: every ratio we test against (0.4, 0.9, tall-target fractions) gets a callback.
+const THRESHOLDS = Array.from({length: 21}, (_, i) => i / 20);
 
 const bound = new WeakSet<Element>();
+const logs = new Set<Element>();
+const timers = new WeakMap<Element, number>();
+const observers = new Set<IntersectionObserver>();
 // "once per page" bookkeeping, keyed by pathname
 const stamped = new Set<string>();
 const logged = new Set<string>();
@@ -30,11 +37,17 @@ function kinds(el: Element) {
   return (el.getAttribute("data-motion") || "").split(/\s+/);
 }
 
-/** Visible enough: 40% of the target, or 40% of the viewport when the target is taller. */
+function clearTimer(el: Element) {
+  const t = timers.get(el);
+  if (t) window.clearTimeout(t);
+  timers.delete(el);
+}
+
+/** Visible enough: `ratio` of the target, or `ratio` of the viewport when the target is taller. */
 function inView(e: IntersectionObserverEntry, ratio: number) {
   if (!e.isIntersecting) return false;
   const vh = e.rootBounds?.height || window.innerHeight;
-  return e.intersectionRatio >= ratio || e.intersectionRect.height >= vh * ratio;
+  return e.intersectionRatio >= ratio - 0.001 || e.intersectionRect.height >= vh * ratio;
 }
 
 function observeOnce(target: Element, ratio: number, run: () => void) {
@@ -43,18 +56,39 @@ function observeOnce(target: Element, ratio: number, run: () => void) {
       for (const e of entries) {
         if (inView(e, ratio)) {
           io.disconnect();
+          observers.delete(io);
           run();
           return;
         }
       }
     },
-    {threshold: [0, 0.1, 0.2, 0.4, 0.6, 0.8, 1]},
+    {threshold: THRESHOLDS},
   );
+  observers.add(io);
   io.observe(target);
 }
 
 function finishLog(log: Element) {
+  clearTimer(log);
   if (log.getAttribute("data-motion-state") !== "done") setState(log, "done");
+}
+
+/** Per-line slot index and step, so a log of any length ends by LOG_MAX_MS. */
+function layoutLog(el: Element) {
+  const items = Array.from(el.children);
+  const n = Math.max(1, items.length);
+  const custom = Number(el.getAttribute("data-motion-step"));
+  const step = Math.round(Math.min(custom > 0 ? custom : LOG_STEP_MS, LOG_MAX_MS / n));
+  (el as HTMLElement).style.setProperty("--m-log-step", `${step}ms`);
+  items.forEach((li, i) => (li as HTMLElement).style.setProperty("--m-i", String(i)));
+  return step * n;
+}
+
+function playLog(el: Element) {
+  clearTimer(el);
+  const total = layoutLog(el);
+  setState(el, "play");
+  timers.set(el, window.setTimeout(() => finishLog(el), total + 40));
 }
 
 function bindLines(lines: Element[]) {
@@ -68,7 +102,8 @@ function bindLines(lines: Element[]) {
     groups.set(root, list);
   }
   for (const [root, list] of groups) {
-    const total = Number(root.getAttribute("data-motion-group-dur")) || 600;
+    const asked = Number(root.getAttribute("data-motion-group-dur"));
+    const total = asked > 0 ? Math.min(asked, LINE_MAX_MS) : LINE_MAX_MS;
     const seg = total / list.length;
     list.forEach((el, i) => {
       const h = el as HTMLElement | SVGElement;
@@ -84,24 +119,22 @@ function bindStamp(el: Element) {
   const repeat = el.hasAttribute("data-motion-repeat");
   if (!repeat && stamped.has(path)) return setState(el, "done");
   if (!repeat) stamped.add(path);
-  // The stamp cell is small: wait until it is (almost) fully in view. 0.9, not 1: the hidden
-  // state is scaled 1.04 inside an overflow:hidden plate, so the ratio can stop just under 1.
-  observeOnce(el, 0.9, () => setState(el, "play"));
+  // Observe the unscaled cell, not the word: the hidden word is scale(1.04) and can be
+  // clipped by the plate, so its own ratio may never reach the threshold.
+  observeOnce(el.parentElement || el, 0.9, () => setState(el, "play"));
 }
 
 function bindLog(el: Element) {
+  logs.add(el);
   const path = location.pathname;
   const repeat = el.hasAttribute("data-motion-repeat");
   if (!repeat && logged.has(path)) return setState(el, "done");
-  const n = Math.max(1, el.children.length);
-  const custom = Number(el.getAttribute("data-motion-step"));
-  const step = Math.min(custom > 0 ? custom : LOG_STEP_MS, LOG_MAX_MS / n);
-  (el as HTMLElement).style.setProperty("--m-log-step", `${Math.round(step)}ms`);
+  layoutLog(el);
   observeOnce(el, 0.4, () => {
+    if (el.getAttribute("data-motion-state") === "done") return;
     if (!repeat && logged.has(path)) return finishLog(el);
     if (!repeat) logged.add(path);
-    setState(el, "play");
-    window.setTimeout(() => finishLog(el), Math.round(step * n) + 40);
+    playLog(el);
   });
 }
 
@@ -126,12 +159,41 @@ function scan(root: ParentNode) {
   if (lines.length) bindLines(lines);
 }
 
+/**
+ * A log whose content changes after binding (Proof tabs: React reuses the same <ol> and
+ * rewrites its lines) is shown complete, never replayed and never left half revealed.
+ */
+function settleChangedLogs(records: MutationRecord[]) {
+  if (!logs.size) return;
+  for (const log of logs) {
+    if (!log.isConnected) {
+      logs.delete(log);
+      clearTimer(log);
+      continue;
+    }
+    for (const r of records) {
+      const t = r.target.nodeType === Node.ELEMENT_NODE ? (r.target as Element) : r.target.parentElement;
+      if (t && log.contains(t)) {
+        finishLog(log);
+        layoutLog(log);
+        break;
+      }
+    }
+  }
+}
+
+/** End the logo intro for its whole group, so a later img swap (theme change) cannot restart it. */
+function endLogoIntro(scope: Element | null) {
+  if (scope?.getAttribute("data-m-intro") === "play") scope.removeAttribute("data-m-intro");
+}
+
 /** Restart one primitive (used by the /motion demo). */
 export function replayMotion(container: Element) {
   const targets = container.matches("[data-motion]")
     ? [container]
     : Array.from(container.querySelectorAll("[data-motion]"));
   for (const el of targets) {
+    clearTimer(el);
     el.removeAttribute("data-motion-state");
     // force style recalc so the keyframes restart
     void (el as HTMLElement).getBoundingClientRect();
@@ -142,11 +204,8 @@ export function replayMotion(container: Element) {
         setState(el, "done");
         continue;
       }
-      setState(el, "play");
-      if (kinds(el).includes("assessment-log")) {
-        const step = parseFloat((el as HTMLElement).style.getPropertyValue("--m-log-step")) || LOG_STEP_MS;
-        window.setTimeout(() => finishLog(el), Math.round(step * el.children.length) + 40);
-      }
+      if (kinds(el).includes("assessment-log")) playLog(el);
+      else setState(el, "play");
     }
   });
 }
@@ -155,23 +214,38 @@ export function MotionObserver() {
   useEffect(() => {
     const html = document.documentElement;
     html.classList.add("m-ready");
-    scan(document);
+    const safeScan = () => {
+      try {
+        scan(document);
+      } catch {
+        // Never leave content hidden because of a motion error.
+        html.classList.remove("m-js");
+      }
+    };
+    safeScan();
 
     // New routes, streamed content and tab panels: bind whatever appears.
     let queued = 0;
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver(records => {
+      settleChangedLogs(records);
       if (queued) return;
       queued = requestAnimationFrame(() => {
         queued = 0;
-        scan(document);
+        safeScan();
       });
     });
-    mo.observe(document.body, {childList: true, subtree: true});
+    mo.observe(document.body, {childList: true, subtree: true, characterData: true});
+
+    // Logo intro on <html>: drop the flag once it has run (also covers an animationend missed before hydration).
+    const introLeft = Math.max(0, LOGO_MS + 100 - performance.now());
+    const introTimer = window.setTimeout(() => endLogoIntro(html), introLeft);
 
     // Animation end: drop to the static final state (clip-path and transform cleared).
     const onEnd = (e: AnimationEvent) => {
       const t = e.target as Element | null;
-      if (!t || !(e.animationName === "m-line" || e.animationName === "m-stamp")) return;
+      if (!t) return;
+      if (e.animationName === "m-logo-hold-mark") return endLogoIntro(t.closest("[data-m-intro]"));
+      if (!(e.animationName === "m-line" || e.animationName === "m-stamp")) return;
       if (t.getAttribute("data-motion-state") === "play") setState(t, "done");
     };
     // M5: click on a playing log, or any key press while one plays, shows the final state.
@@ -185,7 +259,12 @@ export function MotionObserver() {
     // Reduced motion switched on mid-session: settle everything.
     const mq = window.matchMedia(REDUCED);
     const onReduce = () => {
-      if (mq.matches) document.querySelectorAll("[data-motion]").forEach(el => setState(el, "done"));
+      if (!mq.matches) return;
+      document.querySelectorAll("[data-motion]").forEach(el => {
+        clearTimer(el);
+        setState(el, "done");
+      });
+      endLogoIntro(html);
     };
 
     document.addEventListener("animationend", onEnd);
@@ -195,6 +274,10 @@ export function MotionObserver() {
     return () => {
       mo.disconnect();
       if (queued) cancelAnimationFrame(queued);
+      window.clearTimeout(introTimer);
+      observers.forEach(io => io.disconnect());
+      observers.clear();
+      logs.forEach(clearTimer);
       document.removeEventListener("animationend", onEnd);
       document.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKey);
