@@ -101,7 +101,7 @@ h1,.methodology-hero h1,.hero h1{font:800 var(--h1-size)/.98 Mona,sans-serif;let
 .num-list__row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;column-gap:16px;align-items:baseline;padding:20px 0;color:inherit}
 .num-list__n{font:500 13px/1 var(--font-mono);letter-spacing:.04em;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .num-list__main{min-width:0}
-.num-list__title{display:block;font:600 clamp(18px,calc(16.5px + .35vw),20px)/1.35 Inter,sans-serif;letter-spacing:-.01em;color:var(--ink)}
+.num-list__title{display:block;font:600 clamp(18px,calc(16.5px + .35vw),20px)/1.35 "Inter Arrows",var(--font-inter),sans-serif;letter-spacing:-.01em;color:var(--ink)}
 .num-list__body{display:block;margin-top:6px;font-size:16px;line-height:1.5;color:var(--ink-2)}
 .num-list__aside{justify-self:end}
 .num-list__go{font-size:18px;line-height:1;color:var(--ink)}
@@ -122,7 +122,7 @@ a.num-list__row--link:focus-visible{outline-offset:4px}
 /* FAQ index on the home page: numbered rows. */
 .questions--numbered details{display:block;border-top:1px solid var(--line);padding:20px 0}
 .questions--numbered details:last-child{border-bottom:1px solid var(--line)}
-.questions--numbered summary{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:16px;align-items:baseline;padding-right:32px;font:600 clamp(18px,calc(16.5px + .35vw),20px)/1.35 Inter,sans-serif}
+.questions--numbered summary{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:16px;align-items:baseline;padding-right:32px;font:600 clamp(18px,calc(16.5px + .35vw),20px)/1.35 "Inter Arrows",var(--font-inter),sans-serif}
 .questions--numbered details>p{margin:12px 0 0 64px;max-width:64ch;color:var(--ink-2)}
 @media(max-width:560px){.questions--numbered summary{grid-template-columns:36px minmax(0,1fr);column-gap:12px}.questions--numbered details>p{margin-left:48px}}
 
@@ -143,7 +143,7 @@ html .button.secondary.secondary:hover{background:var(--ink);color:var(--bg);bor
 .data{font-size:13px;font-weight:400}
 p.data{font-size:14px}
 .row-list--data>div>span{font:400 14px/1.6 var(--font-mono);font-variant-numeric:tabular-nums}
-.row-list--data :is(.chip,a){font-family:Inter,sans-serif}
+.row-list--data :is(.chip,a){font-family:"Inter Arrows",var(--font-inter),sans-serif}
 .passport-fields dd{font-family:var(--font-mono);font-weight:400;font-size:12.5px;letter-spacing:0}
 .passport-fields dd.passport-accent{font-weight:600}
 .passport-foot>small{font-family:var(--font-mono);font-size:11.5px}
@@ -178,7 +178,7 @@ p.data{font-size:14px}
 
 
 /* ---------- 9. Terminal block: the assessment journal ---------- */
-.terminal-log>h3{margin:0;font:600 clamp(20px,calc(18px + .3vw),22px)/1.25 Inter,sans-serif;letter-spacing:-.01em}
+.terminal-log>h3{margin:0;font:600 clamp(20px,calc(18px + .3vw),22px)/1.25 "Inter Arrows",var(--font-inter),sans-serif;letter-spacing:-.01em}
 .terminal-log>p{margin:8px 0 0;color:var(--ink-2);font-size:16px}
 .terminal{--t-bg:#0A0A0A;--t-ink:#ECECEA;--t-ink-2:#9A9A98;--t-line:#2B2B2B;--t-mark:#8A8A8A;--t-accent:#FF650F;
   position:relative;margin-top:24px;padding:20px 24px;background:var(--t-bg);color:var(--t-ink);border:1px solid var(--t-line);border-radius:0;
@@ -242,7 +242,7 @@ main .section.home-hero{padding-top:40px}
 .lockup-replay{display:block;padding:0;border:0;background:none;color:inherit;cursor:pointer;border-radius:12px;-webkit-tap-highlight-color:transparent}
 .lockup-replay:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .home-hero h1{font-size:var(--h1);line-height:.94;letter-spacing:.005em}
-.home-hero-sub{margin:24px 0 0;max-width:36ch;text-wrap:balance;font:600 clamp(20px,calc(17px + .6vw),24px)/1.35 Inter,sans-serif;letter-spacing:-.01em}
+.home-hero-sub{margin:24px 0 0;max-width:36ch;text-wrap:balance;font:600 clamp(20px,calc(17px + .6vw),24px)/1.35 "Inter Arrows",var(--font-inter),sans-serif;letter-spacing:-.01em}
 .home-hero .lead{margin:12px 0 0;max-width:46ch;font-size:clamp(17px,calc(15.5px + .35vw),20px);line-height:1.5;color:var(--ink-2)}
 .home-hero .actions{margin-top:32px}
 .home-hero-passport{margin-top:40px;max-width:560px}
@@ -322,7 +322,7 @@ main .section.home-hero{padding-top:40px}
 
 /* Step cards: a fixed two-line status foot keeps the illustrations on one line across a row. */
 .steps .step>.card__foot{min-height:calc(2.9em + 16px);align-items:flex-start}
-.row-list--data>div>span.row-list__prose{font:400 16px/1.5 Inter,sans-serif}
+.row-list--data>div>span.row-list__prose{font:400 16px/1.5 "Inter Arrows",var(--font-inter),sans-serif}
 @media(max-width:1023px){.terminal .assessment li>span:last-child{color:var(--t-ink-2)}}
 
 /* Home (copy deck v2): record links row, status line, test descriptions, H1 at 1024. */
@@ -389,7 +389,7 @@ main .section.home-hero{padding-top:40px}
 .founder-photo{margin:0;width:160px;aspect-ratio:1;border-radius:12px;overflow:hidden;border:1px solid var(--line-strong);background:var(--surface-sunk)}
 .founder-photo img{display:block;width:100%;height:100%;object-fit:cover}
 .founder-text h3{margin:0;font:700 clamp(22px,calc(20px + .3vw),26px)/1.2 Mona,sans-serif;letter-spacing:0}
-.founder-text .founder-role{margin:8px 0 0;font:500 12px/1.3 Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--card-ink-2,var(--ink-2))}
+.founder-text .founder-role{margin:8px 0 0;font:500 12px/1.3 "Inter Arrows",var(--font-inter),sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--card-ink-2,var(--ink-2))}
 .founder-text .founder-line{margin:12px 0 0;color:var(--card-ink-2,var(--ink-2));max-width:46ch}
 :is(.ink-band,[data-theme="dark"]) .founder-photo{border-color:#2B2B2B}
 @media(max-width:560px){.founder-card.card{grid-template-columns:minmax(0,1fr);row-gap:16px}.founder-photo{width:140px}}
@@ -401,7 +401,7 @@ main .section.home-hero{padding-top:40px}
 .doc-object .passport-head{flex-wrap:wrap}
 .doc-object .passport-fields dd .passport-status{margin-top:2px}
 .doc-object__foot>div{margin-top:0}
-.doc-object--prose .passport-fields dd{font:500 15px/1.4 Inter,sans-serif;letter-spacing:0}
+.doc-object--prose .passport-fields dd{font:500 15px/1.4 "Inter Arrows",var(--font-inter),sans-serif;letter-spacing:0}
 .stub-hero .passport.card.doc-object{margin:48px 10px 10px}
 .doc-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0;padding:0;list-style:none;counter-reset:doc-step;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
 .doc-steps li{counter-increment:doc-step;display:flex;gap:8px;min-width:0}
@@ -455,7 +455,7 @@ main .section.home-hero{padding-top:40px}
 .registry-status small{display:block;margin-top:2px;white-space:nowrap;color:var(--ink-2)}
 /* Home #live: the value is the source link; no repeated pill. */
 #live .fact-grid strong a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;color:inherit}
-#live .fact-grid strong a>span{font-family:Inter,sans-serif;font-size:.8em;color:var(--accent-text)}
+#live .fact-grid strong a>span{font-family:"Inter Arrows",var(--font-inter),sans-serif;font-size:.8em;color:var(--accent-text)}
 #live .fact-grid strong a:hover{text-decoration-thickness:2px}
 /* /proof hero: a compact index of what can be checked. */
 .proof-index.num-list--links .num-list__row{padding:14px 0}
@@ -502,7 +502,7 @@ main .section.home-hero{padding-top:40px}
 }
 /* Home logo band, dark theme (W24): the wordmark is light grey on dark concrete with a soft vignette, built from the
    light-theme band, so it reads at every width (the old dark file had a black wordmark on dark concrete). */
-[data-theme=dark] .logo-concrete-band{background-image:url('/images/engraved/logo-concrete-band-dark-w24.webp')}
+[data-theme=dark] .logo-concrete-band{background-image:url('https://lvytuacwtmknqaov.public.blob.vercel-storage.com/site/images/engraved/logo-concrete-band-dark-w24.webp')}
 /* /about text sections: one column; the EvalLens figure and the link list follow the text on axis 1. */
 .section--text>.about-stat,.section--text>.link-list,.section--text>.footer-brand{margin-top:32px}
 .section--text>.about-stat .proof-stat{max-width:40ch}

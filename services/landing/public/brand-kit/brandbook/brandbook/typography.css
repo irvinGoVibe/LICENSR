@@ -1,4 +1,4 @@
-@font-face{font-family:Inter;src:url("fonts/inter.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
+@font-face{font-family:Inter;src:url("https://lvytuacwtmknqaov.public.blob.vercel-storage.com/site/brand-kit/brandbook/brandbook/fonts/inter.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
 .mast .mast-logo-dark{display:none}
 :root[data-theme="dark"] .mast .mast-logo-light{display:none}
 :root[data-theme="dark"] .mast .mast-logo-dark{display:block}

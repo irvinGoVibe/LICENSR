@@ -1,3 +1,4 @@
+import {MEDIA_BASE} from "@/lib/media";
 import Link from "next/link";
 import { Band, Button, ConcreteBand, EngravedArt, Heading, NumberedList, Section, SectionHead, kwText } from "@/components";
 import { DocChip, DocGlyph, DocObject } from "@/components/DocObject";
@@ -43,7 +44,7 @@ export default function Page() {
           <Button href={stub.cta.href}>{stub.cta.label}</Button>
           {stub.secondary && <Button href={stub.secondary.href} secondary>{stub.secondary.label}</Button>}
         </div>
-        <img className="stub-photo" src="/images/stage-assessment-wide.webp" width="2400" height="800" alt="" loading="eager" />
+        <img className="stub-photo" src={`${MEDIA_BASE}/site/images/stage-assessment-wide.webp`} width="2400" height="800" alt="" loading="eager" />
       </div>
     </Section>
 
