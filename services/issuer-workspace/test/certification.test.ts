@@ -14,10 +14,12 @@ import { FakeAgentRegistry } from "../../certification/test/fake-agent-registry"
 import { FakeChain } from "../../certification/test/fake-chain";
 import { fakeStores } from "../../certification/test/fake-store";
 import {
-  Certification, CertificationClient, DEFAULT_LICENSR_ADDRESS, DEFAULT_SCHEMA_UIDS, easDomain, masterCriteria,
+  Certification, CertificationClient, DEFAULT_LICENSR_ADDRESS, DEFAULT_SCHEMA_UIDS, easDomain, encodeMasterData, masterCriteria,
   type AttestedEvent, type AttestTypedData, type EasReader, type OnchainAttestation,
 } from "../src/certification";
 import { openDatabase } from "../src/db";
+import { ax1Intake } from "../src/ax1Intake";
+import { dashboard } from "../src/studioDashboard";
 import { accreditationPage } from "../src/pages";
 import { DEFAULT_METHODOLOGY } from "../src/domain";
 import { createService } from "../src/service";
@@ -196,7 +198,7 @@ function fakeApi(chain: ReturnType<typeof fakeChain>) {
   return { calls, modes, control, registry, certificateChain, config, identity, url: server.url.href.replace(/\/$/, "") };
 }
 
-async function setup(siteUrl?: string) {
+async function setup(siteUrl?: string, ax1IntakeEnabled = false) {
   const admin = newAccount();
   const issuer = newAccount();
   const db = openDatabase(":memory:");
@@ -206,7 +208,7 @@ async function setup(siteUrl?: string) {
   const chain = fakeChain(clock);
   const api = fakeApi(chain);
   const certification = new Certification(workspace, {
-    client: new CertificationClient(api.url, TOKEN, 250), reader: chain.reader, now: () => clock.now,
+    client: new CertificationClient(api.url, TOKEN, 250), reader: chain.reader, now: () => clock.now, ax1IntakeEnabled,
   });
   const service = createService(workspace, { publicUrl: PUBLIC_URL, siteUrl, adminAddresses: [admin.address], certification, now: () => clock.now });
   const call = async (path: string, cookie?: string, data?: unknown) => {
@@ -637,6 +639,70 @@ describe("methodology listing", () => {
       const write = await t.service.fetch(new Request(`${PUBLIC_URL}${path}`, { method: "POST", headers: origin }));
       expect(write.status).toBe(404);
     }
+  });
+});
+
+describe("published AX1 Master Certificate intake", () => {
+  const path = `/studio/projects/intake/${ax1Intake.uid}`;
+  const zeroAddress = "0x0000000000000000000000000000000000000000";
+
+  function seedChain(t: Setup) {
+    const master = {
+      uid: ax1Intake.uid, schema: DEFAULT_SCHEMA_UIDS.master, attester: ax1Intake.issuer,
+      recipient: zeroAddress, refUID: ax1Intake.accreditationUid, data: encodeMasterData({ ...ax1Intake, criteria: [...ax1Intake.criteria] }),
+      time: BigInt(t.nowSeconds()), expirationTime: 0n, revocationTime: 0n, revocable: true,
+    };
+    const accreditation = {
+      ...master, uid: ax1Intake.accreditationUid, schema: DEFAULT_SCHEMA_UIDS.accreditation,
+      attester: DEFAULT_LICENSR_ADDRESS, recipient: ax1Intake.issuer, refUID: ZERO_BYTES32, data: "0x" as Hex,
+    };
+    t.chain.attestations.set(ax1Intake.uid, master);
+    t.chain.attestations.set(ax1Intake.accreditationUid, accreditation);
+    return { master, accreditation };
+  }
+
+  test("opens only the verified public Master and sends one receipt to the accredited issuer", async () => {
+    const t = await setup(undefined, true);
+    const { accreditation } = seedChain(t);
+    expect((await t.call(`${path}/status`)).body).toEqual({ acceptsApplications: true });
+    expect((await t.call(path)).status).toBe(401);
+    expect((await t.call(path, t.adminCookie)).body).toMatchObject({ uid: ax1Intake.uid, assessmentVersion: "1.0", template: "x402" });
+
+    const card = { name: "AX1 applicant", description: "AX1 application fixture",
+      services: [{ name: "web", endpoint: "https://example.org/agent" }] };
+    const prepared = (await t.call(`${path}/prepare-card`, t.adminCookie, { card })).body;
+    const signature = await t.admin.signTypedData({ ...prepared.typedData,
+      types: { AgentCardRequest: prepared.typedData.types.AgentCardRequest } });
+    const issued = await t.call(`${path}/issue-card`, t.adminCookie, { card, signature, deadline: prepared.deadline });
+    expect(issued).toEqual({ status: 200, body: { agentId: formatAgentId(1n) } });
+    expect((await t.call(`${path}/check-card`, t.issuerCookie, issued.body)).status).toBe(403);
+    const submission = { ...issued.body, name: card.name, codeDigest: randomBytes32() };
+    const [first, retry] = await Promise.all([t.call(path, t.adminCookie, submission), t.call(path, t.adminCookie, submission)]);
+    expect(first.status).toBe(200);
+    expect(retry).toEqual(first);
+    expect(dashboard(t.workspace, ax1Intake.issuer).submissions).toMatchObject([{
+      id: first.body.id, projectId: null, masterUid: ax1Intake.uid, assessmentVersion: "1.0",
+      agentId: submission.agentId, codeDigest: submission.codeDigest,
+    }]);
+    expect((await t.call("/studio/projects/dashboard", t.issuerCookie)).body.submissions).toEqual([]);
+
+    accreditation.revocationTime = BigInt(t.nowSeconds());
+    expect((await t.call(`${path}/status`)).body).toEqual({ acceptsApplications: false });
+    expect((await t.call(path, t.adminCookie, submission)).body.error.code).toBe("intake_closed");
+    expect(dashboard(t.workspace, ax1Intake.issuer).submissions).toHaveLength(1);
+  });
+
+  test("leaves intake disabled by default and rejects a mismatched record when enabled", async () => {
+    const disabled = await setup();
+    seedChain(disabled);
+    expect((await disabled.call(`${path}/status`)).body).toEqual({ acceptsApplications: false });
+    expect((await disabled.call(path, disabled.adminCookie)).body.error.code).toBe("intake_closed");
+
+    const enabled = await setup(undefined, true);
+    const { master } = seedChain(enabled);
+    master.data = "0x";
+    expect((await enabled.call(`${path}/status`)).body).toEqual({ acceptsApplications: false });
+    expect((await enabled.call(path, enabled.adminCookie)).body.error.code).toBe("intake_closed");
   });
 });
 

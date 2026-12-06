@@ -1,4 +1,5 @@
 import { applicationTarget, builtinWorkflows, cardClient, children, dashboard, intakeCard, issueIntakeCard, ownedAgent, submitAgent } from "./studioDashboard";
+import { ax1Intake } from "./ax1Intake";
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
 import { reviewFilter, type Certification } from "./certification";
 import {
@@ -448,13 +449,13 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
     const cert = requireCertification(certification);
     const applicant = principal.address;
     if (action.length === 1 && req.method === "GET") {
-      const { uid, revision, template } = applicationTarget(workspace, cert, action[0]);
-      return json({ uid, revision, template, card: intakeCard(workspace, applicant) });
+      const { uid, revision, template, assessmentVersion } = await applicationTarget(workspace, cert, action[0]);
+      return json({ uid, revision, template, assessmentVersion, card: intakeCard(workspace, applicant) });
     }
     if (req.method !== "POST") return notFound();
     if (action.length === 1) return json(await submitAgent(workspace, cert, action[0], applicant, await body(req)));
     if (action.length === 2) {
-      applicationTarget(workspace, cert, action[0]);
+      await applicationTarget(workspace, cert, action[0]);
       const data = await body(req);
       if (action[1] === "prepare-card") {
         fields(data, "card");
@@ -516,6 +517,10 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}, certi
       }
       if (path[0] !== "issuer" && path[0] !== "studio") return notFound();
       if (url.pathname === "/studio/projects/workflows" && req.method === "GET") return json(await builtinWorkflows());
+      if (url.pathname === `/studio/projects/intake/${ax1Intake.uid}/status` && req.method === "GET") {
+        const acceptsApplications = await certification?.acceptsAx1Applications() ?? false;
+        return Response.json({ acceptsApplications }, { headers: { "Cache-Control": "no-store" } });
+      }
       const principal = await requireIssuer(req, options);
       if (path.length === 5 && path[0] === "studio" && path[1] === "projects" && path[2] === "workflows" && path[4] === "control-run") {
         requireHuman(principal);

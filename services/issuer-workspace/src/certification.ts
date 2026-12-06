@@ -13,6 +13,7 @@ import {
 } from "./domain";
 import { normalizeAddress } from "./wallet";
 import type { Workspace } from "./workspace";
+import { ax1Intake } from "./ax1Intake";
 
 /**
  * Package accreditation by a Licensr admin and Master Certificate issuance signed by the issuer EOA.
@@ -508,6 +509,7 @@ function same(a: string, b: string) {
 }
 
 export interface CertificationOptions {
+  ax1IntakeEnabled?: boolean;
   /** CERTIFICATION_API_URL. Without it, approval and issuance return 503. */
   apiUrl?: string;
   /** ADMIN_TOKEN of the certification API, sent only as a Bearer token on `POST /accreditations`. */
@@ -526,6 +528,7 @@ export interface CertificationOptions {
 export function certificationOptionsFromEnv(env: Record<string, string | undefined> = Bun.env): CertificationOptions {
   const timeout = env.CERTIFICATION_TIMEOUT_MS;
   return {
+    ax1IntakeEnabled: env.AX1_INTAKE_ENABLED === "1",
     apiUrl: env.CERTIFICATION_API_URL || undefined,
     adminToken: env.ADMIN_TOKEN || undefined,
     timeoutMs: timeout ? Number(timeout) : undefined,
@@ -541,6 +544,7 @@ export function certificationOptionsFromEnv(env: Record<string, string | undefin
 
 export class Certification {
   readonly client: CertificationClient | null;
+  readonly ax1IntakeEnabled: boolean;
   private readonly readerOverride?: EasReader;
   private readerInstance?: EasReader;
   private readonly rpcUrl: string;
@@ -556,6 +560,7 @@ export class Certification {
 
   constructor(readonly workspace: Workspace, options: CertificationOptions = {}) {
     this.client = options.client ?? (options.apiUrl ? new CertificationClient(options.apiUrl, options.adminToken, options.timeoutMs) : null);
+    this.ax1IntakeEnabled = options.ax1IntakeEnabled === true;
     this.readerOverride = options.reader;
     this.rpcUrl = options.rpcUrl ?? DEFAULT_RPC_URL;
     this.easAddress = getAddress(options.easAddress ?? DEFAULT_EAS_ADDRESS);
@@ -665,6 +670,25 @@ export class Certification {
   /** Every status change based on RPC data first checks that the RPC endpoint serves Base mainnet. */
   private async requireBase() {
     if ((await this.chain(() => this.reader.chainId())) !== BASE_CHAIN_ID) conflict("wrong_chain", "The RPC endpoint is not Base mainnet; nothing was changed");
+  }
+
+  async acceptsAx1Applications() {
+    if (!this.ax1IntakeEnabled || !this.client) return false;
+    await this.requireBase();
+    const [master, accreditation] = await this.chain(() => Promise.all([
+      this.reader.getAttestation(ax1Intake.uid),
+      this.reader.getAttestation(ax1Intake.accreditationUid),
+    ]));
+    const now = BigInt(this.nowSeconds());
+    const active = (record: OnchainAttestation) => record.revocationTime === 0n &&
+      (record.expirationTime === 0n || record.expirationTime > now);
+    return !!master && active(master) && same(master.uid, ax1Intake.uid) &&
+      same(master.schema, this.schemaUids.master) && same(master.attester, ax1Intake.issuer) &&
+      same(master.refUID, ax1Intake.accreditationUid) && same(master.recipient, ZERO_ADDRESS) &&
+      same(master.data, encodeMasterData({ ...ax1Intake, criteria: [...ax1Intake.criteria] })) &&
+      !!accreditation && active(accreditation) && same(accreditation.uid, ax1Intake.accreditationUid) &&
+      same(accreditation.schema, this.schemaUids.accreditation) && same(accreditation.attester, this.licensrAddress) &&
+      same(accreditation.recipient, ax1Intake.issuer);
   }
 
   private futureTime(value: unknown, field: string) {

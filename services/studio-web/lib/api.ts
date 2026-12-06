@@ -91,7 +91,7 @@ export interface WorkflowControlReport extends BuiltinWorkflow {
 }
 export interface WorkflowMaster { uid: string; revision: number; state: string | null; acceptsApplications: boolean }
 export interface WorkflowProject extends Project { methodology: Methodology; masters: WorkflowMaster[] | null }
-export interface AgentSubmission { id: string; projectId: string; masterUid: string; name: string; applicant: string; agentId: string | null; codeDigest: string; createdAt: string; revision: number }
+export interface AgentSubmission { id: string; projectId: string | null; masterUid: string; name: string; applicant: string; agentId: string | null; codeDigest: string; createdAt: string; revision: number; assessmentVersion?: string | null }
 export interface IntakeCard { name: string; description: string; services: { name: "web" | "MCP" | "A2A"; endpoint: string }[] }
 export interface WorkflowDashboard { projects: WorkflowProject[]; submissions: AgentSubmission[] }
 export interface AgentAttestation { id: string; recipient: string; time: number; expirationTime: number; revoked: boolean }
@@ -137,7 +137,7 @@ export const api = {
 
   workflows: () => call<BuiltinWorkflow[]>("GET", "/studio/projects/workflows"),
   dashboard: () => call<WorkflowDashboard>("GET", "/studio/projects/dashboard"),
-  intake: (uid: string) => call<{ template: ProjectTemplate; revision: number; uid: string; card: { agentId: string | null; pending: boolean } }>("GET", intakePath(uid)),
+  intake: (uid: string) => call<{ template: ProjectTemplate; revision: number; uid: string; assessmentVersion?: string | null; card: { agentId: string | null; pending: boolean } }>("GET", intakePath(uid)),
   prepareIntakeCard: (uid: string, card: IntakeCard) => call<{ deadline: number; typedData: unknown }>("POST", `${intakePath(uid)}/prepare-card`, { card }),
   issueIntakeCard: (uid: string, card: IntakeCard, deadline: number, signature: string) => call<{ agentId: string }>("POST", `${intakePath(uid)}/issue-card`, { card, deadline, signature }),
   checkIntakeCard: (uid: string, agentId: string) => call<{ agentId: string }>("POST", `${intakePath(uid)}/check-card`, { agentId }),

@@ -2,6 +2,7 @@ import { getAddress, parseSignature, type Hex } from "viem";
 import { defaultMethodology, fields, integer, invalid, string, TEMPLATES, WorkspaceError } from "./domain";
 import type { Workspace } from "./workspace";
 import type { Certification } from "./certification";
+import { ax1Intake } from "./ax1Intake";
 
 const baseAgentRegistry = "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
 const bytes32 = /^0x[0-9a-f]{64}$/i;
@@ -26,16 +27,40 @@ export function dashboard(workspace: Workspace, issuer: string, certification?: 
       acceptsApplications: review.masterRecordState === "valid" && review.accreditationState === "valid",
     })) ?? null,
   }));
-  const submissions = workspace.db.query(`SELECT a.id, a.project_id AS projectId, a.master_uid AS masterUid,
-    a.agent_name AS name, a.applicant, a.agent_id AS agentId, a.code_digest AS codeDigest, a.created_at AS createdAt, k.revision
+  type Submission = { id: string; projectId: string | null; masterUid: string; name: string; applicant: string;
+    agentId: string | null; codeDigest: string; createdAt: string; revision: number; assessmentVersion: string | null };
+  const submissions = workspace.db.query<Submission, [string]>(`SELECT a.id, a.project_id AS projectId, a.master_uid AS masterUid,
+    a.agent_name AS name, a.applicant, a.agent_id AS agentId, a.code_digest AS codeDigest, a.created_at AS createdAt,
+    k.revision, NULL AS assessmentVersion
     FROM agent_submission a JOIN project p ON p.id = a.project_id JOIN package k
     ON k.project_id = a.project_id AND k.digest = a.package_digest
     WHERE p.issuer_address = ? ORDER BY a.created_at DESC, a.id`).all(issuer);
+  if (issuer.toLowerCase() === ax1Intake.issuer) {
+    submissions.push(...workspace.db.query<Submission, [number, string, string]>(`
+      SELECT id, NULL AS projectId, master_uid AS masterUid, agent_name AS name, applicant, agent_id AS agentId,
+        code_digest AS codeDigest, created_at AS createdAt, ? AS revision, ? AS assessmentVersion
+      FROM external_agent_submission WHERE master_uid = ?
+    `).all(ax1Intake.revision, ax1Intake.assessmentVersion, ax1Intake.uid));
+    submissions.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+  }
   return { projects, submissions };
 }
 
-export function applicationTarget(workspace: Workspace, certification: Certification, uid: string) {
+async function externalTarget(certification: Certification) {
+  if (!await certification.acceptsAx1Applications()) {
+    throw new WorkspaceError(409, "intake_closed", "This assessment version is closed to applications");
+  }
+  return { kind: "external" as const, uid: ax1Intake.uid, template: ax1Intake.template, revision: ax1Intake.revision,
+    assessmentVersion: ax1Intake.assessmentVersion };
+}
+
+export async function applicationTarget(workspace: Workspace, certification: Certification, uid: string) {
   if (!bytes32.test(uid)) invalid("Invalid Master Certificate UID");
+  if (uid.toLowerCase() === ax1Intake.uid) return externalTarget(certification);
+  return studioApplicationTarget(workspace, certification, uid);
+}
+
+function studioApplicationTarget(workspace: Workspace, certification: Certification, uid: string) {
   const target = workspace.db.query<{ projectId: string; digest: string; template: string }, [string]>(
     `SELECT m.project_id AS projectId, m.digest, p.template FROM master_issue m JOIN project p ON p.id = m.project_id
      WHERE m.uid = ? AND m.status = 'issued'`).get(uid.toLowerCase());
@@ -43,7 +68,7 @@ export function applicationTarget(workspace: Workspace, certification: Certifica
   const review = certification.projectReviews(target.projectId).find(r => r.digest === target.digest);
   if (review?.masterRecordState !== "valid" || review.accreditationState !== "valid")
     throw new WorkspaceError(409, "intake_closed", "This assessment version is closed to applications");
-  return { ...target, revision: review.revision, uid: uid.toLowerCase() };
+  return { kind: "studio" as const, ...target, revision: review.revision, uid: uid.toLowerCase(), assessmentVersion: null };
 }
 
 export function intakeCard(workspace: Workspace, applicant: string) {
@@ -114,10 +139,21 @@ export async function submitAgent(workspace: Workspace, certification: Certifica
   const name = string(data.name, "name", 160).trim();
   const digest = string(data.codeDigest, "codeDigest", 66).toLowerCase();
   if (!bytes32.test(digest)) invalid("A 32-byte manifest digest is required");
-  applicationTarget(workspace, certification, uid);
+  const opening = await applicationTarget(workspace, certification, uid);
   const { agentId } = await ownedAgent(certification, applicant, data.agentId);
+  if (opening.kind === "external") {
+    await externalTarget(certification);
+    return workspace.db.transaction(() => {
+      workspace.db.query(`INSERT INTO external_agent_submission (id, master_uid, applicant, agent_id, agent_name, code_digest, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (master_uid, applicant, agent_id, code_digest) DO NOTHING`)
+        .run(crypto.randomUUID(), opening.uid, applicant, agentId, name, digest, new Date().toISOString());
+      return workspace.db.query<{ id: string; createdAt: string; agentId: string }, [string, string, string, string]>(
+        `SELECT id, created_at AS createdAt, agent_id AS agentId FROM external_agent_submission
+        WHERE master_uid = ? AND applicant = ? AND agent_id = ? AND code_digest = ?`).get(opening.uid, applicant, agentId, digest)!;
+    }).immediate();
+  }
   return workspace.db.transaction(() => {
-    const target = applicationTarget(workspace, certification, uid);
+    const target = studioApplicationTarget(workspace, certification, uid);
     const receipt = workspace.db.query<{ id: string; createdAt: string; agentId: string | null }, [string, string, string, string, string, string]>(
       `SELECT id, created_at AS createdAt, agent_id AS agentId FROM agent_submission
       WHERE master_uid = ? AND applicant = ? AND code_digest = ? AND (agent_id = ? OR agent_name = ?)

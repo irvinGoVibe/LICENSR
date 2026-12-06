@@ -46,9 +46,10 @@ the AX1 Public Q-Verdict x402 entry from the public Verify issuer profile.
 The AX1 entry is available only while Verify confirms the designated Master
 Certificate and its assessment version. Its detail endpoint is
 `/public/methodologies/ax1-q-verdict-public-x402`; the optional `version` query
-accepts that exact Master Certificate UID. The entry has no public assessment
-fee or Studio application flow, so `priceMicros` and `publishedAt` are
-`null` and `acceptsApplications` is `false`.
+accepts that exact Master Certificate UID. The entry links to the Studio
+application when Workspace confirms intake is open for the designated Master.
+`priceMicros` and `publishedAt` stay `null`. The programme's x402 payments are
+quoted by the AX1 resource.
 
 Before promoting these routes, configure the Workspace service with
 `PUBLIC_URL=https://licensr.evallens.io` and add that origin to the existing

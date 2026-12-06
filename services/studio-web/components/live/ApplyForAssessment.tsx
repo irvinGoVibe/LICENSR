@@ -5,6 +5,7 @@ import { Modal } from "@/components/Modal";
 import { api, ApiError, shortHex, type IntakeCard, type ProjectTemplate } from "@/lib/api";
 import { ensureBase } from "@/lib/signin";
 import { pickWallet, type Eip1193 } from "@/lib/wallet-bridge";
+import { AX1_PROGRAMME } from "@/lib/publishedProgramme";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The request could not be completed.";
 type Service = IntakeCard["services"][number]["name"];
@@ -73,7 +74,9 @@ export function ApplyForAssessment({ uid, address, title, onClose }: {
   const close = () => { if (!busy) onClose(); };
   return <Modal label="Apply for assessment" className="modal wc-apply" onClose={close}>
     <h2>Apply for assessment</h2>
-    {target && <p>{title(target.template)} · Revision {target.revision}</p>}
+    {target && <p>{target.assessmentVersion
+      ? `${AX1_PROGRAMME.title} · Version ${target.assessmentVersion}`
+      : `${title(target.template)} · Revision ${target.revision}`}</p>}
     {error && <p role="alert" className="s-warn">{error}</p>}
     {busy && <p role="status">{busy}</p>}
     {receipt ? <div className="wc-apply-step">

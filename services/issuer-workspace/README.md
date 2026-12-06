@@ -468,4 +468,6 @@ An applicant opens `/studio/?apply=<Master UID>` with a wallet session. `GET /st
 
 The Studio uses `CERTIFICATION_API_URL` for card operations. A repeated confirmed registration returns the recorded Agent ID. If the outcome is unknown, Studio holds the request and lets the applicant continue using a confirmed existing card. Retrying the same application returns its receipt. The digest identifies the submitted version. The application appears in the issuer's inbox with its Agent ID and Master UID.
 
+Set `AX1_INTAKE_ENABLED=1` to accept applications under the existing AX1 Public Q-Verdict x402 v1.0 Master Certificate. Studio checks the fixed Master and accreditation on Base, including the assessment hash, issuer, expiry and revocation. The catalogue reads `GET /studio/projects/intake/:uid/status` for this Master. Applications go to the accredited AX1 issuer's Agent Inbox. Their receipt confirms submission. The two paid Q-Verdict requests and Agent Certificate issuance are separate steps.
+
 `GET /studio/projects/:id/children/:uid` returns Agent Certificate attestations from Base EAS, filtered by the issued Master UID, signing issuer and Agent Certificate schema. Pass `?after=<next>` for another page. Indexer failures return 503. The read does not submit a transaction.
