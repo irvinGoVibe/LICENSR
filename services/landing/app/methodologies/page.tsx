@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CopyProgrammePrompt, ProgrammeStatus, useProgrammes } from "./ProgrammeControls";
+import { withEnglishProgrammeCopy } from "./programme-copy";
 import { programmeApplication, programmeCategory, programmeIssuer, programmePath, programmePrice, type Programme } from "./programme";
 
 function readCatalogue(payload: unknown) {
   if (!payload || typeof payload !== "object" || !("items" in payload) || !Array.isArray(payload.items)) {
     throw new Error("Invalid catalogue response");
   }
-  return payload.items as Programme[];
+  return (payload.items as Programme[]).map(withEnglishProgrammeCopy);
 }
 
 export default function ProgrammesPage() {
