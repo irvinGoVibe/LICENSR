@@ -18,7 +18,7 @@ feature_exemption: null
 delivery_status: "in_progress"
 linear_issues: []
 execution_synced_at: null
-release_ids: []
+release_ids: ["REL-0008"]
 related_ids: ["STORY-0001", "STORY-0002", "STORY-0003", "STORY-0005", "STORY-0006", "FEAT-0005", "FEAT-0006", "DOC-0002", "DOC-0004", "DOC-0005", "DOC-0007", "DOC-0008", "NOTE-0018"]
 ---
 
@@ -121,7 +121,7 @@ Admin-метод `PUT /agents/:tokenId/name` ([контракт](../architecture
 
 **[agent-name-reserved]** Сервис проверяет точное совпадение метки после нормализации ENS. Один список применяется при автоматической выдаче имени, ручной выдаче и выборе нового имени при переименовании. Уже выданное имя можно использовать для проверки и указать как `previousName`, чтобы перейти на разрешённую метку.
 
-В [`RESERVED_AGENT_LABELS`](../../../services/certification/src/ens.ts) внесён начальный список для локальной проверки. Он включает служебные метки, нежелательные названия, короткие имена в резерве, названия AI-продуктов, брендов и Web3-проектов. Для отбора узнаваемых брендов использованы [Interbrand Best Global Brands 2026](https://interbrand.com/best-global-brands/global/) и [Kantar BrandZ 2026](https://www.kantar.com/inspiration/brands/most-valuable-global-brands-2026).
+В [`RESERVED_AGENT_LABELS`](../../../services/certification/src/ens.ts) внесён начальный список. Его выпуск зафиксирован в [REL-0008](../releases/rel-0008-ens-agent-names.md). Он включает служебные метки, нежелательные названия, короткие имена в резерве, названия AI-продуктов, брендов и Web3-проектов. Для отбора узнаваемых брендов использованы [Interbrand Best Global Brands 2026](https://interbrand.com/best-global-brands/global/) и [Kantar BrandZ 2026](https://www.kantar.com/inspiration/brands/most-valuable-global-brands-2026).
 
 ## Сценарии
 1. Licensr зарегистрировал `licensr.eth`. Агент выпускает карточку ERC-8004 с именем. Пайплайн выпускает сертификат через `POST /agent-certificates` с меткой эмитента в `issuerName`. Licensr пишет в EAS, затем публикует имя эмитента (если его нет) и имя агента из карточки.
@@ -228,7 +228,7 @@ Unit-тесты сверки — `vitest` с фейковым резолверо
 | STORY-0004/ac-outside-namespace | not_run | — | — |
 | STORY-0004/ac-ens-unavailable | not_run | — | — |
 | STORY-0004/ac-name-not-found | not_run | not_run | — |
-| STORY-0004/ac-agent-name-reserved | pass | not_run | `api.test.ts`, `names.test.ts`, `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-name-reserved | pass | partial | Ручные отказы `409` проверены в [REL-0008](../releases/rel-0008-ens-agent-names.md). Автоматическая выдача проверена локальным тестом |
 | STORY-0004/ac-agent-rename-ok | pass | not_run | `agent-name.test.ts`, `names.test.ts`, локально 06.12.2026 |
 | STORY-0004/ac-agent-rename-eas-untouched | not_run | — | — |
 | STORY-0004/ac-agent-rename-taken | pass | — | `agent-name.test.ts`, локально 06.12.2026 |
