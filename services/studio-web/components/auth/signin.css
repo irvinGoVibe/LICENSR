@@ -1,0 +1,23 @@
+/* Studio sign-in card. Colours come only from the Studio tokens (app/tokens.css, app/theme.css). */
+.lsteps { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
+.lstep { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-3); }
+.lstep-mk { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--rule); font: 600 12px var(--font-inter), Inter, sans-serif; color: var(--ink-3); background: var(--paper); }
+.lstep.is-done { color: var(--ink-2); }
+.lstep.is-done .lstep-mk { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.lstep.is-now, .lstep.is-next { color: var(--ink); font-weight: 600; }
+.lstep.is-now .lstep-mk, .lstep.is-next .lstep-mk { border-color: var(--signal); color: var(--signal-text); }
+.lstep.is-now .lstep-mk .spin { width: 12px; height: 12px; border-top-color: var(--signal); }
+.lstep.is-err { color: var(--ink); font-weight: 600; }
+.lstep.is-err .lstep-mk { background: var(--mismatch-bg); border-color: var(--mismatch-bg); color: var(--mismatch-text); }
+.lhint { margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--signal-tint); color: var(--ink); font-size: 13.5px; }
+.lgate-in .s-warn { margin-top: 12px; }
+.lactions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.lactions .btn { height: 40px; padding: 0 18px; font-size: 14px; }
+.lknown { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.lknown .btn { height: 28px; font-size: 12.5px; padding: 0 10px; }
+.lwallets { display: grid; gap: 8px; width: 100%; }
+.lwallets .btn { justify-content: flex-start; width: 100%; }
+.lwallet img, .lwallet-ph { width: 20px; height: 20px; border-radius: 5px; flex: none; }
+.lwallet-ph { background: var(--well); }
+.lalt { margin: 16px 0 0; }
+@media (max-width: 480px) { .lactions .btn { width: 100%; justify-content: center; } }

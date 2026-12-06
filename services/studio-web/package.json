@@ -3,6 +3,6 @@
   "private": true,
   "version": "0.1.0",
   "scripts": { "dev": "next dev -p 3217", "build": "next build", "start": "next start -p 3217", "typecheck": "tsc --noEmit" },
-  "dependencies": { "next": "^16.0.0", "react": "^19.0.0", "react-dom": "^19.0.0" },
+  "dependencies": { "@privy-io/react-auth": "^3.52.2", "next": "^16.0.0", "react": "^19.0.0", "react-dom": "^19.0.0", "viem": "^2.57.17" },
   "devDependencies": { "typescript": "^5.0.0", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "@types/node": "^22.0.0" }
 }

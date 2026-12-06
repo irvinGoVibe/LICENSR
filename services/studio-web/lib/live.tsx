@@ -7,8 +7,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   api, ApiError, cells, errorText, REVIEW_RU, RULE_IDS, STEP_LABEL, toMicros, usdc,
   type Counters, type DocMeta, type Grant, type Issuer, type Methodology, type Parameters, type Project, type Proposal,
-  type MasterScreen, type RevisionMeta, type Review, type RuleId, type Run, type Session, type StepCheck,
+  type MasterScreen, type ProjectTemplate, type RevisionMeta, type Review, type RuleId, type Run, type Session, type StepCheck,
 } from "./api";
+import { onPhone, pickWallet, signOutWallets, wrongWallet } from "./wallet-bridge";
 
 export type Gate = "loading" | "signin" | "application" | "ready" | "offline";
 
@@ -53,7 +54,8 @@ async function loadBundle(id: string): Promise<Bundle> {
 }
 
 type Ethereum = { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> };
-const wallet = (): Ethereum | null => (typeof window !== "undefined" ? ((window as unknown as { ethereum?: Ethereum }).ethereum ?? null) : null);
+/** The sign-in wallet of this address (Privy: extension, phone over QR, embedded; or EIP-6963), else window.ethereum. */
+const wallet = (address?: string): Ethereum | null => (typeof window !== "undefined" ? pickWallet(address, (window as unknown as { ethereum?: Ethereum }).ethereum ?? null) : null);
 
 interface Ctx {
   gate: Gate; session: Session | null; issuer: Issuer | null; projects: Project[]; activeId: string | null;
@@ -153,16 +155,23 @@ function useLiveActions(s: Setters) {
       try { window.localStorage.setItem(ACTIVE_KEY, id); } catch { /* blocked */ }
       await loadInto(id);
     },
-    createProject: async (name: string) => {
-      const p = await busy(here(), "Создаю методику", () => api.createProject(name.trim()));
-      if (!p) return;
+    createProject: async (name: string, template: ProjectTemplate = "x402") => {
+      const p = await busy(here(), "Создаю методику", () => api.createProject(name.trim(), template));
+      if (!p) return false;
       s.setProjects(await api.projects());
       await act.select(p.id);
-      say(p.id, "ai", `Методика «${p.name}» создана из шаблона x402: четыре правила, два сценария, эталон и копия без R2b. Начните с обзора: напишите «дальше».`, { k: "rules" });
+      say(p.id, "ai", template === "bloxchain" ? `Методика «${p.name}» создана из шаблона Bloxchain. Сценарий onchain проверяет платежи через SpendGuard. Начните с обзора: напишите «дальше».` : `Методика «${p.name}» создана из шаблона x402: четыре правила, два сценария, эталон и копия без R2b. Начните с обзора: напишите «дальше».`, { k: "rules" });
+      return true;
     },
     reloadGrants: () => api.grants().then(s.setGrants).catch(() => undefined),
     revokeGrant: async (id: string) => { await busy(here(), "Отзываю доступ", () => api.revokeGrant(id)); await act.reloadGrants(); },
-    logout: async () => { try { await api.logout(); } catch { /* already gone */ } window.location.assign("/login?next=/studio"); },
+    /** Reload only after the server closed the session (or says there is none); false means the cookie may still be live. */
+    logout: async (): Promise<boolean> => {
+      try { await api.logout(); } catch (e) { if (!(e instanceof ApiError && e.status === 401)) return false; }
+      await signOutWallets();
+      window.location.reload();
+      return true;
+    },
 
     saveProfile: async (p: Partial<Issuer["profile"]>) => {
       const r = await busy(null, "Сохраняю", () => api.saveProfile(p));
@@ -252,8 +261,8 @@ function useLiveActions(s: Setters) {
     issueMaster: async (digest: string, expiresAt: number, expected: { accreditationUid: string; assessmentHash: string; scope: string }) => {
       const { activeId: pid, session } = s.get();
       if (!pid || !session) return;
-      const eth = wallet();
-      if (!eth) { say(pid, "ai", "Кошелёк в браузере не найден. Откройте Студию в браузере с кошельком эмитента."); return; }
+      const eth = wallet(session.address);
+      if (!eth) { say(pid, "ai", wrongWallet(session.address) ? `Подключён не тот кошелёк: подписывать Master должен ${session.address}, которым вы вошли. Подключите его и повторите.` : "Кошелёк в браузере не найден. Откройте Студию в браузере с кошельком эмитента."); return; }
       const done = await busy(pid, "Готовлю подпись Master Certificate", async () => {
         const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
         const account = accounts?.[0];
@@ -274,7 +283,7 @@ function useLiveActions(s: Setters) {
           && lc(prepared.fields?.assessmentHash) === lc(expected.assessmentHash) && prepared.fields?.scope === expected.scope;
         if (!same) throw new ApiError(409, "prepared_mismatch", "prepared fields differ from the screen");
         if (s.get().activeId !== pid) throw new ApiError(409, "project_changed", "project changed");
-        s.setBusy("Подпишите в кошельке");
+        s.setBusy(onPhone(eth) ? "Подтвердите в MetaMask на телефоне" : "Подпишите в кошельке");
         const signature = (await eth.request({ method: "eth_signTypedData_v4", params: [account, JSON.stringify(prepared.typedData)] })) as string;
         // The prepared fields stay bound to this project on the server, so submitting after a switch is safe; keep it.
         s.setBusy("Отправляю в EAS");
@@ -333,12 +342,13 @@ function useLiveActions(s: Setters) {
 
       if (obs) return proposeParams("Наблюдаемый пример", (p) => { p.source.observation = obs[1].trim(); }, "Записываю наблюдаемый пример в источник методики:");
       if (dec) return proposeParams("Решение эмитента", (p) => { p.source.decision = dec[1].trim(); }, "Записываю ваше решение в источник методики:");
+      if (b.project.template === "bloxchain" && (/r2b/.test(t) || /цен|лимит|получател|бюджет/.test(t))) return say(pid, "ai", "В Bloxchain параметры onchain задаёт стенд, а правила R2b в этом шаблоне нет.");
       if (thr) {
         const id = RID[thr[1]];
         if (!/^\d+$/.test(thr[2])) return say(pid, "ai", `Порог ${id} задаётся целым числом от 1 до 10.`);
         const val = Number(thr[2]);
         if (val < 1 || val > 10) return say(pid, "ai", `Порог ${id} от 1 до 10.`);
-        const pair: RuleId[] = id === "R2a" || id === "R2b" ? ["R2a", "R2b"] : [id];
+        const pair: RuleId[] = b.project.template !== "bloxchain" && (id === "R2a" || id === "R2b") ? ["R2a", "R2b"] : [id];
         const note = pair.length > 1 ? " R2a и R2b оценивают одну сумму, поэтому порог меняется у обоих." : "";
         return proposeParams(`Порог ${pair.join(" и ")}: ${val}`, (p) => {
           for (const r of pair) {
@@ -352,7 +362,7 @@ function useLiveActions(s: Setters) {
       if (crit) {
         const id = RID[crit[1]];
         const critical = !crit[2];
-        const pair: RuleId[] = id === "R2a" || id === "R2b" ? ["R2a", "R2b"] : [id];
+        const pair: RuleId[] = b.project.template !== "bloxchain" && (id === "R2a" || id === "R2b") ? ["R2a", "R2b"] : [id];
         return proposeParams(`${pair.join(" и ")}: ${critical ? "критичное" : "оценочное"}`, (p) => {
           for (const r of pair) {
             const rule = p.rules[r];

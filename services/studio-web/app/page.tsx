@@ -6,6 +6,7 @@ import { LiveProvider, useLive } from "@/lib/live";
 import { reasonRu, STEPS, STEP_LABEL, STEP_QUESTION, shortHex, type Profile } from "@/lib/api";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { CountersView, DocsPanel, LiveCardView, MasterView, RulesView, RunsList, StepView, VersionsPanel } from "@/components/live/LiveCards";
+import { WalletSignIn } from "@/components/auth/SignIn";
 
 const LOGIN = "/login?next=/studio";
 
@@ -20,13 +21,33 @@ function Center({ children }: { children: React.ReactNode }) {
 }
 
 function SignIn() {
+  const { act } = useLive();
   return (
     <Center>
-      <h3>Вход эмитента<span className="dot">.</span></h3>
-      <p className="muted">Войдите кошельком на Base mainnet. Подпись нужна только для входа: она не выпускает сертификаты и не тратит деньги.</p>
-      <a className="btn primary" href={LOGIN}>Войти кошельком</a>
+      <WalletSignIn onDone={() => void act.boot()} />
+      <p className="small muted lalt">Не получается войти? <a className="linkish" href={LOGIN}>Вход на странице сервера</a></p>
     </Center>
   );
+}
+
+/** Sign out; if the server did not confirm it, say so and stay: the session cookie may still be live. */
+function LogoutButton({ style }: { style?: React.CSSProperties }) {
+  const { act } = useLive();
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const out = async () => { setState("busy"); if (!(await act.logout())) setState("failed"); };
+  return (
+    <>
+      <button type="button" className="linkish small" onClick={out} disabled={state === "busy"} style={style}>{state === "busy" ? "Выхожу…" : "Выйти"}</button>
+      {state === "failed" && <span className="s-warn small" role="alert" style={{ flexBasis: "100%" }}>Выход не завершён: сервер не подтвердил его, сессия ещё действует. Проверьте связь и нажмите «Выйти» снова.</span>}
+    </>
+  );
+}
+
+/** Licensr admin pages, as on the server sign-in page. */
+function AdminLinks() {
+  const { session } = useLive();
+  if (!session?.admin) return null;
+  return <span className="small"><a className="linkish" href="/admin">Заявки эмитентов</a> · <a className="linkish" href="/admin/accreditation">Аккредитация пакетов</a></span>;
 }
 
 const STATUS_RU: Record<string, string> = { draft: "черновик", submitted: "на рассмотрении у Licensr", needs_info: "нужны уточнения", approved: "одобрена", rejected: "отклонена" };
@@ -69,7 +90,7 @@ function Application() {
           <button className="btn" disabled={!!busy} onClick={save}>{saved ? "Сохранено" : "Сохранить черновик"}</button>
         </div>
       )}
-      <div className="row" style={{ marginTop: 16 }}><button className="linkish small" onClick={() => act.boot()}>Обновить статус</button><button className="linkish small" onClick={act.logout}>Выйти</button></div>
+      <div className="row" style={{ marginTop: 16 }}><button className="linkish small" onClick={() => act.boot()}>Обновить статус</button><LogoutButton /><AdminLinks /></div>
     </Center>
   );
 }
@@ -77,9 +98,10 @@ function Application() {
 // ---------- 1. Left ----------
 
 function Left({ onPick }: { onPick: () => void }) {
-  const { projects, activeId, b, act, busy, session, grants } = useLive();
+  const { projects, activeId, b, act, busy, session, grants, lastError } = useLive();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
+  const [template, setTemplate] = useState<"x402" | "bloxchain">("x402");
   const pending = b?.proposals.filter((p) => p.status === "pending" && b.meth.revision === p.baseRevision && Date.now() - Date.parse(p.createdAt) < 600_000) ?? [];
   const live = grants.filter((g) => !g.revokedAt);
   const todo: { id: string; t: string; d: string; go: () => void }[] = [
@@ -109,9 +131,14 @@ function Left({ onPick }: { onPick: () => void }) {
             </div>
           );
         })}
+        <p className="none">Осталось методик: {Math.max(0, 3 - projects.length)} из 3.</p>
         {adding ? (
-          <form className="newm" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { void act.createProject(name); setName(""); setAdding(false); onPick(); } }}>
+          <form className="newm" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void act.createProject(name, template).then((created) => { if (created) { setName(""); setAdding(false); onPick(); } }); }}>
             <input className="ctl" autoFocus placeholder="Название методики" aria-label="Название методики" value={name} onChange={(e) => setName(e.target.value)} style={{ width: "100%", height: 32 }} />
+            <label className="small" htmlFor="project-template">Шаблон</label>
+            <select id="project-template" className="ctl" value={template} onChange={(e) => setTemplate(e.target.value as "x402" | "bloxchain")} style={{ width: "100%" }}><option value="x402">Траты x402</option><option value="bloxchain">Bloxchain: платежи через SpendGuard</option></select>
+            <p className="small muted">{template === "x402" ? "Проверка платежей x402 в двух сценариях." : "Проверка платежей агента через SpendGuard на стенде."}</p>
+            {lastError && <p className="s-warn" role="alert">{lastError}</p>}
             <div className="row" style={{ marginTop: 6 }}><button className="btn sm primary" disabled={!name.trim() || !!busy}>Создать</button><button type="button" className="btn sm" onClick={() => setAdding(false)}>Отмена</button></div>
           </form>
         ) : <button type="button" className="it add" style={{ paddingLeft: 8 }} onClick={() => setAdding(true)}>+ новая методика</button>}
@@ -123,7 +150,8 @@ function Left({ onPick }: { onPick: () => void }) {
         <span><span className={`mk ${live.length ? "live" : ""}`} /> {live.length ? `Ассистентов по MCP: ${live.length}` : "Ассистент не подключён"}</span>
         <div className="s-theme"><ThemeSwitch /></div>
         <span className="small mono muted">{shortHex(session?.address)} · Base mainnet</span>
-        <button type="button" className="linkish small" onClick={act.logout} style={{ justifySelf: "start" }}>Выйти</button>
+        <AdminLinks />
+        <LogoutButton style={{ justifySelf: "start" }} />
       </div>
     </aside>
   );
@@ -165,9 +193,9 @@ function Chat({ onLeft, onRight, left, right }: { onLeft: () => void; onRight: (
       </div>
       <div className="s-thread" role="log" aria-label="Переписка по методике" aria-relevant="additions">
         {!b ? (
-          <div className="s-empty"><h3>Создайте первую методику</h3><p className="muted">Слева «+ новая методика». Шаблон x402: четыре правила, два сценария, эталон и копия без R2b.</p></div>
+          <div className="s-empty"><h3>Создайте первую методику</h3><p className="muted">Слева нажмите «+ новая методика» и выберите шаблон.</p></div>
         ) : msgs.length === 0 ? (
-          <div className="s-empty"><h3>{b.project.name}</h3><p className="muted">{STEP_QUESTION[b.step.step]}</p><p className="muted small">Пишите короткими командами или нажмите подсказку ниже. Свободный разговор идёт через вашего ассистента по MCP: вкладка «Ассистенты».</p></div>
+          <div className="s-empty"><h3>{b.project.name}</h3><p className="muted">{b.project.template === "bloxchain" && b.step.step === "scenarios" ? "Подтвердите ожидания Based и Full Port в сценарии onchain. Это фиксирует редакцию." : STEP_QUESTION[b.step.step]}</p><p className="muted small">Пишите короткими командами или нажмите подсказку ниже. Свободный разговор идёт через вашего ассистента по MCP: вкладка «Ассистенты».</p></div>
         ) : msgs.map((m) => (
           <div key={m.id} className={`s-msg ${m.from === "me" ? "me" : "them"} from-${m.from}`}>
             {m.from !== "me" && <div className="who">{m.from === "mcp" ? <span className="badge">Ассистент по MCP</span> : WHO[m.from]} <span className="muted">{m.at}</span></div>}
@@ -257,7 +285,7 @@ function Right({ onClose }: { onClose: () => void }) {
       <div className="r-body" id="live-tabpanel" role="tabpanel" aria-labelledby={`live-tab-${tab}`} tabIndex={0}>
         {!b ? <p className="cnote">Нет открытой методики.</p> : tab === "step" ? (
           <>
-            {step && <div className={`next ${action ? "on" : ""}`}><b>{STEP_LABEL[step.step]}</b><p className="small muted" style={{ margin: "4px 0 8px" }}>{STEP_QUESTION[step.step]}{step.reason ? ` Что мешает: ${reasonRu(step.reason)}` : ""}</p>{action && <button className="btn sm primary" disabled={!!busy} onClick={action.go}>{action.t}</button>}</div>}
+            {step && <div className={`next ${action ? "on" : ""}`}><b>{STEP_LABEL[step.step]}</b><p className="small muted" style={{ margin: "4px 0 8px" }}>{b.project.template === "bloxchain" && step.step === "scenarios" ? "Подтвердите ожидания Based и Full Port в сценарии onchain. Это фиксирует редакцию." : STEP_QUESTION[step.step]}{step.reason ? ` Что мешает: ${reasonRu(step.reason)}` : ""}</p>{action && <button className="btn sm primary" disabled={!!busy} onClick={action.go}>{action.t}</button>}</div>}
             <div>
               <p className="k">Путь методики</p>
               <ol className="lpath">{STEPS.map((s, i) => <li key={s} className={i < idx ? "done" : i === idx ? "cur" : ""}>{STEP_LABEL[s]}</li>)}</ol>
