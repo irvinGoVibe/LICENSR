@@ -31,14 +31,40 @@ const certificationPaths = [
   "internal/receipts/stats",
 ];
 
+const studioOrigin = new URL(
+  process.env.STUDIO_ORIGIN ?? "https://licensr-149-28-149-116.sslip.io",
+).origin;
+const studioPaths = [
+  "/studio/:path*",
+  "/auth/:path*",
+  "/issuer",
+  "/issuer/submit",
+  "/admin",
+  "/admin/:path*",
+  "/master",
+  "/login",
+  "/oauth/:path*",
+  "/mcp",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/public/methodologies",
+  "/public/methodologies/:path*",
+];
+
 const config: NextConfig = {
   outputFileTracingRoot: repositoryRoot,
   turbopack: { root: repositoryRoot },
   async rewrites() {
-    return certificationPaths.map((route) => ({
-      source: `/${route}/:path*`,
-      destination: `/api/certification/${route}/:path*`,
-    }));
+    return {
+      afterFiles: [
+        ...studioPaths.map((source) => ({ source, destination: `${studioOrigin}${source}` })),
+        ...certificationPaths.map((route) => ({
+          source: `/${route}/:path*`,
+          destination: `/api/certification/${route}/:path*`,
+        })),
+      ],
+    };
   },
 };
 

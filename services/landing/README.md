@@ -23,3 +23,15 @@ Verify the staged deployment with the existing certification identity and
 Blob stores before promoting. Keep a single active schedule for each
 certification cron job. Check any existing clients of the previous
 certification URL before retiring its Vercel project.
+
+### Issuer Studio
+
+The main site proxies the Studio, Workspace API, and MCP discovery routes to
+`STUDIO_ORIGIN`. This defaults to the deployed Workspace host. The public
+methodology catalog uses the same origin as the site.
+
+Before promoting these routes, configure the Workspace service with
+`PUBLIC_URL=https://licensr.evallens.io` and add that origin to the existing
+Privy app. At cutover, verify the wallet challenge domain, cookie session,
+an existing issuer project, and the MCP resource metadata at the new origin.
+Existing browser sessions and MCP clients must connect on the new origin.
