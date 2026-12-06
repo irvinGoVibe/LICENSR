@@ -183,10 +183,39 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       FOREIGN KEY (project_id, package_digest) REFERENCES package(project_id, digest),
       CHECK ((package_digest IS NULL) = (published_at IS NULL))
     );
+
+    CREATE TABLE IF NOT EXISTS listing_publication (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      package_digest TEXT NOT NULL,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      price_micros INTEGER NOT NULL,
+      purpose TEXT,
+      requirements TEXT,
+      issuer_name TEXT,
+      published_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (project_id, package_digest),
+      FOREIGN KEY (project_id, package_digest) REFERENCES package(project_id, digest)
+    );
   `);
   addColumn(db, "change_proposal", "grant_id", "TEXT");
   // Projects created before templates are x402 projects.
   addColumn(db, "project", "template", "TEXT NOT NULL DEFAULT 'x402' CHECK (template IN ('x402', 'bloxchain'))");
+  addColumn(db, "listing", "public_title", "TEXT");
+  addColumn(db, "listing", "purpose", "TEXT");
+  addColumn(db, "listing", "requirements", "TEXT");
+  db.exec(`
+    INSERT INTO listing_publication (id, project_id, package_digest, title, summary, price_micros,
+      purpose, requirements, issuer_name, published_at, updated_at)
+    SELECT lower(hex(randomblob(16))), l.project_id, l.package_digest, COALESCE(l.public_title, p.name),
+      l.summary, l.price_micros, l.purpose, l.requirements, NULLIF(json_extract(i.profile, '$.name'), ''),
+      l.published_at, l.updated_at
+    FROM listing l JOIN project p ON p.id = l.project_id JOIN issuer i ON i.address = p.issuer_address
+    WHERE l.published_at IS NOT NULL
+    ON CONFLICT (project_id, package_digest) DO NOTHING
+  `);
   return db;
 }
 

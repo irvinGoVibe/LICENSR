@@ -1,3 +1,4 @@
+import { publicSiteUrl } from "@/lib/site-url";
 /**
  * Licensr website: navigation, page registry, meta, stub copy and glossary.
  * Copy rules: EN, glossary v8 terms, no em or en dashes, display headlines end with a period.
@@ -14,7 +15,7 @@ export const SITE = {
   essence:
     "Licensr assesses an AI agent on its stand against an accredited issuer's methodology. The issuer signs the Agent Certificate on Base, where any service can check it.",
   /** Canonical origin (public domain). NEXT_PUBLIC_SITE_URL overrides it at build time. */
-  url: 'https://licensr.evallens.io' as string,
+  url: publicSiteUrl as string,
   locale: 'en',
   parentOrganization: { name: 'EvalLens', url: 'https://www.evallens.io/' },
 } as const;

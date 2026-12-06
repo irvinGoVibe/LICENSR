@@ -344,15 +344,28 @@ async function listingRoute(
 ) {
   if (path.length === 1 && req.method === "PUT") {
     const data = await body(req);
-    fields(data, "priceMicros", "summary");
+    fields(data, "priceMicros", "summary", "publicTitle", "purpose", "requirements");
     const priceMicros = integer(data.priceMicros, "priceMicros", 10_000, 1_000_000_000);
     if (priceMicros % 10_000 !== 0) invalid("priceMicros must be a multiple of 10000");
     const summary = string(data.summary, "summary", 560);
     if ([...summary].length > 280) invalid("summary must be at most 280 characters");
-    workspace.updateListing(projectId, priceMicros, summary);
+    const existing = workspace.listing(projectId);
+    function optionalText(key: "publicTitle" | "purpose" | "requirements", max: number) {
+      const value = data[key];
+      if (value === undefined) return existing?.[key] ?? null;
+      return value === null || (typeof value === "string" && !value.trim()) ? null : string(value, key, max);
+    }
+    workspace.updateListing(projectId, priceMicros, summary, {
+      publicTitle: optionalText("publicTitle", 200), purpose: optionalText("purpose", 2000),
+      requirements: optionalText("requirements", 2000),
+    });
   } else if (path.length === 2 && path[1] === "publish" && req.method === "POST") {
     if (!workspace.listing(projectId)) conflict("listing_incomplete", "Set a price and summary before publishing");
-    const digest = workspace.submittedPackageDigest(projectId);
+    const data = req.body ? await body(req) : {};
+    fields(data, "digest");
+    const digest = data.digest === undefined
+      ? workspace.submittedPackageDigest(projectId)
+      : string(data.digest, "digest", 64);
     if (!digest) conflict("listing_not_ready", "Submit a verified package before publishing");
     const review = certification?.listingReview(projectId, digest);
     if (review && !review.canPublish) conflict("listing_not_ready", "The package review status does not allow publication");
@@ -367,11 +380,24 @@ async function listingRoute(
   const digest = row?.packageDigest ?? workspace.submittedPackageDigest(projectId);
   const review = digest ? certification?.listingReview(projectId, digest) : undefined;
   const published = row?.publishedAt != null && !review?.hidden;
+  const versions = workspace.submittedListingVersions(projectId).map(version => {
+    const checked = certification?.listingReview(projectId, version.digest);
+    const { assessmentId, assessmentVersion } = checked?.masterFields ?? workspace.listingAssessmentVersion(projectId, version.revision);
+    return {
+      ...version, assessmentId, assessmentVersion, canPublish: checked?.canPublish ?? true,
+      masterCertificateUid: checked?.masterCertificateUid ?? null,
+      publicUrl: row?.publishedAt && version.versionId && !checked?.hidden && siteUrl
+        ? `${siteUrl}/methodologies/${projectId}?version=${version.versionId}`
+        : null,
+    };
+  });
   return json({
     published, priceMicros: row?.priceMicros ?? null, summary: row?.summary ?? null,
     publishedAt: published ? row.publishedAt : null, updatedAt: row?.updatedAt ?? null,
     status: digest && !review?.hidden ? (review?.accreditationUid ? "accredited" : "in_review") : null,
     publicUrl: published && siteUrl ? `${siteUrl}/methodologies#${projectId}` : null,
+    publicTitle: row?.publicTitle ?? null, purpose: row?.purpose ?? null, requirements: row?.requirements ?? null,
+    publishedDigest: published ? row.packageDigest : null, versions,
   });
 }
 
@@ -384,9 +410,11 @@ const PUBLIC_METHODOLOGY_HEADERS = {
 function publicMethodologies(workspace: Workspace, req: Request, path: string[], certification?: Certification) {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: PUBLIC_METHODOLOGY_HEADERS });
   if (req.method !== "GET") return notFound();
-  const items = workspace.publishedListings(path[2]).flatMap(row => {
+  const versionId = path[2] ? new URL(req.url).searchParams.get("version") ?? undefined : undefined;
+  const items = workspace.publishedListings(path[2], versionId).flatMap(row => {
     const review = certification?.listingReview(row.id, row.packageDigest);
     if (review?.hidden) return [];
+    const { assessmentId, assessmentVersion } = review?.masterFields ?? workspace.listingAssessmentVersion(row.id, row.revision);
     return [{
       id: row.id, name: row.name, template: row.template, summary: row.summary, priceMicros: row.priceMicros, currency: "USDC",
       issuer: { address: row.issuerAddress, name: row.issuerName },
@@ -394,6 +422,10 @@ function publicMethodologies(workspace: Workspace, req: Request, path: string[],
       scenarios: TEMPLATE_SCENARIOS[row.template],
       status: review?.accreditationUid ? "accredited" : "in_review",
       accreditationUid: review?.accreditationUid ?? null, masterCertificateUid: review?.masterCertificateUid ?? null,
+      versionId: row.versionId, revision: row.revision, assessmentId, assessmentVersion,
+      criteria: review?.masterFields?.criteria ?? [],
+      purpose: row.purpose, requirements: row.requirements,
+      accreditationState: review?.accreditationState ?? null, acceptsApplications: review?.acceptsApplications ?? false,
       publishedAt: row.publishedAt, updatedAt: row.updatedAt,
     }];
   });

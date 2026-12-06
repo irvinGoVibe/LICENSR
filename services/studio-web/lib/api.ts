@@ -8,7 +8,17 @@ export type ProjectTemplate = "x402" | "bloxchain";
 export type Step = "overview" | "sources" | "requirements" | "scenarios" | "run" | "verified_package" | "submitted";
 export const STEPS: Step[] = ["overview", "sources", "requirements", "scenarios", "run", "verified_package", "submitted"];
 
-export interface Listing { published: boolean; priceMicros: number | null; summary: string | null; publishedAt: string | null; updatedAt: string | null; status: "in_review" | "accredited" | null; publicUrl: string | null }
+export interface ListingVersion {
+  digest: string; revision: number; assessmentVersion: string; canPublish: boolean;
+  masterCertificateUid: string | null; publicUrl: string | null;
+}
+export interface ListingDraft {
+  priceMicros: number; summary: string; publicTitle: string | null; purpose: string | null; requirements: string | null;
+}
+export interface Listing extends Omit<ListingDraft, "priceMicros" | "summary"> {
+  published: boolean; priceMicros: number | null; summary: string | null; publishedAt: string | null; updatedAt: string | null;
+  status: "in_review" | "accredited" | null; publicUrl: string | null; publishedDigest: string | null; versions: ListingVersion[];
+}
 
 export interface Session { method?: "password" | "wallet"; address: string; admin: boolean; expiresAt: string }
 export interface Profile { name: string; contact: string; expertise: string; experience: string; links: string[] }
@@ -134,8 +144,8 @@ export const api = {
   project: (id: string) => call<Project>("GET", P(id)),
 
   listing: (id: string) => call<Listing>("GET", P(id) + "/listing"),
-  saveListing: (id: string, priceMicros: number, summary: string) => call<Listing>("PUT", P(id) + "/listing", { priceMicros, summary }),
-  publishListing: (id: string) => call<Listing>("POST", P(id) + "/listing/publish", {}),
+  saveListing: (id: string, draft: ListingDraft) => call<Listing>("PUT", P(id) + "/listing", draft),
+  publishListing: (id: string, digest: string) => call<Listing>("POST", P(id) + "/listing/publish", { digest }),
   unpublishListing: (id: string) => call<Listing>("POST", P(id) + "/listing/unpublish", {}),
 
   methodology: (id: string) => call<Methodology>("GET", P(id) + "/methodology"),

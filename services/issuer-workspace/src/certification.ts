@@ -955,13 +955,19 @@ export class Certification {
   listingReview(projectId: string, digest: string) {
     const row = this.reviewRow(projectId, digest);
     const status = this.reviewStatus(row);
-    const accreditationUid = this.accreditationState(row) === "valid" ? row?.accreditationUid ?? null : null;
+    const accreditationState = this.accreditationState(row);
+    const accreditationUid = accreditationState === "valid" ? row?.accreditationUid ?? null : null;
+    const master = this.masterRow(projectId, digest);
+    const issued = master?.status === "issued" ? master : null;
     return {
       storedStatus: row?.status ?? null,
       canPublish: status === "submitted" || status === "needs_reconciliation" || status === "accredited",
       hidden: status === "returned" || status === "rejected",
       accreditationUid,
-      masterCertificateUid: accreditationUid ? this.masterRow(projectId, digest)?.uid ?? null : null,
+      accreditationState,
+      masterCertificateUid: issued?.uid ?? null,
+      masterFields: issued ? parse<MasterRequest>(issued.request).fields : null,
+      acceptsApplications: !!accreditationUid && !!issued && this.masterRecordState(issued) === "valid",
     };
   }
 

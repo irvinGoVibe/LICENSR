@@ -10,6 +10,8 @@ export interface HolderCertificate {
 /** Lists agent certificates by recipient (EAS itself cannot list by recipient). Throws IndexerError. */
 export type HolderIndexer = (recipient: string, options?: { all?: boolean }) => Promise<HolderCertificate[]>;
 export type IssuerIndexer = (attester: string) => Promise<HolderCertificate[]>;
+export type MasterCertificateIndexer = (masterUid: string, attester: string, after?: string) =>
+  Promise<{ uids: string[]; next: string | null }>;
 
 export class IndexerError extends Error {}
 
@@ -43,6 +45,33 @@ export function easIssuerIndexer(schemaUids: string[], url = BASE_EAS_GRAPHQL, f
     { schemaId: { in: schemaUids }, attester: { equals: getAddress(attester.toLowerCase()) } },
     true, url, fetchFn,
   );
+}
+
+export function easMasterCertificateIndexer(
+  agentSchemaUid: string, url = BASE_EAS_GRAPHQL, fetchFn: typeof fetch = fetch,
+): MasterCertificateIndexer {
+  return async (masterUid, attester, after) => {
+    const where = {
+      schemaId: { equals: agentSchemaUid }, refUID: { equals: masterUid },
+      attester: { equals: getAddress(attester.toLowerCase()) }, ...(after ? { id: { gt: after } } : {}),
+    };
+    const response = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: 'query($where: AttestationWhereInput!){ attestations(where:$where, orderBy:[{id:asc}], take:51){ id } }',
+        variables: { where },
+      }),
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    const result = await response?.json().catch(() => null);
+    const rows: { id: string }[] = result?.data?.attestations;
+    if (!response?.ok || result.errors || !Array.isArray(rows) || rows.length > 51 ||
+        !rows.every(row => /^0x[0-9a-f]{64}$/i.test(row?.id))) {
+      throw new IndexerError('EAS indexer did not answer');
+    }
+    return { uids: rows.slice(0, 50).map(row => row.id), next: rows.length > 50 ? rows[49].id : null };
+  };
 }
 
 async function listAttestations(where: object, all: boolean, url: string, fetchFn: typeof fetch): Promise<HolderCertificate[]> {

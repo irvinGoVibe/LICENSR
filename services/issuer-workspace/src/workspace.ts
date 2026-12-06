@@ -89,11 +89,12 @@ export interface WorkspaceOptions {
 }
 
 type Receipt = { id: string; projectId: string; digest: string; submittedAt: string };
-type ListingRow = {
+type ListingText = { publicTitle: string | null; purpose: string | null; requirements: string | null };
+type ListingRow = ListingText & {
   priceMicros: number; summary: string; publishedAt: string | null; updatedAt: string; packageDigest: string | null;
 };
 type PublishedListingRow = ListingRow & {
-  id: string; name: string; template: Template; issuerAddress: string; issuerName: string | null;
+  id: string; versionId: string; revision: number; name: string; template: Template; issuerAddress: string; issuerName: string | null;
   publishedAt: string; packageDigest: string;
 };
 
@@ -107,7 +108,7 @@ const runColumns = `id, revision, request_hash AS requestHash, input_hash AS inp
   budget_micros AS budgetMicros, reserved_micros AS reservedMicros, held_cells AS heldCells, spent_micros AS spentMicros,
   result, matches, error, created_at AS createdAt, completed_at AS completedAt`;
 const listingColumns = `l.price_micros AS priceMicros, l.summary, l.published_at AS publishedAt,
-  l.updated_at AS updatedAt, l.package_digest AS packageDigest`;
+  l.updated_at AS updatedAt, l.package_digest AS packageDigest, l.public_title AS publicTitle, l.purpose, l.requirements`;
 const submittedPackage = `SELECT p.digest FROM package p JOIN step_state s
   ON s.project_id = p.project_id AND s.revision = p.revision
   WHERE p.project_id = ? AND s.step = 'submitted' AND p.receipt IS NOT NULL
@@ -998,11 +999,30 @@ export class Workspace {
     return this.get<{ digest: string }>(submittedPackage, projectId)?.digest ?? null;
   }
 
-  updateListing(projectId: string, priceMicros: number, summary: string) {
-    this.execute(`INSERT INTO listing (project_id, price_micros, summary, updated_at) VALUES (?, ?, ?, ?)
+  submittedListingVersions(projectId: string) {
+    return this.all<{ digest: string; revision: number; versionId: string | null }>(`
+      SELECT p.digest, p.revision, v.id AS versionId FROM package p
+      LEFT JOIN listing_publication v ON v.project_id = p.project_id AND v.package_digest = p.digest
+      WHERE p.project_id = ? AND p.receipt IS NOT NULL ORDER BY p.revision DESC, p.rowid DESC`, projectId);
+  }
+
+  listingAssessmentVersion(projectId: string, revision: number) {
+    const version = this.version(projectId, revision);
+    const { assessmentId, assessmentVersion } = version.assessmentText
+      ? parse<Snapshot>(version.assessmentText).standParameters
+      : version.standParameters;
+    return { assessmentId, assessmentVersion };
+  }
+
+  updateListing(projectId: string, priceMicros: number, summary: string, text: ListingText = {
+    publicTitle: null, purpose: null, requirements: null,
+  }) {
+    this.execute(`INSERT INTO listing (project_id, price_micros, summary, public_title, purpose, requirements, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (project_id) DO UPDATE SET price_micros = excluded.price_micros,
-        summary = excluded.summary, updated_at = excluded.updated_at`,
-    projectId, priceMicros, summary, now());
+        summary = excluded.summary, public_title = excluded.public_title, purpose = excluded.purpose,
+        requirements = excluded.requirements, updated_at = excluded.updated_at`,
+    projectId, priceMicros, summary, text.publicTitle, text.purpose, text.requirements, now());
   }
 
   publishListing(projectId: string, digest: string, reviewStatus?: string | null) {
@@ -1011,12 +1031,25 @@ export class Workspace {
     const reviewGuard = reviewStatus === undefined ? "" : `AND (
       SELECT status FROM package_review WHERE project_id = listing.project_id AND digest = submitted.digest
     ) IS ?`;
-    const result = this.execute(`UPDATE listing SET package_digest = submitted.digest,
-        published_at = CASE WHEN package_digest = submitted.digest THEN published_at ELSE ? END, updated_at = ?
-      FROM (${submittedPackage}) submitted
-      WHERE project_id = ? AND submitted.digest = ? ${reviewGuard}`,
-    timestamp, timestamp, projectId, projectId, digest, ...(reviewStatus === undefined ? [] : [reviewStatus]));
-    if (!result.changes) conflict("listing_not_ready", "The submitted package or its review status changed");
+    this.write(() => {
+      const result = this.execute(`UPDATE listing SET package_digest = submitted.digest,
+          published_at = CASE WHEN package_digest = submitted.digest THEN published_at ELSE ? END, updated_at = ?
+        FROM (SELECT digest FROM package WHERE project_id = ? AND digest = ? AND receipt IS NOT NULL) submitted
+        WHERE project_id = ? ${reviewGuard}`,
+      timestamp, timestamp, projectId, digest, projectId, ...(reviewStatus === undefined ? [] : [reviewStatus]));
+      if (!result.changes) conflict("listing_not_ready", "The submitted package or its review status changed");
+      this.execute(`INSERT INTO listing_publication (id, project_id, package_digest, title, summary, price_micros,
+          purpose, requirements, issuer_name, published_at, updated_at)
+        SELECT lower(hex(randomblob(16))), l.project_id, l.package_digest, COALESCE(l.public_title, p.name),
+          l.summary, l.price_micros, l.purpose, l.requirements, NULLIF(json_extract(i.profile, '$.name'), ''),
+          l.published_at, l.updated_at
+        FROM listing l JOIN project p ON p.id = l.project_id JOIN issuer i ON i.address = p.issuer_address
+        WHERE l.project_id = ?
+        ON CONFLICT (project_id, package_digest) DO UPDATE SET
+          title = excluded.title, summary = excluded.summary, price_micros = excluded.price_micros,
+          purpose = excluded.purpose, requirements = excluded.requirements, issuer_name = excluded.issuer_name,
+          updated_at = excluded.updated_at`, projectId);
+    });
   }
 
   unpublishListing(projectId: string) {
@@ -1024,12 +1057,19 @@ export class Workspace {
       WHERE project_id = ? AND published_at IS NOT NULL`, now(), projectId);
   }
 
-  publishedListings(projectId?: string) {
-    return this.all<PublishedListingRow>(`SELECT p.id, p.name, p.template, p.issuer_address AS issuerAddress,
-        NULLIF(json_extract(i.profile, '$.name'), '') AS issuerName, ${listingColumns}
-      FROM listing l JOIN project p ON p.id = l.project_id JOIN issuer i ON i.address = p.issuer_address
-      WHERE l.published_at IS NOT NULL ${projectId === undefined ? "" : "AND p.id = ?"}
-      ORDER BY l.published_at DESC, p.id`, ...(projectId === undefined ? [] : [projectId]));
+  publishedListings(projectId?: string, versionId?: string) {
+    return this.all<PublishedListingRow>(`SELECT p.id, v.id AS versionId, k.revision, v.title AS name,
+        v.title AS publicTitle, p.template, p.issuer_address AS issuerAddress, v.issuer_name AS issuerName,
+        v.price_micros AS priceMicros, v.summary, v.purpose, v.requirements,
+        v.published_at AS publishedAt, v.updated_at AS updatedAt, v.package_digest AS packageDigest
+      FROM listing l JOIN project p ON p.id = l.project_id
+      JOIN listing_publication v ON v.project_id = l.project_id
+      JOIN package k ON k.project_id = v.project_id AND k.digest = v.package_digest
+      WHERE l.published_at IS NOT NULL
+        AND ${versionId === undefined ? "v.package_digest = l.package_digest" : "v.id = ?"}
+        ${projectId === undefined ? "" : "AND p.id = ?"}
+      ORDER BY l.published_at DESC, p.id`,
+    ...(versionId === undefined ? [] : [versionId]), ...(projectId === undefined ? [] : [projectId]));
   }
 
   receipt(projectId: string, digest: string) {
