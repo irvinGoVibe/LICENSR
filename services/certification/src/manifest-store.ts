@@ -17,6 +17,34 @@ export interface ManifestStores {
 
 export const publishedManifestPath = (digest: string) => `manifests/${digest.toLowerCase()}.json`;
 
+export function publicBlobReader(origin: string): ObjectStore {
+  const base = new URL(origin);
+  if (base.protocol !== 'https:' || base.href !== `${base.origin}/`)
+    throw new Error('CERTIFICATION_PUBLIC_BLOB_URL must be an HTTPS origin');
+
+  function readOnly(): never {
+    throw new ManifestStoreError('The public manifest store is read-only');
+  }
+
+  return {
+    async read(path) {
+      try {
+        const url = new URL(base);
+        url.pathname = path;
+        const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5_000) });
+        if (response.status === 404) return null;
+        if (response.ok) return await response.text();
+      } catch {
+        // Keep the storage endpoint out of the API response.
+      }
+      throw new ManifestStoreError('The public manifest store cannot be read');
+    },
+    async create() { return readOnly(); },
+    async remove() { return readOnly(); },
+    async *paths() { readOnly(); },
+  };
+}
+
 export function blobStore(access: 'private' | 'public', token: string | undefined): ObjectStore {
   function credentials() {
     if (!token) throw new ManifestStoreError(`The ${access} manifest store is not configured`);

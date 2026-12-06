@@ -2,7 +2,7 @@ import {
   Contract, JsonRpcProvider, Signature, Wallet, ZeroHash, getAddress, isError,
   keccak256, toUtf8Bytes, verifyTypedData, type BaseWallet, type ContractTransactionResponse,
 } from 'ethers';
-import { BASE, type EnvConfig } from './config.js';
+import { BASE } from './config.js';
 import { ChainError } from './eas.js';
 import { canonicalJson } from './schemas.js';
 
@@ -168,11 +168,16 @@ async function confirm(tx: ContractTransactionResponse) {
 }
 
 /** ERC-8004 registries on Base mainnet; an RPC of another chain fails the provider's network check. */
-export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: Pick<EnvConfig, 'rpcUrl' | 'licensrPrivateKey'>): AgentRegistry {
+export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: { rpcUrl: string; licensrPrivateKey?: string }): AgentRegistry {
   const provider = new JsonRpcProvider(rpcUrl, Number(BASE.chainId));
-  const wallet = new Wallet(licensrPrivateKey, provider);
-  const identity = new Contract(IDENTITY_REGISTRY, IDENTITY_ABI, wallet);
-  const reputation = new Contract(REPUTATION_REGISTRY, REPUTATION_ABI, wallet);
+  const wallet = licensrPrivateKey ? new Wallet(licensrPrivateKey, provider) : undefined;
+  const identity = new Contract(IDENTITY_REGISTRY, IDENTITY_ABI, wallet ?? provider);
+  const reputation = new Contract(REPUTATION_REGISTRY, REPUTATION_ABI, wallet ?? provider);
+
+  function signerAddress() {
+    if (!wallet) throw new ChainError('ERC-8004 signing is disabled');
+    return wallet.address;
+  }
 
   return {
     balanceOf: (owner) => registryCall(() => identity.balanceOf(getAddress(owner.toLowerCase()))),
@@ -196,13 +201,13 @@ export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: Pick<EnvConfi
     }),
     setAgentURI: (tokenId, uri) => registryCall(async () => (await confirm(await identity.setAgentURI(tokenId, uri))).hash),
     transfer: (tokenId, to) => registryCall(async () => (
-      await confirm(await identity.transferFrom(wallet.address, getAddress(to.toLowerCase()), tokenId))
+      await confirm(await identity.transferFrom(signerAddress(), getAddress(to.toLowerCase()), tokenId))
     ).hash),
     certify: (tokenId, uid, verifyUrl) => registryCall(async () => (
       await confirm(await reputation.giveFeedback(tokenId, 100, 0, CERTIFICATION_TAG, uid, '', verifyUrl, ZeroHash))
     ).hash),
     revokeCertification: (tokenId, uid) => registryCall(async () => {
-      const { feedbackIndexes } = await reputation.readAllFeedback(tokenId, [wallet.address], CERTIFICATION_TAG, uid, false);
+      const { feedbackIndexes } = await reputation.readAllFeedback(tokenId, [signerAddress()], CERTIFICATION_TAG, uid, false);
       let txHash: string | null = null;
       for (const index of feedbackIndexes) {
         txHash = (await confirm(await reputation.revokeFeedback(tokenId, index))).hash;

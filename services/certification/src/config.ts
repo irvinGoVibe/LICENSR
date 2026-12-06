@@ -23,13 +23,16 @@ export interface AppConfig {
   receiptEpochSeconds?: number;
 }
 
-export interface EnvConfig extends AppConfig {
+export interface RuntimeConfig extends AppConfig {
   publicUrl: string;
   rpcUrl: string;
   easAddress: string;
-  licensrPrivateKey: string;
   receiptAcceptors: string[];
   receiptEpochSeconds: number;
+}
+
+export interface EnvConfig extends RuntimeConfig {
+  licensrPrivateKey: string;
 }
 
 /** Base mainnet: the only network of the service — see internal/wiki/architecture/contracts/eas-schemas.md */
@@ -87,14 +90,12 @@ function positiveInteger(name: string, env: NodeJS.ProcessEnv, fallback: number)
   return n;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
-  const licensrPrivateKey = requirePrivateKey('LICENSR_PRIVATE_KEY', env);
+function loadRuntimeConfig(env: NodeJS.ProcessEnv, licensrAddress: string, adminToken: string): RuntimeConfig {
   return {
     rpcUrl: env.RPC_URL || BASE.rpcUrl,
     easAddress: env.EAS_ADDRESS || BASE.easAddress,
-    licensrPrivateKey,
-    licensrAddress: new Wallet(licensrPrivateKey).address,
-    adminToken: requireEnv('ADMIN_TOKEN', env),
+    licensrAddress,
+    adminToken,
     publicUrl: env.PUBLIC_URL || DEFAULT_PUBLIC_URL,
     schemaUids: {
       accreditation: requireEnv('SCHEMA_UID_ACCREDITATION', env).toLowerCase(),
@@ -107,4 +108,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
     receiptAcceptors: addressList('RECEIPT_ACCEPTORS', env),
     receiptEpochSeconds: positiveInteger('RECEIPT_EPOCH_SECONDS', env, DEFAULT_RECEIPT_EPOCH_SECONDS),
   };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
+  const licensrPrivateKey = requirePrivateKey('LICENSR_PRIVATE_KEY', env);
+  return {
+    ...loadRuntimeConfig(env, new Wallet(licensrPrivateKey).address, requireEnv('ADMIN_TOKEN', env)),
+    licensrPrivateKey,
+  };
+}
+
+export function loadReadOnlyConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
+  const attester = requireEnv('LICENSR_ATTESTER', env).trim();
+  if (!isAddress(attester)) throw new Error('LICENSR_ATTESTER must be an Ethereum address');
+  return loadRuntimeConfig(env, attester, '');
 }

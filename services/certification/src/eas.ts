@@ -96,12 +96,17 @@ async function wrap<T>(fn: () => Promise<T>): Promise<T> {
 const CONFIRMATIONS = 3;
 
 /** EAS on Base mainnet. The provider expects chain 8453 and refuses to read or sign on an RPC of another chain. */
-export function createEasChain(opts: { rpcUrl: string; easAddress: string; privateKey: string }): Chain {
+export function createEasChain(opts: { rpcUrl: string; easAddress: string; privateKey?: string }): Chain {
   const provider = new JsonRpcProvider(opts.rpcUrl, Number(BASE.chainId));
-  const wallet = new Wallet(opts.privateKey, provider);
+  const wallet = opts.privateKey ? new Wallet(opts.privateKey, provider) : undefined;
   const eas = new EAS(opts.easAddress);
-  eas.connect(wallet);
+  eas.connect(wallet ?? provider);
   let delegated: Promise<Delegated> | undefined;
+
+  function signer() {
+    if (!wallet) throw new ChainError('EAS signing is disabled');
+    return wallet;
+  }
 
   const delegatedTransaction = (p: AttestParams, attester: string, signature: Signature, deadline: bigint) =>
     eas.attestByDelegation({ schema: p.schema, data: { ...p, revocable: true, value: 0n }, attester, signature, deadline });
@@ -169,12 +174,14 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
       }),
     prepareAttestation: (p, attester, signature, deadline) =>
       wrap(async () => {
+        const wallet = signer();
         const request = await delegatedTransaction(p, attester, signature, deadline);
         const raw = await wallet.signTransaction(await wallet.populateTransaction(request.data));
         return { raw, txHash: Transaction.from(raw).hash! };
       }),
     advanceAttestation: (tx, deadline, wait) =>
       wrap(async () => {
+        const wallet = signer();
         const signed = Transaction.from(tx.raw);
         if (signed.hash !== tx.txHash || signed.from !== wallet.address)
           throw new Error('Stored attestation transaction does not match the relayer');
