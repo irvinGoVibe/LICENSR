@@ -217,3 +217,18 @@
 .onchain-evidence p { margin: 8px 0; }
 .onchain-evidence summary { cursor: pointer; }
 .onchain-operation { padding: 8px 0; border-bottom: 1px solid var(--line, #777); }
+
+/* ---------- Витрина: price and summary of the site listing ---------- */
+.live-studio .lprice { margin: 10px 0 0; font-size: 15px; }
+.live-studio .lprice b { font-family: var(--mono); font-weight: 600; }
+.live-studio .lsummary { margin: 6px 0 8px; color: var(--ink-2); overflow-wrap: anywhere; }
+.live-studio .llisting .lsummary { margin-bottom: 0; }
+.live-studio .lprice-in { display: flex; align-items: center; gap: 8px; }
+.live-studio .lprice-in .ctl { flex: 1; min-width: 0; }
+.live-studio .lcount { display: flex; justify-content: space-between; gap: 8px; }
+.live-studio .lcount > :last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.live-studio .lerr { color: var(--mismatch-text); }
+.live-studio .llisting-form .ctl[aria-invalid="true"] { border-color: var(--mismatch-text); }
+/* Seven tabs do not fit one row of the right panel: two rows, 4 + 3, at every width */
+.live-studio .r-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: auto; align-items: stretch; }
+.live-studio .r-tabs button { margin: 0; }

@@ -7,6 +7,7 @@ import { reasonRu, STEPS, STEP_LABEL, STEP_QUESTION, shortHex, type Profile } fr
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { CountersView, DocsPanel, LiveCardView, MasterView, RulesView, RunsList, StepView, VersionsPanel } from "@/components/live/LiveCards";
 import { WalletSignIn } from "@/components/auth/SignIn";
+import { ListingPanel } from "@/components/live/ListingPanel";
 
 const LOGIN = "/login?next=/studio";
 
@@ -171,11 +172,11 @@ function Chat({ onLeft, onRight, left, right }: { onLeft: () => void; onRight: (
   });
   const cardKey = (m: (typeof msgs)[number]) => m.card && (m.card.k === "proposal" || m.card.k === "run" ? `${m.card.k}:${m.card.id}` : m.card.k);
   const latest = new Map(msgs.filter((m) => m.card).map((m) => [cardKey(m), m.id]));
-  const repeated = (m: (typeof msgs)[number]) => m.card && ["docs", "rules", "master", "versions", "counters", "runs", "proposal", "run"].includes(m.card.k) && latest.get(cardKey(m)) !== m.id;
+  const repeated = (m: (typeof msgs)[number]) => m.card && ["docs", "rules", "master", "listing", "versions", "counters", "runs", "proposal", "run"].includes(m.card.k) && latest.get(cardKey(m)) !== m.id;
   const step = b?.step;
   const chips = !step ? [] : [
     step.nextStep ? "дальше" : step.step === "run" ? "запустить прогон" : step.step === "verified_package" ? "подать" : step.step === "sources" ? "решение: " : step.step === "submitted" ? "master" : "проверь шаг",
-    "проверь шаг", "правила", "документы", "версии", "квота",
+    "проверь шаг", ...(step.step === "submitted" ? ["витрина"] : []), "правила", "документы", "версии", "квота",
   ].filter((v, i, a) => a.indexOf(v) === i);
   const go = (t: string) => { if (busy) return; if (t.endsWith(": ")) { setText(t); return; } void act.send(t); };
   const submit = () => { const t = text.trim(); if (!t || busy) return; setText(""); void act.send(t); };
@@ -218,7 +219,7 @@ function Chat({ onLeft, onRight, left, right }: { onLeft: () => void; onRight: (
 
 // ---------- 3. Right ----------
 
-type Tab = "step" | "rules" | "docs" | "versions" | "submit" | "mcp";
+type Tab = "step" | "rules" | "docs" | "versions" | "submit" | "listing" | "mcp";
 
 type Client = "claude" | "chatgpt" | "cursor" | "copilot" | "code";
 const CLIENTS: [Client, string][] = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["copilot", "Copilot в VS Code"], ["cursor", "Cursor"], ["code", "Claude Code"]];
@@ -264,7 +265,7 @@ function ConnectorPanel() {
 function Right({ onClose }: { onClose: () => void }) {
   const { b, act, busy } = useLive();
   const [tab, setTab] = useState<Tab>("step");
-  const tabs: [Tab, string][] = [["step", "Шаг"], ["rules", "Правила"], ["docs", "Файлы"], ["versions", "Редакции"], ["submit", "Выпуск"], ["mcp", "Ассистенты"]];
+  const tabs: [Tab, string][] = [["step", "Шаг"], ["rules", "Правила"], ["docs", "Файлы"], ["versions", "Редакции"], ["submit", "Выпуск"], ["listing", "Витрина"], ["mcp", "Ассистенты"]];
   const step = b?.step;
   const idx = step ? STEPS.indexOf(step.step) : -1;
   const action = !step ? null
@@ -298,7 +299,7 @@ function Right({ onClose }: { onClose: () => void }) {
             {step && step.step !== "submitted" && step.step !== "verified_package" && <StepView check={step} />}
             <MasterView />
           </>
-        ) : <ConnectorPanel />}
+        ) : tab === "listing" ? <ListingPanel key={b.project.id} /> : <ConnectorPanel />}
       </div>
     </aside>
   );

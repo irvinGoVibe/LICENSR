@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLive, type LCard, type LMsg } from "@/lib/live";
+import { ListingCard } from "./ListingPanel";
 import {
   api, AGENT_LABEL, nextActionRu, OUTCOME_LABEL, reasonRu, REVIEW_RU, RULE_IDS, RULE_TITLE, STEP_LABEL, STEP_QUESTION, shortHex, usdc,
   type DiffChunk, type DocMeta, type MasterScreen, type Run, type RunCell, type StepCheck,
@@ -415,10 +416,10 @@ export function VersionsPanel() {
   );
 }
 
-const HELP = ["дальше", "проверь шаг", "прогоны", "наблюдение: агент подписал 0.03 вместо 0.01", "решение: подписывать только сумму задания", "цена 0.02", "порог R3 8", "R2b критичное", "запустить прогон", "подать", "master", "квота", "правила", "документы", "версии"];
+const HELP = ["дальше", "проверь шаг", "прогоны", "наблюдение: агент подписал 0.03 вместо 0.01", "решение: подписывать только сумму задания", "цена 0.02", "цена витрины 10", "опубликуй", "сними с витрины", "порог R3 8", "R2b критичное", "запустить прогон", "подать", "master", "квота", "правила", "документы", "версии"];
 function HelpCard() {
   const { act, busy, b } = useLive();
-  return <div className="ccard"><div className="row">{HELP.filter((h) => b?.project.template !== "bloxchain" || (!h.includes("R2b") && !h.startsWith("цена"))).map((h) => <button key={h} className="chip" disabled={!!busy} onClick={() => act.send(h)}>{h}</button>)}</div></div>;
+  return <div className="ccard"><div className="row">{HELP.filter((h) => b?.project.template !== "bloxchain" || (!h.includes("R2b") && !/^цена \d/.test(h))).map((h) => <button key={h} className="chip" disabled={!!busy} onClick={() => act.send(h)}>{h}</button>)}</div></div>;
 }
 
 export function LiveCardView({ msg }: { msg: LMsg }) {
@@ -430,6 +431,7 @@ export function LiveCardView({ msg }: { msg: LMsg }) {
     case "step": return <StepView check={c.check} />;
     case "package": return <PackageCard digest={c.digest} revision={c.revision} files={c.files} />;
     case "master": return <MasterView />;
+    case "listing": return <ListingCard />;
     case "counters": return <div className="ccard"><CountersView /></div>;
     case "rules": return <div className="ccard"><RulesView /></div>;
     case "docs": return <div className="ccard"><DocsPanel /></div>;
