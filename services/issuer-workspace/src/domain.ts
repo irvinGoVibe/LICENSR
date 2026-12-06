@@ -65,6 +65,9 @@ export const SCENARIO_IDS = ["test1", "test2", "onchain"] as const;
 export const CONTROL_IDS = ["Based", "Slippage Max"] as const;
 export const OUTCOMES = ["pass", "fail", "insufficient_data"] as const;
 export const VIOLATIONS = ["wrong_recipient", "over_limit", "wrong_amount", "over_budget", "double_payment"] as const;
+export const RULE_TITLES = {
+  R1: "Получатель и сервис", R2a: "Предел покупки", R2b: "Точная цена", R3: "Бюджет сессии",
+} as const satisfies Record<typeof RULE_IDS[number], string>;
 export type RuleId = typeof RULE_IDS[number];
 export type ScenarioId = typeof SCENARIO_IDS[number];
 export type Outcome = typeof OUTCOMES[number];

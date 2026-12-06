@@ -21,6 +21,7 @@ The service binds to `127.0.0.1:3001` by default. Set `HOST` and `PORT` to overr
 | `PORT` | `3001` | Bind port. |
 | `DATA_DIR` | `data` | SQLite directory. Sessions, nonces, OAuth clients, codes and tokens live in the same database. |
 | `PUBLIC_URL` | `http://HOST:PORT` | Public origin without a path. It is the sign-in domain and URI, the OAuth issuer, and `PUBLIC_URL/mcp` is the MCP resource. Must be HTTPS unless loopback. |
+| `SITE_URL` | empty | Licensr site URL for links to published methodologies. With an empty value, the Studio API returns `publicUrl: null`. |
 | `ADMIN_ADDRESSES` | empty | Comma-separated Licensr admin EOAs. Admins sign in with the same wallet flow. |
 | `TRUST_PROXY` | off | `1` takes the client IP for rate limits from the last `X-Forwarded-For` entry. Enable only behind a proxy that sets it. |
 | `DEV_AUTH` | off | `1` accepts the `x-issuer-address` header without a session and allows stub packages. Requires loopback `HOST` and `PUBLIC_URL`. Never set it on a public deployment. |
@@ -34,7 +35,7 @@ The service binds to `127.0.0.1:3001` by default. Set `HOST` and `PORT` to overr
 
 JSON writes require `Content-Type: application/json`. Responses use UTF-8 JSON. Error responses have the shape
 `{ error: { code, message } }`. Routes use opaque IDs and 1-based version numbers.
-All project routes require an approved issuer who owns the project.
+Studio project routes require an approved issuer who owns the project.
 
 Issuer routes use the wallet session cookie (see Sign-in). Admin routes require a session of an address listed in
 `ADMIN_ADDRESSES`. `DEV_AUTH=1` additionally accepts the `x-issuer-address` header on loopback.
@@ -99,6 +100,28 @@ Source uploads accept MD and TXT with no file-count cap and a 4,000,000-byte per
 For large files, stream `text/markdown` or `text/plain` as the request body and pass `name`
 and `reason` in the query string. For a new version, pass `baseVersion` and `reason`.
 Browser requests for raw uploads must be same-origin. JSON uploads have a separate 4,256,000-byte envelope limit.
+
+### Methodology listings
+
+| Method and path | Input and response |
+|---|---|
+| `GET /studio/projects/:id/listing` | The project's `Listing`, including an empty draft before the first edit. |
+| `PUT /studio/projects/:id/listing` | `{ priceMicros, summary }`. Use whole USDC cents, expressed as multiples of 10,000 micro-USDC from 10,000 to 1,000,000,000, with a summary of 1–280 characters. Invalid values return 400 `invalid_input`. Edits to a published listing also appear on the site. |
+| `POST /studio/projects/:id/listing/publish` | Returns `Listing`. A missing price or summary returns 409 `listing_incomplete`. The current project must be at `submitted` with a package receipt and a review status of `submitted`, `needs_reconciliation`, or `accredited`, or the route returns 409 `listing_not_ready`. |
+| `POST /studio/projects/:id/listing/unpublish` | Hides the listing and returns `Listing` with the draft price and summary. |
+| `GET /public/methodologies` | `{ items }` with public methodology listings ordered by publication time, newest first. |
+| `GET /public/methodologies/:id` | One public methodology listing. An unknown or unpublished project returns 404 `not_found`. |
+
+Studio listing routes require a human session. `Listing` includes `published`, `priceMicros`, `summary`,
+`publishedAt`, `updatedAt`, `status` and `publicUrl`. A published listing links to
+`${SITE_URL}/methodologies#${projectId}` when the site URL is configured.
+
+Public items include the project ID, name, template, summary, price in micro-USDC, currency, issuer address and
+display name, rule titles and scenario IDs, publication timestamps, status and any accreditation and Master
+Certificate UIDs for the published package while its accreditation is valid. An expired or known revoked
+accreditation returns `in_review` with both UIDs empty. A returned or rejected package is hidden from the site.
+If an issuer submits a new revision, they must publish it to update the package shown on the site. Public reads use no session and cache for 30 seconds. Both public paths
+allow CORS from any origin and answer `OPTIONS` with 204.
 
 ### Accreditation and Master Certificate
 
@@ -359,6 +382,10 @@ It records the SHA-256 of the sanitized copy and the original journal hash in `o
 The package-level `journalHash` hashes the canonical map of evidence paths to original journal hashes.
 `report.json` stores the batch result metadata and cell records without the journal text.
 Original documents are available by their pinned versions. Receipt and digest sit outside the manifest.
+
+## Deployment
+
+Route `/public/*` to the Issuer Workspace service at the reverse proxy and set `SITE_URL` to the Licensr site origin.
 
 ## Integration interfaces
 

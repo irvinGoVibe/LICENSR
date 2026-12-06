@@ -173,6 +173,16 @@ describe("bloxchain template", () => {
     expect(await workspace.advanceStep(id, "run", revision)).toMatchObject({ step: "verified_package" });
     const pkg = await workspace.preparePackage(id, revision);
     expect(pkg.manifest.files.map(file => file.path)).toEqual(expect.arrayContaining(["assessment.json", "report.json", fullPort.journal!]));
+
+    workspace.submitPackage(id, pkg.digest);
+    const listing = `/studio/projects/${id}/listing`;
+    expect((await call(listing, "PUT", { priceMicros: 10_000, summary: "SpendGuard checks" })).status).toBe(200);
+    expect(await call(`${listing}/publish`, "POST")).toMatchObject({
+      status: 200, body: { published: true, publicUrl: null },
+    });
+    const published = await call(`/public/methodologies/${id}`);
+    expect(published.body).toMatchObject({ template: "bloxchain", scenarios: ["onchain"], status: "in_review" });
+    expect(published.body.rules.map((rule: { id: string }) => rule.id)).toEqual(["R1", "R2a", "R3"]);
   }, 60_000);
 });
 
@@ -344,6 +354,15 @@ describe("issuer limits", () => {
     legacy.close();
     const { workspace } = setup(stubStand, openDatabase(dir));
     expect(workspace.listProjects(issuer)).toEqual([expect.objectContaining({ id: "legacy-project", template: "x402" })]);
+    workspace.updateListing("legacy-project", 10_000_000, "Legacy methodology");
+    const reopened = openDatabase(dir);
+    try {
+      expect(new Workspace(reopened).listing("legacy-project")).toMatchObject({
+        priceMicros: 10_000_000, summary: "Legacy methodology", publishedAt: null,
+      });
+    } finally {
+      reopened.close();
+    }
     expect(workspace.createProject(issuer, "New", "bloxchain")).toMatchObject({ template: "bloxchain" });
     expect(() => workspace.db.query("UPDATE project SET template = 'ens' WHERE id = 'legacy-project'").run()).toThrow("CHECK constraint failed");
   });

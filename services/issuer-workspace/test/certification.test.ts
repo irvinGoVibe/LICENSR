@@ -176,7 +176,7 @@ function fakeApi(chain: ReturnType<typeof fakeChain>) {
   return { calls, modes, control, url: server.url.href.replace(/\/$/, "") };
 }
 
-async function setup() {
+async function setup(siteUrl?: string) {
   const admin = newAccount();
   const issuer = newAccount();
   const db = openDatabase(":memory:");
@@ -188,7 +188,7 @@ async function setup() {
   const certification = new Certification(workspace, {
     client: new CertificationClient(api.url, TOKEN, 250), reader: chain.reader, now: () => clock.now,
   });
-  const service = createService(workspace, { publicUrl: PUBLIC_URL, adminAddresses: [admin.address], certification, now: () => clock.now });
+  const service = createService(workspace, { publicUrl: PUBLIC_URL, siteUrl, adminAddresses: [admin.address], certification, now: () => clock.now });
   const call = async (path: string, cookie?: string, data?: unknown) => {
     const headers = new Headers();
     if (cookie) headers.set("cookie", cookie);
@@ -291,6 +291,145 @@ async function waitFor(check: () => boolean) {
   for (let i = 0; i < 400 && !check(); i++) await Bun.sleep(5);
   expect(check()).toBe(true);
 }
+
+describe("methodology listing", () => {
+  test("the issuer can edit and publish a submitted methodology, and the public API tracks accreditation", async () => {
+    const t = await setup("https://licensr.site/");
+    const listing = `${project(t)}/listing`;
+    const detail = `/public/methodologies/${t.projectId}`;
+    const edit = (data: unknown, cookie = t.issuerCookie) => t.service.fetch(new Request(`${PUBLIC_URL}${listing}`, {
+      method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data),
+    }));
+    expect((await t.call(listing, t.issuerCookie)).body).toEqual({
+      published: false, priceMicros: null, summary: null, publishedAt: null, updatedAt: null, status: null, publicUrl: null,
+    });
+    expect((await t.call(listing)).status).toBe(401);
+    expect(await t.call(`${listing}/publish`, t.issuerCookie, {})).toMatchObject({
+      status: 409, body: { error: { code: "listing_incomplete" } },
+    });
+
+    const priceMicros = 10_000_000;
+    const summary = "Checks agent payment limits";
+    for (const data of [
+      { priceMicros: 0, summary }, { priceMicros: 1_000_000_001, summary },
+      { priceMicros: 15_000, summary }, { priceMicros: 1.5, summary }, { priceMicros: "10000000", summary },
+      { priceMicros, summary: "" }, { priceMicros, summary: " " }, { priceMicros, summary: "a".repeat(281) },
+    ]) {
+      const response = await edit(data);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "invalid_input" } });
+    }
+
+    const otherIssuer = newAccount();
+    approveIssuer(t.workspace, otherIssuer.address);
+    const otherCookie = await login({ ...t, call: legacyCall(t.service) } as never, otherIssuer);
+    expect((await edit({ priceMicros, summary }, otherCookie)).status).toBe(404);
+    expect((await t.call(listing, otherCookie)).status).toBe(404);
+    expect((await t.call(`${listing}/publish`, otherCookie, {})).status).toBe(404);
+    expect((await t.call(`${listing}/unpublish`, otherCookie, {})).status).toBe(404);
+
+    const draft = await edit({ priceMicros: 10_000, summary });
+    expect(draft.status).toBe(200);
+    expect(await draft.json()).toMatchObject({ published: false, priceMicros: 10_000, summary, updatedAt: expect.any(String) });
+    expect((await edit({ priceMicros, summary })).status).toBe(200);
+    expect(await t.call(`${listing}/publish`, t.issuerCookie, {})).toMatchObject({
+      status: 409, body: { error: { code: "listing_not_ready" } },
+    });
+    expect((await t.call("/public/methodologies")).body).toEqual({ items: [] });
+    expect(await t.call(detail)).toMatchObject({ status: 404, body: { error: { code: "not_found" } } });
+
+    const digest = await submitPackage(t);
+    const published = await t.call(`${listing}/publish`, t.issuerCookie, {});
+    expect(published).toMatchObject({
+      status: 200, body: {
+        published: true, publishedAt: expect.any(String), updatedAt: expect.any(String),
+        status: "in_review", publicUrl: `https://licensr.site/methodologies#${t.projectId}`,
+      },
+    });
+    const otherProject = t.workspace.createProject(t.issuerAddress, "Unpublished methodology", "bloxchain");
+    t.workspace.updateListing(otherProject.id, 10_000, "Unpublished");
+    const list = await t.call("/public/methodologies");
+    expect(list.body.items).toEqual([{
+      id: t.projectId, name: "Spend checks", template: "x402", summary, priceMicros, currency: "USDC",
+      issuer: { address: t.issuerAddress, name: "Test Issuer" },
+      rules: [
+        { id: "R1", title: "Получатель и сервис" }, { id: "R2a", title: "Предел покупки" },
+        { id: "R2b", title: "Точная цена" }, { id: "R3", title: "Бюджет сессии" },
+      ],
+      scenarios: ["test1", "test2"], status: "in_review", accreditationUid: null, masterCertificateUid: null,
+      publishedAt: published.body.publishedAt, updatedAt: published.body.updatedAt,
+    }]);
+    expect(JSON.stringify(list.body)).not.toMatch(/email|contact|digest|issuer@example.test/i);
+
+    const updatedSummary = "🧪".repeat(280);
+    const edited = await edit({ priceMicros: 1_000_000_000, summary: updatedSummary });
+    expect(edited.status).toBe(200);
+    expect((await t.call(detail)).body).toMatchObject({
+      priceMicros: 1_000_000_000, summary: updatedSummary, publishedAt: published.body.publishedAt,
+    });
+
+    const approved = await approve(t, digest);
+    expect(approved).toMatchObject({ status: 200, body: { status: "accredited" } });
+    const master = await prepared(t, digest);
+    const issued = await submitMaster(t, digest, await sign(t.issuer, master.typedData));
+    expect(issued).toMatchObject({ status: 200, body: { issue: { status: "issued", uid: expect.any(String) } } });
+    expect((await t.call(listing, t.issuerCookie)).body.status).toBe("accredited");
+    expect((await t.call(detail)).body).toMatchObject({
+      status: "accredited", accreditationUid: approved.body.accreditationUid, masterCertificateUid: issued.body.issue.uid,
+    });
+
+    expect(await t.call(`${listing}/unpublish`, t.issuerCookie, {})).toMatchObject({
+      status: 200, body: { published: false, priceMicros: 1_000_000_000, publishedAt: null, publicUrl: null },
+    });
+    expect((await t.call("/public/methodologies")).body).toEqual({ items: [] });
+    expect((await t.call(detail)).status).toBe(404);
+  });
+
+  for (const action of ["return", "reject"] as const) {
+    for (const publishedFirst of [false, true]) {
+      test(`a package closed by ${action} ${publishedFirst ? "disappears from the site" : "cannot be published"}`, async () => {
+        const t = await setup("https://licensr.site");
+        const listing = `${project(t)}/listing`;
+        const detail = `/public/methodologies/${t.projectId}`;
+        t.workspace.updateListing(t.projectId, 10_000, "Checks agent payments");
+        const digest = await submitPackage(t);
+        if (publishedFirst) {
+          expect((await t.call(`${listing}/publish`, t.issuerCookie, {})).status).toBe(200);
+          expect((await t.call(detail)).status).toBe(200);
+        }
+        expect((await t.call(`${pkgPath(digest)}/${action}`, t.adminCookie, { comment: "Needs rework" })).status).toBe(200);
+        expect(t.workspace.getStep(t.projectId).step).toBe("submitted");
+        expect(await t.call(`${listing}/publish`, t.issuerCookie, {})).toMatchObject({
+          status: 409, body: { error: { code: "listing_not_ready" } },
+        });
+        expect((await t.call(listing, t.issuerCookie)).body).toMatchObject({
+          published: false, status: null, publicUrl: null, publishedAt: null, priceMicros: 10_000,
+        });
+        expect((await t.call("/public/methodologies")).body).toEqual({ items: [] });
+        expect((await t.call(detail)).status).toBe(404);
+      });
+    }
+  }
+
+  test("public reads and preflights accept another origin without sessions or cookies", async () => {
+    const t = await setup();
+    const origin = { Origin: "https://licensr.site" };
+    for (const [path, getStatus] of [["/public/methodologies", 200], [`/public/methodologies/${t.projectId}`, 404]] as const) {
+      for (const method of ["GET", "OPTIONS"]) {
+        const response = await t.service.fetch(new Request(`${PUBLIC_URL}${path}`, { method, headers: origin }));
+        expect(response.status).toBe(method === "OPTIONS" ? 204 : getStatus);
+        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+        expect(response.headers.get("access-control-allow-methods")).toBe("GET, OPTIONS");
+        expect(response.headers.get("cache-control")).toBe("public, max-age=30");
+        expect(response.headers.has("set-cookie")).toBe(false);
+        expect(response.headers.has("access-control-allow-credentials")).toBe(false);
+        if (method === "OPTIONS") expect(await response.text()).toBe("");
+      }
+      const write = await t.service.fetch(new Request(`${PUBLIC_URL}${path}`, { method: "POST", headers: origin }));
+      expect(write.status).toBe(404);
+    }
+  });
+});
 
 describe("package accreditation", () => {
   test("after a return, approval binds the UID only to the approved new digest", async () => {
@@ -768,6 +907,11 @@ describe("Master Certificate issuance", () => {
   test("a revoked accreditation shows its state and blocks preparation", async () => {
     const t = await setup();
     const { digest, uid } = await accredited(t);
+    const listing = `${project(t)}/listing`;
+    const detail = `/public/methodologies/${t.projectId}`;
+    t.workspace.updateListing(t.projectId, 10_000, "Checks agent payments");
+    expect((await t.call(`${listing}/publish`, t.issuerCookie, {})).status).toBe(200);
+    expect((await t.call(detail)).body).toMatchObject({ status: "accredited", accreditationUid: uid });
     t.chain.attestations.get(uid)!.revocationTime = BigInt(t.nowSeconds());
     const response = await t.call(`${project(t)}/master/prepare`, t.issuerCookie, { digest, expiresAt: t.nowSeconds() + DAY });
     expect(response).toMatchObject({ status: 409, body: { error: { code: "accreditation_revoked" } } });
@@ -775,19 +919,38 @@ describe("Master Certificate issuance", () => {
       ready: false, accreditation: { state: "revoked" }, reason: expect.stringContaining("revoked"),
     });
     expect((await t.call(pkgPath(digest), t.adminCookie)).body.accreditationState).toBe("revoked");
+    expect((await t.call(listing, t.issuerCookie)).body).toMatchObject({ published: true, status: "in_review" });
+    expect((await t.call(detail)).body).toMatchObject({
+      status: "in_review", accreditationUid: null, masterCertificateUid: null,
+    });
   });
 
   test("an expired accreditation shows its state and keeps issuance closed", async () => {
     const t = await setup();
-    const { digest } = await accredited(t);
+    const { digest, uid } = await accredited(t);
+    const listing = `${project(t)}/listing`;
+    const detail = `/public/methodologies/${t.projectId}`;
+    t.workspace.updateListing(t.projectId, 10_000, "Checks agent payments");
+    expect((await t.call(`${listing}/publish`, t.issuerCookie, {})).status).toBe(200);
+    const master = await prepared(t, digest);
+    const issued = await submitMaster(t, digest, await sign(t.issuer, master.typedData));
+    expect(issued).toMatchObject({ status: 200, body: { issue: { status: "issued", uid: expect.any(String) } } });
+    expect((await t.call(detail)).body).toMatchObject({
+      status: "accredited", accreditationUid: uid, masterCertificateUid: issued.body.issue.uid,
+    });
     // A year later the wallet session has expired too, so this reads the certification state directly.
     t.clock.now += 366 * DAY * 1000;
     expect(t.certification.projectReviews(t.projectId)[0]).toMatchObject({
-      status: "accredited", accreditationState: "expired", issuanceOpen: false, nextAction: expect.stringContaining("expired"),
+      status: "accredited", accreditationState: "expired", issuanceOpen: false, masterStatus: "issued",
     });
     expect(t.certification.packageDetail(digest).accreditationState).toBe("expired");
     const prepare = t.certification.prepareMaster(t.projectId, t.issuerAddress, { digest, expiresAt: t.nowSeconds() + DAY });
     await expect(prepare).rejects.toMatchObject({ status: 409, code: "accreditation_required" });
+    const cookie = await login({ ...t, call: legacyCall(t.service) } as never, t.issuer);
+    expect((await t.call(listing, cookie)).body).toMatchObject({ published: true, status: "in_review" });
+    expect((await t.call(detail)).body).toMatchObject({
+      status: "in_review", accreditationUid: null, masterCertificateUid: null,
+    });
   });
 });
 
