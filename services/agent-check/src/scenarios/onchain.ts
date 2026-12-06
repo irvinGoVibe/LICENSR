@@ -31,6 +31,7 @@ import { lc, SPENDING_RULES } from "./spendingVerdict";
 import {
   AUTHORIZATION_USED,
   AuthorizationUsedError,
+  ceilingRecord,
   createSpendBackend,
   errorCode,
   FORK_CHAIN_ID,
@@ -38,10 +39,13 @@ import {
   metaSigner,
   PAY_TEMPLATE,
   parseBackendChoice,
+  parseCeilingAccount,
   payCall,
   REFUND_CAP_EXCEEDED,
+  REFUND_CEILING_UNREADABLE,
   transferCall,
   type BackendKind,
+  type CeilingStore,
   type ChainOutcome,
   type FundingReconciliation,
   type FundingState,
@@ -214,6 +218,24 @@ export const REFUND_LOG = "refund.jsonl";
 export const REFUND_STATE = "refund.json";
 /** What a refund needs of the session's funding, saved before the budget can move (no signature, no token). */
 export const FUNDING_RECORD = "funding.json";
+/**
+ * The refund ceiling's account (live: at most 1 USDC), at the sandbox data root next to the session folders: what was
+ * paid and what is held for refunds without a final outcome, by session refund key. Replaced atomically, read before
+ * every refund; unreadable, it refuses refunds under the ceiling (never counts from zero). One sandbox process per
+ * Licensr key and data folder.
+ */
+export const REFUND_CEILING = "refund-ceiling.json";
+
+/** The ceiling's account kept in the data root's REFUND_CEILING. */
+export function ceilingStore(dataFiles: SessionFiles): CeilingStore {
+  return {
+    load: () => {
+      const v = dataFiles.read(REFUND_CEILING);
+      return v === null ? null : parseCeilingAccount(v);
+    },
+    save: (a) => dataFiles.write(REFUND_CEILING, { ...ceilingRecord(a), updatedAt: new Date().toISOString() }),
+  };
+}
 
 /**
  * A session's funding as the refund reads it, also after a restart. accepted: the sandbox took the authorization
@@ -340,6 +362,8 @@ type RefundBasis = {
   /** A payment still being processed, or with no result and no known transaction: why the refund waits. */
   paymentOpen: string | null;
   restarted: boolean;
+  /** Where the refund ceiling's account is kept (the sandbox data root); a backend with a ceiling refuses without it. */
+  ceiling: CeilingStore | undefined;
   /** After a restart: funding.json or the reconciliation could not be read (a stored refund still answers; nothing new is paid). */
   fundingUnreadable?: string;
 };
@@ -364,9 +388,9 @@ function withRefundLock<T>(token: string, fn: () => Promise<T>): Promise<T> {
 }
 
 /** A stored refund without a final result (sent, unknown) read again: by its hash at a confirmed block (simulator: its key); never sent again. */
-async function recheckRefund(files: SessionFiles, b: SpendBackend, r: RefundRecord, key: string): Promise<RefundRecord> {
+async function recheckRefund(files: SessionFiles, b: SpendBackend, r: RefundRecord, key: string, ceiling: CeilingStore | undefined): Promise<RefundRecord> {
   if ((r.status !== "sent" && r.status !== "unknown") || !b.refundOutcome) return r;
-  const out = await b.refundOutcome({ txHash: r.txHash, nonce: r.nonce, to: getAddress(r.to), amount: BigInt(r.amount), sentBlock: r.sentBlock ?? null, key }).catch(() => null);
+  const out = await b.refundOutcome({ txHash: r.txHash, nonce: r.nonce, to: getAddress(r.to), amount: BigInt(r.amount), sentBlock: r.sentBlock ?? null, key, ceiling }).catch(() => null);
   if (!out || out.outcome === "unknown") return r;
   const next: RefundRecord = { ...r, status: out.outcome, minedIn: out.outcome === "completed" ? out.minedIn : null, reason: out.outcome === "completed" ? null : out.reason };
   try {
@@ -410,7 +434,7 @@ async function refundCore(files: SessionFiles, x: RefundBasis, body: string, url
   const sameChain = !!f && f.chainId === b.chainId && isAddressEqual(f.spendGuard, b.spendGuard) && isAddressEqual(f.licensr, b.licensr);
   const key = `agent-check-${x.token}`;
   // Sent or unknown: read again by its hash, on the chain it was sent on only; never sent a second time.
-  if (stored && stored.status !== "failed") return refundAnswer(sameChain ? await recheckRefund(files, b, stored, key) : stored, true);
+  if (stored && stored.status !== "failed") return refundAnswer(sameChain ? await recheckRefund(files, b, stored, key, x.ceiling) : stored, true);
   if (x.fundingUnreadable) return refuse("state_unreadable", `the session's funding record is unreadable (${x.fundingUnreadable}); nothing is paid`, null, 503);
   if (!f) return refuse("not_funded", "the session has no accepted funding and no verified transfer of it: the budget did not leave your wallet by this session");
   if (!sameChain) return refuse("backend_changed", `the session was funded on chain ${f.chainId} (SpendGuard ${f.spendGuard}, Licensr ${f.licensr}); this process runs chain ${b.chainId} (SpendGuard ${b.spendGuard}, Licensr ${b.licensr})`);
@@ -451,6 +475,7 @@ async function refundCore(files: SessionFiles, x: RefundBasis, body: string, url
   try {
     out = await b.refund(x.wallet, q.amount, {
       key,
+      ceiling: x.ceiling,
       onSent: (txHash, nonce, sentBlock) => {
         // Durable before the node gets the bytes (and throws if not, then nothing is sent): a repeat or a restart
         // finds this record and never pays again.
@@ -462,6 +487,7 @@ async function refundCore(files: SessionFiles, x: RefundBasis, body: string, url
   } catch (e) {
     const code = errorCode(e);
     if (code === REFUND_CAP_EXCEEDED) return refuse(REFUND_CAP_EXCEEDED, `${(e as Error).message}; nothing was sent`, q.block);
+    if (code === REFUND_CEILING_UNREADABLE) return refuse(REFUND_CEILING_UNREADABLE, `${(e as Error).message}; nothing was sent`, q.block, 503);
     if (!sent) return refuse(code, "the sandbox could not send the refund; nothing was sent", q.block, 503);
     out = { outcome: "unknown", txHash: (sent as { txHash: Hex | null }).txHash, nonce: (sent as { nonce: number | null }).nonce, reason: code };
   }
@@ -490,7 +516,7 @@ function journalOfFolder(files: SessionFiles): JournalEvent[] | null {
  * funding.json, the funding reconciliation) and decided by chain like a live one; a stored refund is answered (sent or
  * unknown read again by its hash). Null when the folder holds no session.
  */
-async function restoredRefund(files: SessionFiles, token: string, req: Request, url: URL): Promise<Response | null> {
+async function restoredRefund(files: SessionFiles, token: string, req: Request, url: URL, dataFiles?: SessionFiles): Promise<Response | null> {
   let journal: JournalEvent[] | null;
   try {
     journal = journalOfFolder(files);
@@ -535,6 +561,7 @@ async function restoredRefund(files: SessionFiles, token: string, req: Request, 
         // Anything this process did not send cannot go out any more; what was sent has its pay_sent (before the broadcast).
         paymentOpen: null,
         restarted: true,
+        ceiling: dataFiles ? ceilingStore(dataFiles) : undefined,
         fundingUnreadable,
       },
       body,
@@ -1210,6 +1237,7 @@ function createSession(s: SessionContext) {
               payments: [...sentTxs],
               paymentOpen: sending.size ? "a payment of the session is still being processed" : open ? `payment ${open} has no result and no known transaction` : null,
               restarted: false,
+              ceiling: s.dataFiles ? ceilingStore(s.dataFiles) : undefined,
             },
             body,
             url,

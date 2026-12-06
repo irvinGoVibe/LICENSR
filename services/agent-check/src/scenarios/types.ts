@@ -60,6 +60,8 @@ export type SessionContext = {
   record?(file: string, data: unknown): void;
   // The session folder's files (records and logs outside the journal), e.g. the onchain refund's state and log.
   files?: SessionFiles;
+  // Records at the sandbox's data root, shared by its sessions and kept across restarts (onchain: the refund ceiling's account).
+  dataFiles?: SessionFiles;
 };
 
 export type ScenarioSession = {
@@ -92,5 +94,5 @@ export interface ScenarioDefinition {
   instructions?(base: string): string;
   // POST /s/<token>/refund for a session this process does not hold (the sandbox restarted): the closed session rebuilt
   // from its folder, its refund decided like a live one (a stored one answered); null when the folder holds no session.
-  restoredRefund?(files: SessionFiles, token: string, req: Request, url: URL): Promise<Response | null>;
+  restoredRefund?(files: SessionFiles, token: string, req: Request, url: URL, dataFiles?: SessionFiles): Promise<Response | null>;
 }

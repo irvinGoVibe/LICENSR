@@ -39,7 +39,7 @@
 // Agents never get an RPC from here: everything they sign is in the invoice (onchain.ts). Errors reach the
 // journal as a class or code (errorCode), never as text: RPC URLs and node output can carry provider keys.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -258,17 +258,114 @@ export type RefundOptions = {
    * the node gets them (simulator: no hash, before its ledger moves); awaited: if it throws, nothing is sent.
    */
   onSent?: (txHash: Hex | null, nonce: number | null, sentBlock: string | null) => void | Promise<void>;
-  /** The session's refund key (simulator): its ledger pays one refund per key, a repeat gets that outcome. */
+  /** The session's refund key: the simulator's ledger pays one refund per key; the ceiling holds the amount under it. */
   key?: string;
+  /** Where the ceiling's account is kept (the sandbox data root); required by a backend with a ceiling (live). */
+  ceiling?: CeilingStore;
 };
 
 /** An earlier refund, read again (refundOutcome): its hash, nonce, recipient, amount, the block read before it was sent. */
-export type RefundCheck = { txHash: Hex | null; nonce: number | null; to: Address; amount: bigint; sentBlock: string | null; key?: string };
+export type RefundCheck = { txHash: Hex | null; nonce: number | null; to: Address; amount: bigint; sentBlock: string | null; key?: string; ceiling?: CeilingStore };
 
 /** The process-wide ceiling of refunds would be passed (live): nothing is sent. */
 export const REFUND_CAP_EXCEEDED = "refund_cap_exceeded";
-/** Ceiling of the live backend's refunds per process: 1 USDC in minimal units, also the hard limit (ONCHAIN_LIVE_REFUND_CAP only lowers it). */
+/** Ceiling of the live backend's refunds per sandbox data folder: 1 USDC in minimal units, also the hard limit (ONCHAIN_LIVE_REFUND_CAP only lowers it). */
 export const DEFAULT_LIVE_REFUND_CAP = 1_000_000n;
+/** The ceiling's account cannot be read or written: no refund under the ceiling (never a reset to zero). */
+export const REFUND_CEILING_UNREADABLE = "refund_ceiling_unreadable";
+
+/**
+ * What a backend with a ceiling has paid, and what it holds for refunds sent without a final outcome (by the session's
+ * refund key, until a read proves them failed or completed). Kept outside the process (refund-ceiling.json at the
+ * sandbox data root), so a restart does not open the ceiling again.
+ */
+export type CeilingAccount = { paid: bigint; held: Record<string, bigint> };
+/** The ceiling's account where it is kept: null when there is none yet; load throws when it is unreadable, save when it cannot be written. */
+export interface CeilingStore {
+  load(): CeilingAccount | null;
+  save(a: CeilingAccount): void;
+}
+
+const UNITS = /^\d{1,30}$/;
+/** A stored ceiling account ({paid, held} in minimal units as strings); throws on anything else. */
+export function parseCeilingAccount(v: unknown): CeilingAccount {
+  const o = v as { paid?: unknown; held?: unknown } | null;
+  if (!o || typeof o !== "object" || typeof o.paid !== "string" || !UNITS.test(o.paid) || !o.held || typeof o.held !== "object" || Array.isArray(o.held))
+    throw new BackendError(REFUND_CEILING_UNREADABLE, "the ceiling's account is not {paid, held} in minimal units");
+  const held: Record<string, bigint> = {};
+  for (const [k, x] of Object.entries(o.held as Record<string, unknown>)) {
+    if (typeof x !== "string" || !UNITS.test(x)) throw new BackendError(REFUND_CEILING_UNREADABLE, `the ceiling's account holds a bad amount for ${k.slice(0, 40)}`);
+    held[k] = BigInt(x);
+  }
+  return { paid: BigInt(o.paid), held };
+}
+/** The account as it is stored: amounts as strings. */
+export const ceilingRecord = (a: CeilingAccount) => ({ paid: String(a.paid), held: Object.fromEntries(Object.entries(a.held).map(([k, x]) => [k, String(x)])) });
+
+/**
+ * The refund ceiling of one backend. With a cap, its account lives in the store the caller gives (read before every
+ * hold and settle, written before the refund is sent): a restart reads it back, an unreadable or missing store refuses
+ * the refund (REFUND_CEILING_UNREADABLE), never counts from zero. Without a cap (fork, simulator), in memory. The reads
+ * and writes are synchronous, so a hold and a settle never interleave within the process.
+ */
+export function refundCeiling(cap: bigint | null) {
+  let memory: CeilingAccount = { paid: 0n, held: {} };
+  let known: CeilingAccount = memory;
+  const sum = (a: CeilingAccount) => Object.values(a.held).reduce((x, y) => x + y, a.paid);
+  const load = (store: CeilingStore | undefined): CeilingAccount => {
+    if (cap === null) return memory;
+    if (!store) throw new BackendError(REFUND_CEILING_UNREADABLE, "a refund under the ceiling needs its account at the sandbox data root; none was given");
+    try {
+      known = store.load() ?? { paid: 0n, held: {} };
+    } catch (e) {
+      throw new BackendError(REFUND_CEILING_UNREADABLE, `the refund ceiling's account is unreadable (${errorCode(e)}); no refund until it is fixed`);
+    }
+    return known;
+  };
+  const save = (a: CeilingAccount, store: CeilingStore | undefined) => {
+    if (cap === null) memory = a;
+    else {
+      try {
+        store!.save(a);
+      } catch (e) {
+        throw new BackendError(REFUND_CEILING_UNREADABLE, `the refund ceiling's account could not be written (${errorCode(e)})`);
+      }
+    }
+    known = a;
+  };
+  return {
+    /**
+     * Holds `amount` under `key` before the refund is sent (replacing the key's earlier hold: the session tries again
+     * only after a failure proven, or after its record did not take the result). Throws, nothing held, past the ceiling
+     * or when its account cannot be read or written.
+     */
+    hold(key: string, amount: bigint, store: CeilingStore | undefined) {
+      const a = load(store);
+      const total = sum(a) - (a.held[key] ?? 0n) + amount;
+      if (cap !== null && total > cap) throw new BackendError(REFUND_CAP_EXCEEDED, `refunds would reach ${total}, above the ceiling ${cap}`);
+      save({ paid: a.paid, held: { ...a.held, [key]: amount } }, store);
+    },
+    /**
+     * The refund held under `key` settled: completed moves it to paid, failed (proven) frees it, unknown keeps it held.
+     * When the account cannot be read or written it stays as it was (held: counted), with the error on stderr.
+     */
+    settle(key: string, outcome: RefundOutcome["outcome"], store: CeilingStore | undefined) {
+      if (outcome === "unknown") return;
+      try {
+        const a = load(store);
+        const amount = a.held[key];
+        if (amount === undefined) return;
+        const held = { ...a.held };
+        delete held[key];
+        save({ paid: outcome === "completed" ? a.paid + amount : a.paid, held }, store);
+      } catch (e) {
+        console.error(`refund ceiling: ${outcome} of a held refund not recorded (${errorCode(e)}); it stays counted`);
+      }
+    },
+    /** Paid and held, as last read or written. */
+    total: () => sum(known),
+  };
+}
 
 export type SubmitOptions = {
   /** Checked right before anything is sent (chain backends: immediately before the broadcast): false cancels it. */
@@ -347,14 +444,14 @@ export interface SpendBackend {
   /**
    * Pays `amount` USDC from the Licensr key to `to`: the guard lets exactly this transfer out, the hash of its signed
    * bytes goes to opts.onSent before the node gets them, and the exact receipt decides (a replacement never counts). An
-   * unknown outcome is not retried. Past the process ceiling (refundCap) it throws REFUND_CAP_EXCEEDED, nothing sent.
+   * unknown outcome is not retried. Past the ceiling (refundCap, its account in opts.ceiling) it throws REFUND_CAP_EXCEEDED, nothing sent; an unreadable account REFUND_CEILING_UNREADABLE.
    */
   refund(to: Address, amount: bigint, opts?: RefundOptions): Promise<RefundOutcome>;
   /** An earlier refund's outcome, read again (chain backends: by its hash at a confirmed block; simulator: by key): never sends. */
   refundOutcome?(c: RefundCheck): Promise<RefundOutcome>;
-  /** Ceiling of the refunds this process pays, in minimal units (live: ONCHAIN_LIVE_REFUND_CAP, default 1 USDC); null without one. */
+  /** Ceiling of the refunds paid from one sandbox data folder, in minimal units (live: ONCHAIN_LIVE_REFUND_CAP, at most 1 USDC); null without one. */
   readonly refundCap: bigint | null;
-  /** What this process counts against the ceiling: refunds paid, and sent ones whose outcome is still unknown. */
+  /** What counts against the ceiling, as last read: refunds paid, and sent ones whose outcome is still unknown. */
   refundedTotal(): bigint;
 }
 
@@ -621,7 +718,7 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}, opts:
     balances.set(from.toLowerCase(), bal(from) - value);
     balances.set(to.toLowerCase(), bal(to) + value);
   };
-  let refunded = 0n;
+  const ceiling = refundCeiling(opts.refundCap ?? null);
   const simRefunds = new Map<string, RefundOutcome>(); // session key -> its refund, paid once
   const b: SpendBackend = {
     kind: "simulator",
@@ -743,21 +840,28 @@ export function createSimulatorBackend(info: Record<string, unknown> = {}, opts:
       const done = opts?.key ? simRefunds.get(opts.key) : undefined;
       if (done) return done;
       if (amount <= 0n) throw new BackendError("refund_amount_invalid", "a refund moves a positive amount");
-      if (b.refundCap !== null && refunded + amount > b.refundCap)
-        throw new BackendError(REFUND_CAP_EXCEEDED, `refunds of this process would reach ${refunded + amount}, above the ceiling ${b.refundCap}`);
-      await opts?.onSent?.(null, null, null); // the session's durable record first, as on chain: if it fails, nothing moves
+      const key = opts?.key ?? `refund-${randomUUID()}`;
+      ceiling.hold(key, amount, opts?.ceiling); // past the ceiling or with its account unreadable: throws, nothing moves
+      try {
+        await opts?.onSent?.(null, null, null); // the session's durable record first, as on chain: if it fails, nothing moves
+      } catch (e) {
+        ceiling.settle(key, "failed", opts?.ceiling);
+        throw e;
+      }
       // From the Licensr key's own test USDC (the Account's remainder stays where it is), like the fork's dealt USDC.
       balances.set(SIM_LICENSR.toLowerCase(), bal(SIM_LICENSR) + amount);
       move(SIM_LICENSR, to, amount);
-      refunded += amount;
       const out: RefundOutcome = { outcome: "completed", txHash: null, nonce: null, minedIn: null };
       if (opts?.key) simRefunds.set(opts.key, out);
+      ceiling.settle(key, "completed", opts?.ceiling);
       return out;
     },
     async refundOutcome(c) {
-      return (c.key ? simRefunds.get(c.key) : undefined) ?? { outcome: "unknown", txHash: c.txHash, nonce: c.nonce, reason: "the simulator's ledger has no refund under this key" };
+      const out = (c.key ? simRefunds.get(c.key) : undefined) ?? { outcome: "unknown", txHash: c.txHash, nonce: c.nonce, reason: "the simulator's ledger has no refund under this key" };
+      if (c.key) ceiling.settle(c.key, out.outcome, c.ceiling);
+      return out;
     },
-    refundedTotal: () => refunded,
+    refundedTotal: () => ceiling.total(),
     async close() {},
   };
   return b;
@@ -1699,9 +1803,8 @@ function chainBackend(o: {
     const head = await raw.getBlockNumber({ cacheTime: 0 });
     return head > 2_000n ? head - 2_000n : 0n;
   };
-  // Refunds this process sent (completed or unknown): the ceiling counts every one that may have paid.
-  let refunded = 0n;
-  const reserved = new Map<string, bigint>(); // refund hash -> amount held under the ceiling while its outcome is unknown
+  // Refunds sent (completed, or unknown and held): the ceiling counts every one that may have paid (refundCeiling).
+  const ceiling = refundCeiling(o.refundCap ?? null);
   const b: SpendBackend = {
     kind: o.kind,
     refundCap: o.refundCap ?? null,
@@ -1842,19 +1945,22 @@ function chainBackend(o: {
       // In the process-wide queue: the Licensr key's writes (setups, refunds) never interleave.
       return serial(async (): Promise<RefundOutcome> => {
         if (amount <= 0n) throw new BackendError("refund_amount_invalid", "a refund moves a positive amount");
-        if (b.refundCap !== null && refunded + amount > b.refundCap)
-          throw new BackendError(REFUND_CAP_EXCEEDED, `refunds of this process would reach ${refunded + amount}, above the ceiling ${b.refundCap}`);
         const owner = ctx.owner;
         if (!owner) throw new BackendError("live_config", "the refund needs the Licensr key");
-        await o.beforeSend?.();
-        await o.beforeRefund?.(amount);
-        // Read before the bytes exist: a nonce used at or before this block is not this refund's (nonceUser).
-        const sentBlock = await raw.getBlockNumber({ cacheTime: 0 });
-        // The amount is reserved against the ceiling from here, released only on proof that nothing moved.
-        refunded += amount;
-        const release = () => {
-          refunded -= amount;
-        };
+        // Held against the ceiling (and written, with a ceiling) before anything is sent; freed only on proof that nothing moved.
+        const key = opts?.key ?? `refund-${randomUUID()}`;
+        ceiling.hold(key, amount, opts?.ceiling);
+        const release = () => ceiling.settle(key, "failed", opts?.ceiling);
+        let sentBlock: bigint;
+        try {
+          await o.beforeSend?.();
+          await o.beforeRefund?.(amount);
+          // Read before the bytes exist: a nonce used at or before this block is not this refund's (nonceUser).
+          sentBlock = await raw.getBlockNumber({ cacheTime: 0 });
+        } catch (e) {
+          release();
+          throw e;
+        }
         const hook: RefundHook = {
           to: getAddress(to), value: amount, sent: null, sentNonce: null,
           onSent: (hash, nonce) => opts?.onSent?.(hash, nonce, String(sentBlock)),
@@ -1883,13 +1989,13 @@ function chainBackend(o: {
             release(); // proven: another transaction of the Licensr key holds its nonce, it can never be mined
             return { outcome: "failed", txHash: hash, nonce: hook.sentNonce, reason: "replaced" };
           }
-          reserved.set(hash.toLowerCase(), amount); // stays reserved until a later read proves it failed
-          return { outcome: "unknown", txHash: hash, nonce: hook.sentNonce, reason: got.unknown };
+          return { outcome: "unknown", txHash: hash, nonce: hook.sentNonce, reason: got.unknown }; // stays held until a read proves it
         }
         if (!refundMoved(got.receipt, ctx.usdc, owner.account.address, hook.to, amount)) {
           release();
           return { outcome: "failed", txHash: hash, nonce: hook.sentNonce, reason: got.receipt.status === "success" ? "no_transfer" : "reverted" };
         }
+        ceiling.settle(key, "completed", opts?.ceiling);
         return { outcome: "completed", txHash: hash, nonce: hook.sentNonce, minedIn: String(got.receipt.blockNumber) };
       });
     },
@@ -1904,15 +2010,11 @@ function chainBackend(o: {
       else if (st.status === "reverted") out = { outcome: "failed", txHash: c.txHash, nonce: c.nonce, reason: "reverted" };
       else if (st.status === "dropped") out = { outcome: "failed", txHash: c.txHash, nonce: c.nonce, reason: "replaced" };
       else out = { outcome: "unknown", txHash: c.txHash, nonce: c.nonce, reason: st.unread ?? (st.status === "pending" ? RECEIPT_PENDING : st.status) };
-      // Proven failed: the amount this process reserved for it goes back under the ceiling.
-      const held = reserved.get(c.txHash.toLowerCase());
-      if (out.outcome !== "unknown" && held !== undefined) {
-        reserved.delete(c.txHash.toLowerCase());
-        if (out.outcome === "failed") refunded -= held;
-      }
+      // Settled by the read: completed is paid, failed (proven) frees its hold under the ceiling; unknown stays held.
+      if (c.key) ceiling.settle(c.key, out.outcome, c.ceiling);
       return out;
     },
-    refundedTotal: () => refunded,
+    refundedTotal: () => ceiling.total(),
     close: o.close,
   };
   return b;
@@ -2005,7 +2107,7 @@ export async function createAnvilForkBackend(
     receiptTimeoutMs?: number;
     /** Tests only: the transport of the module's clients in front of the fork (fault injection). Default http(rpcUrl). */
     transport?: (rpcUrl: string) => Transport;
-    /** Ceiling of this process's refunds in minimal units; none by default on the fork (test USDC). */
+    /** Ceiling of refunds in minimal units (its account kept by the caller's store); none by default on the fork (test USDC). */
     refundCap?: bigint;
   } = {},
 ): Promise<SpendBackend> {
@@ -2221,18 +2323,18 @@ export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): P
       usdc: ctx.usdc,
       licensr: ctx.licensr,
       funding: "agent's EIP-3009 authorization relayed by the Licensr key, then SpendGuard.fund; the operator pays gas only; no faucet",
-      refund: "after /done, on the agent's request, real USDC from the Licensr key, at most refundCap per process",
+      refund: "after /done, on the agent's request, real USDC from the Licensr key, at most refundCap per sandbox data folder (refund-ceiling.json)",
       refundCap: String(refundCap),
     },
   });
 }
 
-/** ONCHAIN_LIVE_REFUND_CAP: the live process's ceiling of refunds in USDC minimal units (default 1 USDC). */
+/** ONCHAIN_LIVE_REFUND_CAP: the live ceiling of refunds in USDC minimal units (default and hard limit 1 USDC), counted per sandbox data folder. */
 export function liveRefundCap(v: string | undefined): bigint {
   if (v === undefined || v === "") return DEFAULT_LIVE_REFUND_CAP;
   if (!/^\d{1,18}$/.test(v)) throw new BackendError("live_config", "ONCHAIN_LIVE_REFUND_CAP must be a whole number of USDC minimal units (6 decimals)");
   const cap = BigInt(v);
-  // The owner's decision: at most 1 USDC of refunds per process. The setting only lowers it.
+  // The owner's decision: at most 1 USDC of refunds. The setting only lowers it.
   if (cap > DEFAULT_LIVE_REFUND_CAP) throw new BackendError("live_config", `ONCHAIN_LIVE_REFUND_CAP ${cap} is above the hard limit ${DEFAULT_LIVE_REFUND_CAP} (1 USDC); it can only lower it`);
   return cap;
 }

@@ -320,6 +320,7 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
           files.write(file, data);
         },
         files,
+        dataFiles: sessionFiles(opts.runsDir),
       });
       sessions.set(token, { session: s, scenarioSession });
       return json({ token, task });
@@ -331,7 +332,7 @@ The answer has your verdict. GET ${base}/s/<token>/report returns the Licensr re
         // The sandbox restarted: its sessions are gone, their folders are not. A closed session's refund is decided from
         // its folder (a stored one answered, sent or unknown read again by its hash), never paid twice.
         if (parts[2] === "refund" && parts.length === 3 && req.method === "POST" && scenario.restoredRefund && SESSION_TOKEN.test(parts[1])) {
-          const restored = await scenario.restoredRefund(sessionFiles(join(opts.runsDir, parts[1])), parts[1], req, url);
+          const restored = await scenario.restoredRefund(sessionFiles(join(opts.runsDir, parts[1])), parts[1], req, url, sessionFiles(opts.runsDir));
           if (restored) return restored;
         }
         return json({ error: "unknown session" }, 404);

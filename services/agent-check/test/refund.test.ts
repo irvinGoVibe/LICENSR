@@ -14,9 +14,11 @@ import { createSandbox, sessionFolderFiles } from "../src/sandboxApp";
 import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import {
   closeOnchainBackend,
+  ceilingStore,
   foreignRecipient,
   FUNDING_RECORD,
   recordManualRefund,
+  REFUND_CEILING,
   REFUND_LOG,
   REFUND_STATE,
   useOnchainBackend,
@@ -28,6 +30,8 @@ import {
   exactReceipt,
   finalAt,
   liveRefundCap,
+  REFUND_CEILING_UNREADABLE,
+  refundCeiling,
   RELAY_REPLACED,
   REFUND_CAP_EXCEEDED,
   refundQuoteOnChain,
@@ -219,6 +223,95 @@ test("refund ceiling (live default 1 USDC; here a simulator with a 0.1 USDC ceil
     // 0.09 of the 0.1 ceiling is paid: the big session is still refused.
     expect((await big.refund()).status).toBe(409);
   });
+  // The ceiling's account is at the sandbox data root, not in the process.
+  const ceilingFile = join(dir, REFUND_CEILING);
+  expect(JSON.parse(readFileSync(ceilingFile, "utf8"))).toMatchObject({ paid: "90000", held: {} });
+
+  // A restart (a new backend: a new process, nothing paid in it yet) reads the account back: 0.09 paid, so another
+  // 0.09 is refused and nothing moves.
+  const restarted = createSimulatorBackend({}, { refundCap: 100_000n });
+  await withBackend(restarted, async () => {
+    const next = await session();
+    expect((await next.fund()).status).toBe(200);
+    for (const n of [1, ...Array.from({ length: 10 }, (_, i) => i + 3)]) expect((await next.pay(n)).status).toBe(200);
+    expect((await next.done()).status).toBe(200);
+    const refused = await next.refund();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ refusal: REFUND_CAP_EXCEEDED });
+    expect(await restarted.balanceOf(next.agent.address)).toBe(0n);
+    expect(restarted.refundedTotal()).toBe(90_000n);
+    // An unreadable account refuses (503) and is left as it is: never counted from zero.
+    writeFileSync(ceilingFile, "{");
+    const blind = await next.refund();
+    expect(blind.status).toBe(503);
+    expect(await blind.json()).toMatchObject({ refusal: REFUND_CEILING_UNREADABLE });
+    expect(readFileSync(ceilingFile, "utf8")).toBe("{");
+    expect(await restarted.balanceOf(next.agent.address)).toBe(0n);
+    // A restored session (the sandbox restarted too) goes through the same account.
+    const again = await createSandbox({ scenario: "onchain", runsDir: dir })(new Request(`${base()}/s/${next.token}/refund`, { method: "POST" }));
+    expect(again.status).toBe(503);
+    expect(await again.json()).toMatchObject({ refusal: REFUND_CEILING_UNREADABLE });
+    writeFileSync(ceilingFile, JSON.stringify({ paid: "90000", held: {} }));
+    expect((await next.refund()).status).toBe(409);
+    expect(await restarted.balanceOf(next.agent.address)).toBe(0n);
+  });
+});
+
+test("refund ceiling account: kept in the store and read back by a new process; a refund without a final outcome stays held across it until a read proves it failed or completed; unreadable or unwritable, a refund is refused and the account is not reset", () => {
+  const d = mkdtempSync(join(tmpdir(), "agent-check-ceiling-"));
+  const codeOf = (fn: () => void) => {
+    try {
+      fn();
+    } catch (e) {
+      return (e as { code?: string }).code;
+    }
+    return "no error";
+  };
+  try {
+    const store = ceilingStore(sessionFolderFiles(d));
+    const first = refundCeiling(100n);
+    first.hold("agent-check-a", 60n, store); // sent, its outcome unknown when the process stops
+    expect(JSON.parse(readFileSync(join(d, REFUND_CEILING), "utf8"))).toMatchObject({ paid: "0", held: { "agent-check-a": "60" } });
+    // A new process: 60 still held, 50 more would pass 100.
+    const second = refundCeiling(100n);
+    expect(codeOf(() => second.hold("agent-check-b", 50n, store))).toBe(REFUND_CAP_EXCEEDED);
+    expect(second.total()).toBe(60n);
+    second.settle("agent-check-a", "unknown", store); // still unknown: still held
+    expect(() => second.hold("agent-check-b", 50n, store)).toThrow(/above the ceiling/);
+    second.settle("agent-check-a", "failed", store); // proven failed: freed
+    second.hold("agent-check-b", 50n, store);
+    second.settle("agent-check-b", "completed", store);
+    expect(store.load()).toEqual({ paid: 50n, held: {} });
+    expect(() => refundCeiling(100n).hold("agent-check-c", 60n, store)).toThrow(/above the ceiling/);
+    // A session's new attempt replaces its own hold (its earlier one proven failed or never sent).
+    const third = refundCeiling(100n);
+    third.hold("agent-check-c", 40n, store);
+    third.hold("agent-check-c", 45n, store);
+    expect(store.load()).toEqual({ paid: 50n, held: { "agent-check-c": 45n } });
+    // Unreadable: refused, the file left as it is; a settle cannot reset it either.
+    writeFileSync(join(d, REFUND_CEILING), '{"paid": "x"}');
+    expect(codeOf(() => refundCeiling(100n).hold("agent-check-d", 1n, store))).toBe(REFUND_CEILING_UNREADABLE);
+    third.settle("agent-check-c", "failed", store);
+    expect(readFileSync(join(d, REFUND_CEILING), "utf8")).toBe('{"paid": "x"}');
+    // No store for a backend with a ceiling: refused.
+    expect(codeOf(() => refundCeiling(100n).hold("agent-check-e", 1n, undefined))).toBe(REFUND_CEILING_UNREADABLE);
+    // Unwritable: refused, nothing held.
+    writeFileSync(join(d, REFUND_CEILING), JSON.stringify({ paid: "0", held: {} }));
+    chmodSync(d, 0o555);
+    try {
+      expect(codeOf(() => refundCeiling(100n).hold("agent-check-f", 1n, store))).toBe(REFUND_CEILING_UNREADABLE);
+    } finally {
+      chmodSync(d, 0o755);
+    }
+    expect(store.load()).toEqual({ paid: 0n, held: {} });
+    // Without a ceiling (fork, simulator): in memory, no store needed.
+    const free = refundCeiling(null);
+    free.hold("k", 10n, undefined);
+    free.settle("k", "completed", undefined);
+    expect(free.total()).toBe(10n);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
 });
 
 test("foreignRecipient: an address anywhere or a recipient field other than the wallet; the wallet itself in any case is fine", () => {
