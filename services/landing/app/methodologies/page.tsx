@@ -1,50 +1,84 @@
 "use client";
-import {useEffect, useState} from "react";
-import "./catalog.css";
 
-type Methodology = {id:string; name:string; template:"x402"|"bloxchain"; summary:string; priceMicros:number; issuer:{address:string;name:string|null}; rules:{id:string;title:string}[]; status:"in_review"|"accredited"; accreditationUid:string|null; publishedAt:string};
-function formatPrice(micros:number){
- const whole=Math.floor(micros / 1_000_000);
- const cents=Math.floor((micros % 1_000_000) / 10_000);
- return `${whole}.${String(cents).padStart(2,"0")}`;
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { CopyProgrammePrompt, ProgrammeStatus, useProgrammes } from "./ProgrammeControls";
+import { programmeApplication, programmeCategory, programmeIssuer, programmePath, programmePrice, type Programme } from "./programme";
+
+function readCatalogue(payload: unknown) {
+  if (!payload || typeof payload !== "object" || !("items" in payload) || !Array.isArray(payload.items)) {
+    throw new Error("Invalid catalogue response");
+  }
+  return payload.items as Programme[];
 }
-export default function Methodologies(){
- const [items,setItems]=useState<Methodology[]|null>(null);
- const [error,setError]=useState(false);
- const [hash,setHash]=useState("");
- useEffect(()=>{
-  const controller=new AbortController();
-  async function load(){
-   try {
-    const response=await fetch("/public/methodologies",{signal:controller.signal,cache:"no-store"});
-    if(!response.ok) throw new Error("Request failed");
-    const data=await response.json();
-    if(!Array.isArray(data.items)) throw new Error("Invalid response");
-    if(!controller.signal.aborted) setItems(data.items);
-   } catch {
-    if(!controller.signal.aborted) setError(true);
-   }
-  }
-  void load();
-  return ()=>controller.abort();
- },[]);
- useEffect(()=>{
-  function updateHash(){
-   try { setHash(decodeURIComponent(window.location.hash.slice(1))); }
-   catch { setHash(""); }
-  }
-  updateHash();
-  window.addEventListener("hashchange",updateHash);
-  return ()=>window.removeEventListener("hashchange",updateHash);
- },[]);
- useEffect(()=>{if(items && hash) document.getElementById(hash)?.scrollIntoView()},[items,hash]);
- return <section className="catalog"><h1>Methodologies<span>.</span></h1><p className="catalog-intro">Explore published methodologies for agent assessment.</p>
- {error?<p role="alert">Could not load methodologies. Please try again later.</p>:items===null?<p role="status">Loading methodologies...</p>:items.length===0?<div><p>No published methodologies yet.</p><p>Issuers can publish a methodology through the Studio.</p></div>:<div className="catalog-grid">{items.map(item=><article className={`catalog-card${hash === item.id ? " catalog-card--target" : ""}`} id={item.id} key={item.id}>
- <div className="catalog-meta"><span>{item.template === "x402" ? "x402" : "Bloxchain: payments through SpendGuard"}</span><span>{item.status === "accredited" ? "Accredited" : "In accreditation"}</span></div>
- <h2>{item.name}</h2><p>Issuer: {item.issuer.name || `${item.issuer.address.slice(0,6)}…${item.issuer.address.slice(-4)}`}</p><p>{item.summary}</p>
- <p className="catalog-price">{formatPrice(item.priceMicros)} USDC <small>per agent assessment</small></p>
- <h3>Rules</h3><ul>{item.rules.map(rule=><li key={rule.id}>{rule.id}: {rule.title}</li>)}</ul>
- <p>Published <time dateTime={item.publishedAt}>{new Date(item.publishedAt).toLocaleDateString("en",{year:"numeric",month:"long",day:"numeric"})}</time></p>
- {item.status === "accredited" && item.accreditationUid && <a href={`https://base.easscan.org/attestation/view/${encodeURIComponent(item.accreditationUid)}`} target="_blank" rel="noopener noreferrer">View accreditation on EAS ↗</a>}
- </article>)}</div>}</section>
+
+export default function ProgrammesPage() {
+  const { state, retry } = useProgrammes("/public/methodologies", readCatalogue);
+  const [selectedId, setSelectedId] = useState("");
+
+  useEffect(() => {
+    function readFragment() {
+      try {
+        setSelectedId(decodeURIComponent(window.location.hash.slice(1)));
+      } catch {
+        setSelectedId("");
+      }
+    }
+    readFragment();
+    window.addEventListener("hashchange", readFragment);
+    return () => window.removeEventListener("hashchange", readFragment);
+  }, []);
+
+  useEffect(() => {
+    if (state.status === "ready" && selectedId) document.getElementById(selectedId)?.scrollIntoView();
+  }, [selectedId, state.status]);
+
+  return <section className="programme-container programme-catalogue">
+    <div className="programme-intro">
+      <h1>Certification programmes<span className="period" aria-hidden="true">.</span></h1>
+      <p>Compare assessment programmes for your agent.</p>
+    </div>
+    <div className="programme-index"><span>All programmes</span></div>
+
+    {state.status === "loading" && <p role="status">Loading programmes…</p>}
+    {(state.status === "error" || state.status === "missing") && <div className="programme-feedback">
+      <p role="alert">Could not load programmes.</p>
+      <button className="programme-button" type="button" onClick={retry}>Try again</button>
+    </div>}
+    {state.status === "ready" && (state.data.length === 0
+      ? <p>No published programmes yet.</p>
+      : <div className="programme-grid">
+          {state.data.map(item => {
+            const application = programmeApplication(item);
+            return <article className="programme-card" id={item.id} key={item.id}
+              data-selected={selectedId === item.id || undefined}>
+              <div className="programme-card-meta">
+                <span className="programme-label">{programmeCategory(item)}</span>
+                <ProgrammeStatus status={item.status} accreditationState={item.accreditationState} />
+              </div>
+              <div className="programme-identity">
+                <h2>{item.name}</h2>
+                <p className="programme-muted">Issuer: {programmeIssuer(item)}</p>
+                {item.assessmentVersion && <p className="programme-muted">Version {item.assessmentVersion}</p>}
+              </div>
+              <p>{item.summary}</p>
+              <div className="programme-price">
+                <strong>{programmePrice(item)}</strong>
+                <p className="programme-muted">One-time assessment fee</p>
+              </div>
+              <p className="programme-muted">Revocable Agent Certificate</p>
+              <div className="programme-card-actions">
+                <Link className="programme-button" href={programmePath(item.id, item.versionId)} aria-label={`View details for ${item.name}`}>
+                  View details
+                </Link>
+                <a className="programme-button programme-apply" href={application.href} aria-label={`${application.label} for ${item.name}`}>
+                  {application.label}
+                </a>
+                <CopyProgrammePrompt programme={item} />
+              </div>
+            </article>;
+          })}
+        </div>
+    )}
+  </section>;
 }

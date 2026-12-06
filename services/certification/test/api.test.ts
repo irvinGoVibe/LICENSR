@@ -38,13 +38,14 @@ let registry: FakeAgentRegistry;
 let app: ReturnType<typeof createApp>;
 let stores: ReturnType<typeof fakeStores>;
 
-function makeApp() {
+function makeApp(masterCertificateIndexer?: Parameters<typeof createApp>[0]['masterCertificateIndexer']) {
   return createApp({
     config: { adminToken: ADMIN, licensrAddress: licensr.address, schemaUids, publicUrl: 'https://cert.example/' },
     chain,
     agentRegistry: registry,
     now: () => chain.now,
     holderIndexer: async (k) => chain.listByRecipient(schemaUids.agent, k),
+    masterCertificateIndexer,
     manifestStores: stores,
   });
 }
@@ -475,6 +476,33 @@ async function fullChain(accExpiresAt = 0) {
 }
 
 describe('certification API v0', () => {
+  it('lists only verified Agent Certificates for the requested Master Certificate and retains expired history', async () => {
+    const { accUid, masterUid, agentUid } = await fullChain(Number(chain.now) + 3600);
+    const otherMaster = await issueMaster(accUid, issuer, { assessmentVersion: '2.0' });
+    expect(otherMaster.status).toBe(201);
+    const otherMasterUid = (await otherMaster.json()).uid as string;
+    const otherAgent = await issueAgent(otherMasterUid, { report: { ...report(), assessmentVersion: '2.0' } });
+    expect(otherAgent.status).toBe(201);
+    const otherAgentUid = (await otherAgent.json()).uid as string;
+
+    const reader = makeApp(async (uid, attester, after) => {
+      expect(uid).toBe(masterUid);
+      expect(attester.toLowerCase()).toBe(issuer.address.toLowerCase());
+      expect(after).toBeUndefined();
+      return { uids: [agentUid, otherAgentUid], next: null };
+    });
+    const path = `/master-certificates/${masterUid}/agent-certificates`;
+    const response = await reader.request(path);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      masterCertificateUid: masterUid, assessmentId: 'assess-1', assessmentVersion: '1.0', next: null,
+      items: [{ uid: agentUid, agentId: AGENT_ID, status: 'valid' }],
+    });
+    expect((await reader.request(`${path}?after=invalid`)).status).toBe(400);
+    chain.now += 3601n;
+    expect(await (await reader.request(path)).json()).toMatchObject({ items: [{ uid: agentUid, status: 'expired' }] });
+  });
+
   it('[spec:STORY-0001/ac-full-chain-valid] full chain → valid with issuer, agent, assessment, scope', async () => {
     const { agentUid, agentBody, accUid, masterUid } = await fullChain();
     expect(agentBody.reportHash).toBe(reportHash(report()));

@@ -5,7 +5,7 @@ import { FooterNavigation } from "./nav/FooterNavigation";
 import { SiteHeader } from "./nav/SiteHeader";
 import { StickySplitGuard } from "./nav/StickySplitGuard";
 
-function Brand({ name }: { name: string }) {
+export function Brand({ name }: { name: string }) {
   const endorsement = name === "evallens-logo";
   return (["light", "dark"] as const).map(theme => (
     <img key={theme} className={`brand-${theme}`} src={`/brand/${name}-${theme}.svg`}
