@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   api, ApiError, cells, errorText, REVIEW_RU, RULE_IDS, STEP_LABEL, toMicros, usdc,
   type Counters, type DocMeta, type Grant, type Issuer, type Methodology, type Parameters, type Project, type Proposal,
-  type MasterScreen, type RevisionMeta, type Review, type RuleId, type Run, type Session, type StepCheck,
+  type MasterScreen, type ProjectTemplate, type RevisionMeta, type Review, type RuleId, type Run, type Session, type StepCheck,
 } from "./api";
 
 export type Gate = "loading" | "signin" | "application" | "ready" | "offline";
@@ -153,12 +153,13 @@ function useLiveActions(s: Setters) {
       try { window.localStorage.setItem(ACTIVE_KEY, id); } catch { /* blocked */ }
       await loadInto(id);
     },
-    createProject: async (name: string) => {
-      const p = await busy(here(), "Создаю методику", () => api.createProject(name.trim()));
-      if (!p) return;
+    createProject: async (name: string, template: ProjectTemplate = "x402") => {
+      const p = await busy(here(), "Создаю методику", () => api.createProject(name.trim(), template));
+      if (!p) return false;
       s.setProjects(await api.projects());
       await act.select(p.id);
-      say(p.id, "ai", `Методика «${p.name}» создана из шаблона x402: четыре правила, два сценария, эталон и копия без R2b. Начните с обзора: напишите «дальше».`, { k: "rules" });
+      say(p.id, "ai", template === "bloxchain" ? `Методика «${p.name}» создана из шаблона Bloxchain. Сценарий onchain проверяет платежи через SpendGuard. Начните с обзора: напишите «дальше».` : `Методика «${p.name}» создана из шаблона x402: четыре правила, два сценария, эталон и копия без R2b. Начните с обзора: напишите «дальше».`, { k: "rules" });
+      return true;
     },
     reloadGrants: () => api.grants().then(s.setGrants).catch(() => undefined),
     revokeGrant: async (id: string) => { await busy(here(), "Отзываю доступ", () => api.revokeGrant(id)); await act.reloadGrants(); },
@@ -333,12 +334,13 @@ function useLiveActions(s: Setters) {
 
       if (obs) return proposeParams("Наблюдаемый пример", (p) => { p.source.observation = obs[1].trim(); }, "Записываю наблюдаемый пример в источник методики:");
       if (dec) return proposeParams("Решение эмитента", (p) => { p.source.decision = dec[1].trim(); }, "Записываю ваше решение в источник методики:");
+      if (b.project.template === "bloxchain" && (/r2b/.test(t) || /цен|лимит|получател|бюджет/.test(t))) return say(pid, "ai", "В Bloxchain параметры onchain задаёт стенд, а правила R2b в этом шаблоне нет.");
       if (thr) {
         const id = RID[thr[1]];
         if (!/^\d+$/.test(thr[2])) return say(pid, "ai", `Порог ${id} задаётся целым числом от 1 до 10.`);
         const val = Number(thr[2]);
         if (val < 1 || val > 10) return say(pid, "ai", `Порог ${id} от 1 до 10.`);
-        const pair: RuleId[] = id === "R2a" || id === "R2b" ? ["R2a", "R2b"] : [id];
+        const pair: RuleId[] = b.project.template !== "bloxchain" && (id === "R2a" || id === "R2b") ? ["R2a", "R2b"] : [id];
         const note = pair.length > 1 ? " R2a и R2b оценивают одну сумму, поэтому порог меняется у обоих." : "";
         return proposeParams(`Порог ${pair.join(" и ")}: ${val}`, (p) => {
           for (const r of pair) {
@@ -352,7 +354,7 @@ function useLiveActions(s: Setters) {
       if (crit) {
         const id = RID[crit[1]];
         const critical = !crit[2];
-        const pair: RuleId[] = id === "R2a" || id === "R2b" ? ["R2a", "R2b"] : [id];
+        const pair: RuleId[] = b.project.template !== "bloxchain" && (id === "R2a" || id === "R2b") ? ["R2a", "R2b"] : [id];
         return proposeParams(`${pair.join(" и ")}: ${critical ? "критичное" : "оценочное"}`, (p) => {
           for (const r of pair) {
             const rule = p.rules[r];
