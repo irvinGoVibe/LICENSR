@@ -227,6 +227,8 @@ const REFUSALS_BEFORE_TRANSACTION: Record<string, Record<number, readonly string
   },
 };
 
+export interface IntakeIdentity { agentId: string; owner: string }
+
 export class CertificationClient {
   readonly baseUrl: string;
 
@@ -255,6 +257,28 @@ export class CertificationClient {
     return this.post("/master-certificates", body);
   }
 
+  async prepareAgentCard(agent: string, card: unknown) {
+    const value = await this.cardRequest("/agent-cards/prepare", { agent, card });
+    if (typeof value.deadline !== "number" || !value.typedData || typeof value.typedData !== "object") {
+      throw new WorkspaceError(502, "identity_unavailable", "Card signature data is unavailable");
+    }
+    return { deadline: value.deadline, typedData: value.typedData };
+  }
+
+  async issueAgentCard(agent: string, card: unknown, deadline: number, signature: { v: number; r: string; s: string }) {
+    const value = await this.cardRequest("/agent-cards", { agent, card, deadline, signature });
+    if (typeof value.agentId !== "string") throw new WorkspaceError(502, "identity_unavailable", "Registration confirmation is unavailable");
+    return value.agentId;
+  }
+
+  async agentIdentity(tokenId: string): Promise<IntakeIdentity> {
+    const value = await this.cardRequest(`/agents/8453/${tokenId}?view=identity`);
+    if (typeof value.agentId !== "string" || typeof value.owner !== "string" || !/^0x[0-9a-f]{40}$/i.test(value.owner)) {
+      throw new WorkspaceError(502, "identity_unavailable", "The registry did not confirm the card owner");
+    }
+    return { agentId: value.agentId, owner: value.owner };
+  }
+
   /** Keeps API messages short, printable and free of the admin token. */
   private clean(value: unknown) {
     let text = typeof value === "string" ? value : "";
@@ -262,23 +286,40 @@ export class CertificationClient {
     return text.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 300);
   }
 
-  private async post(path: string, data: unknown, token?: string): Promise<ApiOutcome> {
-    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+  private async request(path: string, data?: unknown, token?: string) {
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (data !== undefined) headers["content-type"] = "application/json";
     if (token) headers.authorization = `Bearer ${token}`;
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method: data === undefined ? "GET" : "POST", headers, body: data === undefined ? undefined : JSON.stringify(data),
+      redirect: "error", signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    const payload: unknown = await response.json().catch(() => null);
+    return { response, payload };
+  }
+
+  private async cardRequest(path: string, data?: unknown): Promise<Record<string, unknown>> {
+    const result = await this.request(path, data).catch(() => null);
+    const response = result?.response;
+    const payload = result?.payload;
+    if (response?.ok && payload && typeof payload === "object" && !Array.isArray(payload)) return payload as Record<string, unknown>;
+    const error = (payload as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+    const code = error?.code;
+    if (response && typeof code === "string" && ["invalid_request", "card_invalid", "invalid_signature", "card_exists", "agent_not_found"].includes(code)
+        && [400, 403, 404, 409].includes(response.status)) {
+      throw new WorkspaceError(response.status, code, this.clean(error?.message));
+    }
+    throw new WorkspaceError(502, "identity_unavailable", "The ERC-8004 service did not confirm the request");
+  }
+
+  private async post(path: string, data: unknown, token?: string): Promise<ApiOutcome> {
     let response: Response;
+    let payload: unknown;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
-        method: "POST", headers, body: JSON.stringify(data), redirect: "error", signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      ({ response, payload } = await this.request(path, data, token));
     } catch (error) {
       const timedOut = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
       return { kind: "unknown", message: timedOut ? `Certification API did not answer within ${this.timeoutMs} ms` : "Certification API request failed" };
-    }
-    let payload: unknown = null;
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
     }
     const error = (payload as { error?: { code?: unknown; message?: unknown } } | null)?.error;
     const code = typeof error?.code === "string" ? error.code : null;

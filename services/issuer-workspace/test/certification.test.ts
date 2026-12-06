@@ -5,6 +5,14 @@ import {
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { masterFields } from "../../agent-check/src/licensr";
+import { createApp as certificationApp } from "../../certification/src/api";
+import { ChainError } from "../../certification/src/eas";
+import { formatAgentId } from "../../certification/src/erc8004";
+import { manifestDigest } from "../../certification/src/manifest";
+import { mountStand } from "../../certification/src/stand";
+import { FakeAgentRegistry } from "../../certification/test/fake-agent-registry";
+import { FakeChain } from "../../certification/test/fake-chain";
+import { fakeStores } from "../../certification/test/fake-store";
 import {
   Certification, CertificationClient, DEFAULT_LICENSR_ADDRESS, DEFAULT_SCHEMA_UIDS, easDomain, masterCriteria,
   type AttestedEvent, type AttestTypedData, type EasReader, type OnchainAttestation,
@@ -119,10 +127,22 @@ function fakeApi(chain: ReturnType<typeof fakeChain>) {
   const modes: { accreditations: Mode; master: Mode } = { accreditations: "ok", master: "ok" };
   /** "gate": the record lands, the answer waits for this promise and then reports a refusal. */
   const control = { gate: Promise.resolve() };
+  const registry = new FakeAgentRegistry(DEFAULT_LICENSR_ADDRESS);
+  const certificateChain = new FakeChain(DEFAULT_LICENSR_ADDRESS);
+  certificateChain.now = BigInt(Math.floor(Date.now() / 1000));
+  const config = { adminToken: TOKEN, licensrAddress: DEFAULT_LICENSR_ADDRESS, schemaUids: {
+    ...DEFAULT_SCHEMA_UIDS, agent: `0x${"c3".repeat(32)}`,
+  } };
+  const identity = certificationApp({ config, chain: certificateChain, agentRegistry: registry,
+    now: () => certificateChain.now, manifestStores: fakeStores(), holderIndexer: async () => [] });
+  const demoKey = `0x${"21".repeat(32)}`;
+  mountStand(identity, { config, chain: certificateChain, issuerKey: demoKey, holderKey: demoKey });
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
       const path = new URL(req.url).pathname;
+      if (path.startsWith("/agents/") || path.startsWith("/agent-cards") || path === "/agent-certificates"
+          || path.startsWith("/stand/") || path.startsWith("/certificates/")) return identity.fetch(req);
       const body = await req.json() as any;
       calls.push({ path, auth: req.headers.get("authorization"), body });
       const mode = path === "/accreditations" ? modes.accreditations : modes.master;
@@ -173,7 +193,7 @@ function fakeApi(chain: ReturnType<typeof fakeChain>) {
     },
   });
   cleanups.push(() => server.stop(true));
-  return { calls, modes, control, url: server.url.href.replace(/\/$/, "") };
+  return { calls, modes, control, registry, certificateChain, config, identity, url: server.url.href.replace(/\/$/, "") };
 }
 
 async function setup(siteUrl?: string) {
@@ -452,7 +472,8 @@ describe("methodology listing", () => {
     expect((await t.call(intake)).status).toBe(401);
     const target = (await t.call(intake, t.adminCookie)).body;
     expect(target).toMatchObject({ template: "x402", uid });
-    const data = { name: "Applicant agent", codeDigest: randomBytes32() };
+    const data = { name: "Applicant agent", codeDigest: randomBytes32(), agentId: formatAgentId(30n) };
+    t.api.registry.cards.set(30n, { owner: t.admin.address, uri: "" });
     expect((await t.call(intake, t.adminCookie, { ...data, codeDigest: "bad" })).status).toBe(400);
     const one = await t.call(intake, t.adminCookie, data);
     const retry = await t.call(intake, t.adminCookie, data);
@@ -462,7 +483,7 @@ describe("methodology listing", () => {
     expect(inbox.projects[0].masters).toEqual([{ uid, revision: target.revision, state: "valid", acceptsApplications: true }]);
     expect(inbox.submissions).toHaveLength(1);
     expect(inbox.submissions[0]).toMatchObject({
-      projectId: t.projectId, masterUid: uid, revision: target.revision, applicant: t.admin.address.toLowerCase(), codeDigest: data.codeDigest,
+      projectId: t.projectId, masterUid: uid, revision: target.revision, applicant: t.admin.address.toLowerCase(), codeDigest: data.codeDigest, agentId: data.agentId,
     });
     expect((await t.call(board, t.adminCookie)).body).toEqual({ projects: [], submissions: [] });
     expect((await t.call(project(t) + "/children/" + randomBytes32(), t.issuerCookie)).status).toBe(404);
@@ -470,6 +491,107 @@ describe("methodology listing", () => {
     t.clock.now += 500 * DAY * 1000;
     const renewed = await login({ ...t, call: legacyCall(t.service) } as never, t.admin);
     expect((await t.call(intake, renewed, data)).status).toBe(409);
+  });
+
+  test("registers a signed ERC-8004 card before the application and verifies the resulting certificate", async () => {
+    const t = await setup();
+    const digest = await submitPackage(t);
+    await approve(t, digest);
+    const master = await prepared(t, digest);
+    const issued = await submitMaster(t, digest, await sign(t.issuer, master.typedData));
+    const uid = issued.body.issue.uid;
+    const intake = `/studio/projects/intake/${uid}`;
+    const card = { name: "Assessment agent", description: "Local assessment fixture", services: [{ name: "web", endpoint: "https://agent.example" }] };
+    const manifest = { model: { provider: "test", snapshot: "test-1" }, systemPromptHash: randomBytes32(), orchestrationHash: randomBytes32(),
+      tools: [], knowledge: [], config: {}, permissions: [] };
+    const codeDigest = manifestDigest(manifest);
+    const { registry, certificateChain, identity } = t.api;
+    expect((await t.call(intake, t.adminCookie)).body.card).toEqual({ agentId: null, pending: false });
+    expect((await t.call(intake, t.adminCookie, { name: card.name, codeDigest })).status).toBe(400);
+    expect((await t.call(`${intake}/prepare-card`, undefined, { card })).status).toBe(401);
+    expect((await t.call(`${intake}/prepare-card`, t.adminCookie, { card: { ...card, services: [] } })).status).toBe(400);
+    const prep = await t.call(`${intake}/prepare-card`, t.adminCookie, { card });
+    expect(prep.status).toBe(200);
+    const typed = prep.body.typedData;
+    const cardSignature = await t.admin.signTypedData({ ...typed, types: { AgentCardRequest: typed.types.AgentCardRequest } });
+    const registration = { card, deadline: prep.body.deadline, signature: cardSignature };
+    expect((await t.call(`${intake}/issue-card`, t.adminCookie, { ...registration, card: { ...card, name: "Changed" } })).status).toBe(403);
+    expect(registry.txCount).toBe(0);
+    const created = await t.call(`${intake}/issue-card`, t.adminCookie, registration);
+    expect(created).toEqual({ status: 200, body: { agentId: formatAgentId(1n) } });
+    const { agentId } = created.body;
+    expect((await registry.ownerOf(1n))?.toLowerCase()).toBe(t.admin.address.toLowerCase());
+    expect(registry.txCount).toBe(3);
+    expect((await t.call(`${intake}/issue-card`, t.adminCookie, registration)).body).toEqual({ agentId });
+    expect((await t.call(intake, t.adminCookie)).body.card).toEqual({ agentId, pending: false });
+    expect(registry.txCount).toBe(3);
+    expect((await t.call(`${intake}/check-card`, t.adminCookie, { agentId: "1" })).body).toEqual({ agentId });
+    expect((await t.call(`${intake}/check-card`, t.adminCookie, { agentId: "2" })).status).toBe(404);
+    expect((await t.call(`${intake}/check-card`, t.issuerCookie, { agentId })).body.error.code).toBe("card_owner_mismatch");
+    const application = { name: card.name, codeDigest, agentId };
+    expect((await t.call(intake, t.issuerCookie, application)).status).toBe(403);
+    await registry.transfer(1n, t.issuer.address);
+    expect((await t.call(intake, t.adminCookie, application)).status).toBe(403);
+    await registry.transfer(1n, t.admin.address);
+    const received = await t.call(intake, t.adminCookie, application);
+    expect(received.status).toBe(200);
+    expect((await t.call(intake, t.adminCookie, { ...application, name: "Changed display name" })).body).toEqual(received.body);
+    expect((await t.call("/studio/projects/dashboard", t.issuerCookie)).body.submissions).toMatchObject([
+      { id: received.body.id, masterUid: uid, agentId, codeDigest },
+    ]);
+
+    // Continue with a fixture assessor report via the existing certificate API.
+    for (const [key, row] of t.chain.attestations) certificateChain.store.set(key, row);
+    const saved = (await t.call("/studio/projects/dashboard", t.issuerCookie)).body.submissions[0];
+    const criteria = master.fields.criteria as { key: string; min: number }[];
+    const results = Object.fromEntries(criteria.map(({ key, min }) => [key, min]));
+    const fields = { masterCertificateUid: saved.masterUid, agentId: saved.agentId, presentationKey: t.admin.address,
+      manifest, results, expiresAt: 0, report: { outcome: "passed", results, agentId: saved.agentId, codeDigest: saved.codeDigest,
+        assessmentId: master.fields.assessmentId, assessmentVersion: master.fields.assessmentVersion } };
+    const signFields = await identity.request("/stand/typed-data", { method: "POST", headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ kind: "agent", fields, signer: t.issuer.address }) });
+    expect(signFields.status).toBe(200);
+    const { typedData, body } = await signFields.json();
+    const holderDeadline = t.nowSeconds() + 600;
+    const { HOLDER_CONSENT_DOMAIN, HOLDER_CONSENT_TYPES } = await import("../../certification/src/consent");
+    const consent = await t.admin.signTypedData({ domain: { ...HOLDER_CONSENT_DOMAIN, chainId: 8453 }, types: HOLDER_CONSENT_TYPES,
+      primaryType: "HolderConsent", message: { masterCertificateUid: uid, agentId, codeDigest, issuer: t.issuer.address,
+        publishManifest: true, deadline: BigInt(holderDeadline) } });
+    const issuerSignature = await t.issuer.signTypedData({ ...typedData, types: { [typedData.primaryType]: typedData.types[typedData.primaryType] } });
+    const { parseSignature } = await import("viem");
+    const split = (signature: Hex) => { const s = parseSignature(signature); return { r: s.r, s: s.s, v: s.yParity === 0 ? 27 : 28 }; };
+    const cert = await identity.request("/agent-certificates", { method: "POST", body: JSON.stringify({ ...body, signature: split(issuerSignature),
+      holderSignature: split(consent), holderDeadline }) });
+    const result = await cert.json();
+    expect(result.error).toBeUndefined();
+    expect(cert.status).toBe(201);
+    const verified = await (await identity.request(`/certificates/${result.uid}/verify`)).json();
+    expect(verified).toMatchObject({ status: "valid", agent: { agentId, codeDigest, manifestMatches: true } });
+  });
+
+  test("holds an unconfirmed card registration without starting a second mint", async () => {
+    const t = await setup();
+    const digest = await submitPackage(t);
+    await approve(t, digest);
+    const master = await prepared(t, digest);
+    const issued = await submitMaster(t, digest, await sign(t.issuer, master.typedData));
+    const intake = `/studio/projects/intake/${issued.body.issue.uid}`;
+    const card = { name: "Unconfirmed agent", description: "Registration interruption fixture", services: [{ name: "web", endpoint: "https://agent.example" }] };
+    const prep = await t.call(`${intake}/prepare-card`, t.adminCookie, { card });
+    expect(prep.status).toBe(200);
+    const typed = prep.body.typedData;
+    const signature = await t.admin.signTypedData({ ...typed, types: { AgentCardRequest: typed.types.AgentCardRequest } });
+    const request = { card, deadline: prep.body.deadline, signature };
+    const registry = t.api.registry;
+    registry.setAgentURI = async () => { throw new ChainError("Test provider lost contact after registration"); };
+
+    expect((await t.call(`${intake}/issue-card`, t.adminCookie, request)).status).toBe(502);
+    expect((await t.call(intake, t.adminCookie)).body.card).toEqual({ agentId: null, pending: true });
+    expect((await t.call(`${intake}/issue-card`, t.adminCookie, request)).body.error.code).toBe("card_pending");
+    expect(registry.txCount).toBe(1);
+    expect((await t.call(`${intake}/check-card`, t.adminCookie, { agentId: "1" })).status).toBe(403);
+    registry.cards.set(4n, { owner: t.admin.address, uri: "" });
+    expect((await t.call(`${intake}/check-card`, t.adminCookie, { agentId: "4" })).body).toEqual({ agentId: formatAgentId(4n) });
   });
 
   for (const action of ["return", "reject"] as const) {

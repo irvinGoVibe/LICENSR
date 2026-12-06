@@ -9,6 +9,7 @@ import { useLive } from "@/lib/live";
 import { Modal } from "@/components/Modal";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { RunView } from "./RunView";
+import { ApplyForAssessment, agentProfile } from "./ApplyForAssessment";
 import { EnsWorkflow, ENS_TITLE } from "./EnsWorkflow";
 import { Ax1Programme } from "./Ax1Programme";
 import { PublicListing } from "./PublicListing";
@@ -63,26 +64,6 @@ function Certificates({ projects }: { projects: WorkflowProject[] }) {
   return <>{!hasMasters && projects.every(p => p.masters !== null) && <p className="wc-empty">No Master Certificates issued for this workflow.</p>}
     {projects.map(p => p.masters === null ? <p key={p.id} role="alert">Certificate records unavailable for {p.name}.</p>
       : p.masters.map(m => <Master key={p.id + m.uid} project={p} master={m} />))}</>;
-}
-
-function Apply({ uid, onClose }: { uid: string; onClose: () => void }) {
-  const [target, setTarget] = useState<Awaited<ReturnType<typeof api.intake>> | null>(null);
-  const [name, setName] = useState(""), [digest, setDigest] = useState("");
-  const [state, setState] = useState(""), [busy, setBusy] = useState(false), [receipt, setReceipt] = useState("");
-  useEffect(() => { let current = true;
-    api.intake(uid).then(t => { if (current) setTarget(t); }).catch(e => { if (current) setState(err(e)); });
-    return () => { current = false; };
-  }, [uid]);
-  return <Modal label="Apply for assessment" onClose={onClose}><h2>Apply for assessment</h2>
-    {target && <p>{flows[target.template].title} · Revision {target.revision}</p>}
-    {state && <p role="alert">{state}</p>}
-    {receipt ? <p role="status">Application received. Reference {receipt}.</p> : target ? <form className="wc-form" onSubmit={async e => {
-      e.preventDefault(); setBusy(true); setState("");
-      try { setReceipt((await api.submitAgent(uid, name.trim(), digest.trim())).id); } catch (e) { setState(err(e)); } finally { setBusy(false); }
-    }}><label>Agent name<input className="ctl" required maxLength={160} value={name} onChange={e => setName(e.target.value)} /></label>
-    <label>Manifest digest<input className="ctl mono" required pattern="0x[0-9a-fA-F]{64}" placeholder="0x…" value={digest} onChange={e => setDigest(e.target.value)} /></label>
-    <button className="btn primary" disabled={busy}>Submit application</button></form> : !state && <p>Loading assessment…</p>}
-    <button className="btn sm" onClick={onClose}>Close</button></Modal>;
 }
 
 function ProjectResults({ project }: { project: WorkflowProject }) {
@@ -277,11 +258,13 @@ export function WorkflowCabinet({ onSignIn }: {
       <section className="wc-panel wc-body"><h2>{AX1_PROGRAMME.title}</h2><Ax1Programme key={reload} tab="Certificates" /></section>
     </>}
     {record && <Modal label="Agent application" onClose={() => setRecord(null)}><h2>{record.name}</h2><p>Application received · {date(record.createdAt)}</p>
-      <p>Applicant wallet <code>{record.applicant}</code></p><p>Submitted manifest digest <code>{record.codeDigest}</code></p>
+      <p>Applicant wallet <code>{record.applicant}</code></p>
+      {record.agentId && <p>ERC-8004 card <a className="wc-uid" href={agentProfile(record.agentId)}>{record.agentId}</a></p>}
+      <p>Submitted manifest digest <code>{record.codeDigest}</code></p>
       <a href={explorer(record.masterUid)} target="_blank" rel="noreferrer">Master Certificate · Revision {record.revision}</a>
       <div className="wc-actions"><button className="btn sm" onClick={() => { const p = data?.projects.find(p => p.id === record.projectId); if (p) {
         switchFlow(p.template ?? "x402"); setProjectId(p.id); setSection("Workflows"); setTab("Certificates"); } setRecord(null); }}>View workflow</button>
       <button className="btn sm" onClick={() => setRecord(null)}>Close</button></div></Modal>}
-    {address && apply && <Apply uid={apply} onClose={closeApplication} />}
+    {address && apply && <ApplyForAssessment key={address + apply} uid={apply} address={address} title={template => flows[template].title} onClose={closeApplication} />}
   </main></div>;
 }

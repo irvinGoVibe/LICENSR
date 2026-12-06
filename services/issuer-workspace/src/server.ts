@@ -1,4 +1,4 @@
-import { applicationTarget, builtinWorkflows, children, dashboard, submitAgent } from "./studioDashboard";
+import { applicationTarget, builtinWorkflows, cardClient, children, dashboard, intakeCard, issueIntakeCard, ownedAgent, submitAgent } from "./studioDashboard";
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
 import { reviewFilter, type Certification } from "./certification";
 import {
@@ -443,14 +443,29 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
     requireHuman(principal);
     return json(dashboard(workspace, principal.address, certification));
   }
-  if (projectId === "intake" && action.length === 1) {
+  if (projectId === "intake" && action.length >= 1) {
     requireHuman(principal);
     const cert = requireCertification(certification);
-    if (req.method === "GET") {
+    const applicant = principal.address;
+    if (action.length === 1 && req.method === "GET") {
       const { uid, revision, template } = applicationTarget(workspace, cert, action[0]);
-      return json({ uid, revision, template });
+      return json({ uid, revision, template, card: intakeCard(workspace, applicant) });
     }
-    if (req.method === "POST") return json(submitAgent(workspace, cert, action[0], principal.address, await body(req)));
+    if (req.method !== "POST") return notFound();
+    if (action.length === 1) return json(await submitAgent(workspace, cert, action[0], applicant, await body(req)));
+    if (action.length === 2) {
+      applicationTarget(workspace, cert, action[0]);
+      const data = await body(req);
+      if (action[1] === "prepare-card") {
+        fields(data, "card");
+        return json(await cardClient(cert).prepareAgentCard(applicant, data.card));
+      }
+      if (action[1] === "issue-card") return json(await issueIntakeCard(workspace, cert, applicant, data));
+      if (action[1] === "check-card") {
+        fields(data, "agentId");
+        return json(await ownedAgent(cert, applicant, data.agentId));
+      }
+    }
     return notFound();
   }
   if (!projectId) {

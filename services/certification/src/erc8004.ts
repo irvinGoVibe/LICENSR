@@ -124,6 +124,18 @@ function cardRequest(agent: string, card: AgentCard, deadline: number) {
   return { agent: getAddress(agent.toLowerCase()), cardHash: keccak256(toUtf8Bytes(canonicalJson(card))), deadline };
 }
 
+export function agentCardTypedData(agent: string, card: AgentCard, deadline: number) {
+  return {
+    domain: { ...CARD_DOMAIN, chainId: Number(CARD_DOMAIN.chainId) },
+    types: {
+      EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' }, { name: 'chainId', type: 'uint256' }],
+      ...CARD_TYPES,
+    },
+    primaryType: 'AgentCardRequest',
+    message: cardRequest(agent, card, deadline),
+  };
+}
+
 export async function signAgentCard(wallet: BaseWallet, card: AgentCard, deadline: number) {
   const s = Signature.from(await wallet.signTypedData(CARD_DOMAIN, CARD_TYPES, cardRequest(wallet.address, card, deadline)));
   return { agent: wallet.address, card, deadline, signature: { v: s.v, r: s.r, s: s.s } };

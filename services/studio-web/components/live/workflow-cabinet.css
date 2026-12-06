@@ -59,6 +59,15 @@
 .wc-inbox { text-align:left; width:100%; background:none; border:0; border-bottom:1px solid var(--rule); color:var(--ink); display:grid; gap:3px; padding:12px 0 }
 .wc-form { display:grid; gap:8px }
 .wc-form input { display:block; margin-top:4px }
+.wc-apply { overflow-wrap:anywhere }
+.wc-apply-steps { display:grid; grid-template-columns:1fr 1fr; list-style:none; padding:0; margin:16px 0; gap:10px }
+.wc-apply-steps li { padding:8px 0; border-bottom:1px solid var(--rule); color:var(--ink-2) }
+.wc-apply-steps [aria-current] { border-color:var(--signal-text); color:inherit; font-weight:600 }
+.wc-apply .wc-tabs { margin:12px 0; padding:0 }
+.wc-apply .wc-form .ctl { display:block; width:100%; margin-top:4px }
+.wc-apply .wc-form>p { margin:4px 0 }
+.wc-card-service { display:grid; grid-template-columns:minmax(110px, 1fr) minmax(0, 2fr); gap:10px }
+.wc-apply-close { margin-top:12px }
 .wc button:focus-visible,.wc summary:focus-visible,.wc a:focus-visible { outline:2px solid var(--signal); outline-offset:2px }
 @media(max-width:800px) {
   .wc { display:block }
