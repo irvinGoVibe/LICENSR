@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { NavGroup } from "@/content/site";
 
 export function GroupLinks({ group, path, onChoose }: { group: NavGroup; path: string; onChoose: () => void }) {
@@ -14,7 +14,7 @@ export function GroupLinks({ group, path, onChoose }: { group: NavGroup; path: s
   </ul>;
 }
 
-export function DesktopGroups({ groups, path }: { groups: NavGroup[]; path: string }) {
+export function DesktopGroups({ groups, path, children }: { groups: NavGroup[]; path: string; children: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
   const pinned = useRef(false);
   const nav = useRef<HTMLElement>(null);
@@ -75,5 +75,6 @@ export function DesktopGroups({ groups, path }: { groups: NavGroup[]; path: stri
         </div>
       </div>;
     })}
+    {children}
   </nav>;
 }

@@ -42,6 +42,7 @@ html:has(.site-header[data-hidden]):not(:has(.site-header [aria-expanded="true"]
   text-transform: uppercase;
 }
 .site-nav-trigger { gap: 10px; padding: 0 12px; border: none; border-radius: 12px; }
+.site-nav-direct { text-decoration: none; }
 .site-nav-trigger[aria-expanded="true"] { background: var(--surface-sunk); }
 .site-nav-chevron { width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg); }
 .site-nav-trigger[aria-expanded="true"] .site-nav-chevron { transform: translateY(2px) rotate(225deg); }
@@ -67,6 +68,7 @@ html:has(.site-header[data-hidden]):not(:has(.site-header [aria-expanded="true"]
   text-decoration: none;
 }
 .site-nav-trigger[data-current] > span:first-child,
+.site-nav-direct[aria-current] > span,
 .site-nav-list a[aria-current] > span:first-child {
   text-decoration: underline 2px var(--accent);
   text-underline-offset: 6px;
@@ -178,6 +180,12 @@ html:has(.site-header) { scroll-padding-top: var(--site-anchor-offset); }
   html:has(.site-section-index) { --site-anchor-offset: calc(var(--site-header-height) + var(--site-index-height)); }
   .site-index-track > a { min-height: calc(var(--site-index-height) - 2px); }
 }
+@media (900px <= width <= 1050px) {
+  .site-header.header { gap: 12px; padding-inline: 16px; }
+  .site-header .lockup { width: 200px; }
+  .site-nav-trigger { padding-inline: 8px; }
+  .site-nav-direct { max-inline-size: 136px; }
+}
 
 @media (hover: hover) and (pointer: fine) {
   .site-nav-list a:hover, .site-nav-trigger:hover { background: var(--surface-sunk); }
@@ -208,6 +216,7 @@ html:has(.site-header) { scroll-padding-top: var(--site-anchor-offset); }
     border-top: 1px solid var(--line);
   }
   html:has(.site-header[aria-modal="true"]) { overflow: hidden; }
+  .site-nav-mobile .site-nav-direct { grid-column: 1 / -1; justify-content: flex-start; padding-inline: 0; }
   .site-nav-caption { color: var(--ink-2); margin: 0 0 8px; }
   .site-nav-mobile .site-nav-list { border-top: 1px solid var(--line); }
   .site-nav-mobile .site-nav-list a { padding-inline: 0; }

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { footerContacts, footerNav, headerCta, primaryNav } from "@/content/site";
+import { footerContacts, footerNav, headerCta, primaryNav, programmesNav } from "@/content/site";
 import { LogoIntroMark } from "./motion/LogoIntroMark";
 import { FooterNavigation } from "./nav/FooterNavigation";
 import { SiteHeader } from "./nav/SiteHeader";
 import { StickySplitGuard } from "./nav/StickySplitGuard";
 
-export function Brand({ name }: { name: string }) {
+function Brand({ name }: { name: string }) {
   const endorsement = name === "evallens-logo";
   return (["light", "dark"] as const).map(theme => (
     <img key={theme} className={`brand-${theme}`} src={`/brand/${name}-${theme}.svg`}
@@ -15,7 +15,7 @@ export function Brand({ name }: { name: string }) {
 
 export function Header() {
   return <>
-    <SiteHeader groups={primaryNav} verify={headerCta}>
+    <SiteHeader groups={primaryNav} programmes={programmesNav} verify={headerCta}>
       <span className="header-lockup-full"><Brand name="licensr-by-evallens-color" /><LogoIntroMark /></span>
       <span className="header-logo-mobile">
         <img className="brand-light" src="/brand/licensr-logo-horizontal-color-light-rgb.svg" alt="" width="333" height="85" />

@@ -59,6 +59,10 @@ related_ids: ["FEAT-0002"]
 условия заявки, состав записи Agent Certificate и промпт с адресом программы.
 [Макеты NOTE-0030](../../../notes/research/certificate-programme-card-2026-12-06.md) · [Каталог и страница программы](../../../../services/landing/app/methodologies/).
 
+В локальной версии **Certification programmes** открывает каталог напрямую из
+главного меню. Каталог и страницы программ используют общую шапку сайта.
+[Навигация](../../../../services/landing/components/nav/SiteHeader.tsx)
+
 Локальная реализация фиксирует данные витрины по выбранной версии аттестации. Дочерние Agent Certificates определяются по Master Certificate этой версии. Правила публикации и открытия прежних версий описаны в [STORY-0008](../../stories/story-0008-issuer-workspace-mvp/index.md#витрина-методик).
 
 Not decided: [authoring-format] Какой формат авторинга и минимальный набор полей нужны для первого выпуска?
