@@ -45,7 +45,8 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       issuer_address TEXT NOT NULL REFERENCES issuer(address),
       name TEXT NOT NULL,
       area TEXT NOT NULL CHECK (area = 'x402'),
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      template TEXT NOT NULL DEFAULT 'x402' CHECK (template IN ('x402', 'bloxchain'))
     );
     CREATE INDEX IF NOT EXISTS project_issuer ON project(issuer_address);
 
@@ -106,6 +107,8 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
     );
     CREATE INDEX IF NOT EXISTS proposal_project ON change_proposal(project_id);
 
+    -- One row per project: its share of the issuer quota (Workspace.counters sums the issuer's rows against
+    -- ISSUER_CELL_QUOTA). cell_quota is the former per-project quota, kept as a per-project upper bound.
     CREATE TABLE IF NOT EXISTS counters (
       project_id TEXT PRIMARY KEY REFERENCES project(id),
       cell_quota INTEGER NOT NULL DEFAULT 20,
@@ -150,11 +153,22 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
     );
   `);
   addColumn(db, "change_proposal", "grant_id", "TEXT");
+  // Projects created before templates are x402 projects.
+  addColumn(db, "project", "template", "TEXT NOT NULL DEFAULT 'x402' CHECK (template IN ('x402', 'bloxchain'))");
   return db;
 }
 
-/** Adds a nullable column to a table created by an earlier schema version. */
+/**
+ * Adds a column to a table created by an earlier schema version. Idempotent: when another process opening the same
+ * database adds the column between the check and the ALTER, SQLite answers "duplicate column name" and the column is
+ * there, so that is success.
+ */
 export function addColumn(db: Database, table: string, column: string, definition: string) {
-  const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
-  if (!columns.some(entry => entry.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  const exists = () => db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().some(entry => entry.name === column);
+  if (exists()) return;
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  } catch (error) {
+    if (!/duplicate column name/i.test(String(error)) || !exists()) throw error;
+  }
 }

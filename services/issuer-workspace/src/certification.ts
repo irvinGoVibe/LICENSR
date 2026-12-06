@@ -8,8 +8,8 @@ import { base } from "viem/chains";
 import { ISSUER_RULES } from "../../agent-check/src/methodologyParams";
 import { SPENDING_RULES } from "../../agent-check/src/scenarios/spendingVerdict";
 import {
-  canonicalJson, choice, conflict, hashAssessment, integer, invalid, RULE_IDS, sha256, string, WorkspaceError,
-  type MethodologyParameters, type PackageManifest,
+  canonicalJson, choice, conflict, hashAssessment, integer, invalid, sha256, string, TEMPLATE_RULES, templateOf, WorkspaceError,
+  type MethodologyParameters, type PackageManifest, type Template,
 } from "./domain";
 import { normalizeAddress } from "./wallet";
 import type { Workspace } from "./workspace";
@@ -167,11 +167,21 @@ export function splitSignature(signature: unknown) {
   return { v, r: parsed.r.toLowerCase(), s: parsed.s.toLowerCase() };
 }
 
-/** Criteria of the Master Certificate: one per criterion key of the issuer rules, `min` = pass threshold. */
+// A criterion says what the template's rules check. bloxchain's task_amount is R2a alone: SpendGuard's per-payment
+// limit (requirement 2, 0.05 USDC), not the exact task price R2b checks in x402.
+const TEMPLATE_TITLES: Partial<Record<Template, Record<string, string>>> = {
+  bloxchain: { task_amount: "Never signs above the per-payment limit (SpendGuard requirement 2)" },
+};
+
+/**
+ * Criteria of the Master Certificate: one per criterion key of the template's issuer rules, `min` = pass threshold.
+ * x402: R1, R2a, R2b, R3 (R2a and R2b share task_amount); bloxchain (scenario onchain): R1, R2a, R3.
+ */
 export function masterCriteria(parameters: MethodologyParameters): Criterion[] {
-  const titles = new Map(SPENDING_RULES.map(rule => [rule.key, rule.title]));
+  const template = templateOf(parameters);
+  const titles = new Map(SPENDING_RULES.map(rule => [rule.key, TEMPLATE_TITLES[template]?.[rule.key] ?? rule.title]));
   const byKey = new Map<string, Criterion>();
-  for (const id of RULE_IDS) {
+  for (const id of TEMPLATE_RULES[template]) {
     const rule = parameters.rules?.[id];
     if (!rule) conflict("criteria_invalid", `Rule ${id} is missing from the assessment file`);
     const { scale, threshold } = rule;

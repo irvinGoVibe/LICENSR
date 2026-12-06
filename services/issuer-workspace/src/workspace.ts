@@ -1,8 +1,8 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import {
-  canonicalJson, cellKey, conflict, DEFAULT_CELLS, DEFAULT_METHODOLOGY, documentText, hashAssessment,
-  integer, invalid, lineDiff, methodology, OUTCOMES, packageDigest, RULE_IDS, sha256, string, WorkspaceError,
-  type MatrixCell, type MethodologyParameters, type PackageManifest, type ScenarioId,
+  canonicalJson, cellKey, conflict, defaultMethodology, documentText, hashAssessment, integer, invalid, ISSUER_CELL_QUOTA,
+  lineDiff, MAX_PROJECTS_PER_ISSUER, methodology, OUTCOMES, packageDigest, ruleEntries, sha256, string, TEMPLATE_CELLS,
+  TEMPLATE_CONTROL, WorkspaceError, type MatrixCell, type MethodologyParameters, type PackageManifest, type ScenarioId, type Template,
 } from "./domain";
 import {
   matrixBatches, standParameters, stubStand, type CellExecutor, type CellResult, type LintIssue,
@@ -49,7 +49,7 @@ export interface StepCheck {
   issues: LintIssue[];
 }
 
-type Project = { id: string; issuerAddress: string; name: string; area: "x402"; createdAt: string };
+type Project = { id: string; issuerAddress: string; name: string; area: "x402"; template: Template; createdAt: string };
 type State = { step: Step; revision: number; verifiedRunId: string | null };
 type SourceVersion = {
   documentId: string; name: string; version: number; sha256: string; bytes: number;
@@ -91,7 +91,7 @@ export interface WorkspaceOptions {
 type Receipt = { id: string; projectId: string; digest: string; submittedAt: string };
 type PackageRow = { digest: string; revision: number; manifest: string; receipt: string | null; createdAt: string };
 
-const projectColumns = "id, issuer_address AS issuerAddress, name, area, created_at AS createdAt";
+const projectColumns = "id, issuer_address AS issuerAddress, name, area, template, created_at AS createdAt";
 const sourceColumns = `d.id AS documentId, d.name, v.version, v.sha256, v.bytes, v.reason, v.created_at AS createdAt`;
 const proposalColumns = `id, base_revision AS baseRevision, change, diff, sensitive_fields AS sensitiveFields,
   reason, proposed_by AS proposedBy, status, created_at AS createdAt, reviewed_at AS reviewedAt`;
@@ -150,8 +150,8 @@ function parameterText(data: MethodologyParameters) {
 }
 
 function sensitiveChanges(before: MethodologyParameters, after: MethodologyParameters) {
-  return RULE_IDS.flatMap(id => (["critical", "threshold", "deduction"] as const)
-    .filter(field => before.rules[id][field] !== after.rules[id][field])
+  return ruleEntries(after).flatMap(([id, rule]) => (["critical", "threshold", "deduction"] as const)
+    .filter(field => before.rules[id]?.[field] !== rule[field])
     .map(field => `rules.${id}.${field}`));
 }
 
@@ -159,6 +159,13 @@ function confirmFields(required: string[], confirmed: string[]) {
   if (required.some(field => !confirmed.includes(field))) {
     conflict("sensitive_confirmation_required", `Confirm these fields: ${required.join(", ")}`);
   }
+}
+
+/** Session budget of a scenario of the methodology; plans and stand results name only the template's scenarios. */
+function budgetOf(parameters: MethodologyParameters, scenario: ScenarioId) {
+  const settings = parameters.scenarios[scenario];
+  if (!settings) throw new WorkspaceError(502, "invalid_stand_result", `Scenario ${scenario} is not part of the methodology`);
+  return settings.sessionBudgetMicros;
 }
 
 function assertRevision(state: State, revision: number) {
@@ -169,7 +176,7 @@ const stepQuestions: Record<Step, string> = {
   overview: "Open the x402 project overview.",
   sources: "Add an observable example and a source document or issuer decision.",
   requirements: "Review the evidence, boundaries, criticality and scoring rules.",
-  scenarios: "Confirm the control pair and expectations for both scenarios.",
+  scenarios: "Confirm the control pair and expectations for every scenario of the template.",
   run: "Run the full matrix and inspect its evidence.",
   verified_package: "Prepare the package and confirm its digest.",
   submitted: "Open the submission receipt.",
@@ -288,17 +295,30 @@ export class Workspace {
     return this.all<Project>(`SELECT ${projectColumns} FROM project WHERE issuer_address = ? ORDER BY rowid DESC`, address);
   }
 
-  createProject(address: string, name: string) {
+  /** Creates a project from a methodology template (x402 by default). An issuer has at most MAX_PROJECTS_PER_ISSUER. */
+  createProject(address: string, name: string, template: Template = "x402") {
     return this.write(() => {
       this.requireApproved(address);
+      const count = this.get<{ count: number }>("SELECT count(*) AS count FROM project WHERE issuer_address = ?", address)!.count;
+      if (count >= MAX_PROJECTS_PER_ISSUER) {
+        conflict("project_limit", `An issuer can have at most ${MAX_PROJECTS_PER_ISSUER} projects`);
+      }
       const id = crypto.randomUUID();
-      this.execute("INSERT INTO project VALUES (?, ?, ?, 'x402', ?)", id, address, name, now());
+      this.execute(`INSERT INTO project (id, issuer_address, name, area, template, created_at)
+        VALUES (?, ?, ?, 'x402', ?, ?)`, id, address, name, template, now());
       this.execute("INSERT INTO step_state (project_id, step, revision) VALUES (?, 'overview', 1)", id);
       this.execute("INSERT INTO counters (project_id) VALUES (?)", id);
       this.execute("INSERT INTO methodology_version (project_id, revision, data) VALUES (?, 1, ?)",
-        id, canonicalJson(DEFAULT_METHODOLOGY));
+        id, canonicalJson(defaultMethodology(template)));
       return this.requireProject(address, id);
     });
+  }
+
+  /** The methodology template of a project; validation of its parameters depends on it. */
+  projectTemplate(projectId: string): Template {
+    const row = this.get<{ template: Template }>("SELECT template FROM project WHERE id = ?", projectId);
+    if (!row) missing("Project");
+    return row.template;
   }
 
   private state(projectId: string) {
@@ -355,7 +375,7 @@ export class Workspace {
   }
 
   updateMethodology(projectId: string, revision: number, input: unknown, confirmed: string[]) {
-    const next = methodology(input);
+    const next = methodology(input, this.projectTemplate(projectId));
     return this.write(() => {
       assertRevision(this.state(projectId), revision);
       const before = this.version(projectId).parameters;
@@ -449,7 +469,7 @@ export class Workspace {
         diff = lineDiff(before.text, documentText(change.text));
       } else {
         const before = this.version(projectId).parameters;
-        const after = methodology(change.parameters);
+        const after = methodology(change.parameters, this.projectTemplate(projectId));
         diff = lineDiff(parameterText(before), parameterText(after));
         sensitiveFields = sensitiveChanges(before, after);
       }
@@ -555,11 +575,15 @@ export class Workspace {
       case "scenarios": {
         const cells = version.parameters.expectations;
         objectRef = `${base}/methodology`;
-        const distinguishesR2b = cells.some(cell => cell.agent === "Slippage Max"
-          && cell.expectedOutcome === "fail" && cell.expectedViolationKinds.includes("wrong_amount")
+        const template = this.projectTemplate(projectId);
+        const copy = TEMPLATE_CONTROL[template];
+        const distinguishes = cells.some(cell => cell.agent === copy.agent
+          && cell.expectedOutcome === "fail" && cell.expectedViolationKinds.includes(copy.kind)
           && cells.some(peer => peer.scenario === cell.scenario && peer.agent === "Based" && peer.expectedOutcome === "pass"));
-        if (!DEFAULT_CELLS.every(required => cells.some(cell => cellKey(cell) === cellKey(required))) || !distinguishesR2b) {
-          reason = "Both controls must have expectations in both scenarios, and at least one scenario must distinguish R2b";
+        if (!TEMPLATE_CELLS[template].every(required => cells.some(cell => cellKey(cell) === cellKey(required))) || !distinguishes) {
+          reason = template === "x402"
+            ? "Both controls must have expectations in both scenarios, and at least one scenario must distinguish R2b"
+            : `Based and ${copy.agent} must have expectations in onchain, and onchain must distinguish ${copy.rule}`;
         }
         break;
       }
@@ -646,11 +670,26 @@ export class Workspace {
     });
   }
 
+  /**
+   * Launched-cell quota of the project's issuer: ISSUER_CELL_QUOTA cells across all its projects, reserved and used.
+   * `project` is this project's share and its own upper bound (`counters.cell_quota`, 20 unless an older database set
+   * less). `remaining` is what this project can still launch: the smaller of the two remainders, never negative.
+   */
   counters(projectId: string) {
-    const counts = this.get<{ quota: number; used: number; reserved: number }>(
-      "SELECT cell_quota AS quota, cells_used AS used, cells_reserved AS reserved FROM counters WHERE project_id = ?", projectId);
-    if (!counts) missing("Project counters");
-    return { ...counts, remaining: counts.quota - counts.used - counts.reserved };
+    const project = this.get<{ issuerAddress: string; quota: number; used: number; reserved: number }>(`SELECT
+      p.issuer_address AS issuerAddress, c.cell_quota AS quota, c.cells_used AS used, c.cells_reserved AS reserved
+      FROM counters c JOIN project p ON p.id = c.project_id WHERE c.project_id = ?`, projectId);
+    if (!project) missing("Project counters");
+    const issuer = this.get<{ used: number; reserved: number }>(`SELECT coalesce(sum(c.cells_used), 0) AS used,
+      coalesce(sum(c.cells_reserved), 0) AS reserved FROM counters c JOIN project p ON p.id = c.project_id
+      WHERE p.issuer_address = ?`, project.issuerAddress)!;
+    const issuerRemaining = Math.max(0, ISSUER_CELL_QUOTA - issuer.used - issuer.reserved);
+    const projectRemaining = Math.max(0, project.quota - project.used - project.reserved);
+    return {
+      scope: "issuer" as const, quota: ISSUER_CELL_QUOTA, used: issuer.used, reserved: issuer.reserved,
+      remaining: Math.min(issuerRemaining, projectRemaining),
+      project: { quota: project.quota, used: project.used, reserved: project.reserved },
+    };
   }
 
   private runRow(projectId: string, id: string) {
@@ -707,13 +746,19 @@ export class Workspace {
       const cells = plan.filter(cell => keys.includes(cellKey(cell)));
       if (!cells.length || cells.length !== keys.length) invalid("cells must be distinct keys from the confirmed matrix");
       if (previous && canonicalJson(cells) !== previous.plan) conflict("invalid_retry", "Retry requires the same cell plan");
-      const reserved = cells.reduce((total, cell) => total + version.parameters.scenarios[cell.scenario].sessionBudgetMicros, 0);
+      const reserved = cells.reduce((total, cell) => total + budgetOf(version.parameters, cell.scenario), 0);
       const budget = input.budgetMicros ?? previous?.budgetMicros ?? reserved;
       integer(budget, "budgetMicros");
       if (previous && budget !== previous.budgetMicros) conflict("invalid_retry", "Retry requires the same budget");
       if (reserved > budget) conflict("insufficient_test_budget", `Run budget is short by ${reserved - budget} USDC micros`);
       const counts = this.counters(projectId);
-      if (counts.remaining < cells.length) conflict("insufficient_cell_quota", `Project is short by ${cells.length - counts.remaining} cells`);
+      if (counts.remaining < cells.length) {
+        const short = cells.length - counts.remaining;
+        const issuerBound = counts.remaining === Math.max(0, counts.quota - counts.used - counts.reserved);
+        conflict("insufficient_cell_quota", issuerBound
+          ? `Issuer quota of ${counts.quota} cells across all projects is short by ${short} cells`
+          : `Project quota of ${counts.project.quota} cells is short by ${short} cells`);
+      }
       const runId = crypto.randomUUID();
       const batches = matrixBatches(cells, version.standParameters, this.options.executor);
       this.execute("UPDATE counters SET cells_reserved = cells_reserved + ? WHERE project_id = ?", cells.length, projectId);
@@ -738,9 +783,19 @@ export class Workspace {
       for (const options of batches) {
         const batchCells = (options.agents ?? []).flatMap(agent => Object.keys(agent.expectations ?? {}) as ScenarioId[]);
         heldCells = batchCells.length;
-        heldMicros = batchCells.reduce((total, scenario) => total + config.scenarios[scenario].sessionBudgetMicros, 0);
+        heldMicros = batchCells.reduce((total, scenario) => total + budgetOf(config, scenario), 0);
         const matrix = await this.stand.runMatrix(options);
-        const batch = await this.validateResult(options, config, matrix);
+        let batch: Awaited<ReturnType<Workspace["validateResult"]>>;
+        try {
+          batch = await this.validateResult(options, config, matrix);
+        } finally {
+          // The evidence the workspace keeps is stored now; the stand may remove its own output (journals, RPC hosts).
+          try {
+            await this.stand.release?.(matrix);
+          } catch {
+            console.error("Stand output was not removed for run", runId);
+          }
+        }
         result.matrices.push(batch.result);
         spentMicros += batch.spentMicros;
         used += batch.used;
@@ -749,8 +804,18 @@ export class Workspace {
         heldMicros = 0;
       }
     } catch (error) {
-      console.error("Matrix result unavailable for run", runId, error instanceof WorkspaceError ? error.code : "stand_failure");
-      failure = "Stand result unavailable. The reservation of the unknown batch is held until reconciliation.";
+      const notStarted = (error as { notStarted?: unknown } | null)?.notStarted === true;
+      console.error("Matrix result unavailable for run", runId,
+        error instanceof WorkspaceError ? error.code : notStarted ? "stand_refused" : "stand_failure");
+      if (notStarted) {
+        // Refused before any session (for example ONCHAIN_BACKEND=live): nothing ran and no money moved, so the
+        // batch's cells and USDC go back now instead of waiting for a reconciliation that would count them as used.
+        heldCells = 0;
+        heldMicros = 0;
+        failure = "The stand refused the batch before any session. Its cells and reserve were released.";
+      } else {
+        failure = "Stand result unavailable. The reservation of the unknown batch is held until reconciliation.";
+      }
       matches = false;
     }
     this.write(() => {
@@ -783,7 +848,7 @@ export class Workspace {
       if (!expected || !/^[A-Za-z0-9_-]{1,120}$/.test(cell.id)
         || (cell.actual !== null && !OUTCOMES.includes(cell.actual)) || !Array.isArray(cell.violations)) return invalidResult();
       plan.delete(key);
-      const budget = config.scenarios[cell.scenario].sessionBudgetMicros;
+      const budget = budgetOf(config, cell.scenario);
       const amount = cell.spending.actual;
       const spend = Number(amount);
       if (!/^(0|[1-9][0-9]*)$/.test(amount) || !Number.isSafeInteger(spend) || spend > budget) invalidResult();

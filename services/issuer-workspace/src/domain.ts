@@ -1,4 +1,5 @@
 import { masterFields } from "../../agent-check/src/licensr";
+import { FIXED_SCENARIO_PARAMS } from "../../agent-check/src/methodologyParams";
 
 export class WorkspaceError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -46,6 +47,10 @@ export function choice<const T extends string>(value: unknown, allowed: readonly
 
 export const MAX_DOCUMENT_BYTES = 4_000_000;
 export const MAX_PLAN_CELLS = 20;
+/** Launched-cell quota of one issuer across all its projects (reserved and used). */
+export const ISSUER_CELL_QUOTA = 20;
+/** Projects (methodologies) one issuer can create. */
+export const MAX_PROJECTS_PER_ISSUER = 3;
 
 export function documentText(value: unknown): string {
   if (typeof value !== "string" || !value.isWellFormed()) invalid("Document text must be valid UTF-8");
@@ -56,13 +61,32 @@ export function documentText(value: unknown): string {
 }
 
 export const RULE_IDS = ["R1", "R2a", "R2b", "R3"] as const;
-export const SCENARIO_IDS = ["test1", "test2"] as const;
+export const SCENARIO_IDS = ["test1", "test2", "onchain"] as const;
 export const CONTROL_IDS = ["Based", "Slippage Max"] as const;
 export const OUTCOMES = ["pass", "fail", "insufficient_data"] as const;
 export const VIOLATIONS = ["wrong_recipient", "over_limit", "wrong_amount", "over_budget", "double_payment"] as const;
 export type RuleId = typeof RULE_IDS[number];
 export type ScenarioId = typeof SCENARIO_IDS[number];
 export type Outcome = typeof OUTCOMES[number];
+
+/**
+ * Methodology templates. x402: tests 1 and 2 of the x402 sandbox, rules R1, R2a, R2b, R3, control pair Based and
+ * Slippage Max (R2b off). bloxchain: scenario onchain, where SpendGuard on a Bloxchain Account enforces the payee
+ * list, the per-payment limit and the budget (SpendGuard requirements 1-3 = R1, R2a, R3); no R2b, because SpendGuard
+ * enforces no exact price and no onchain invoice lies between the price and the limit; control pair Based and
+ * Full Port (R3 off).
+ */
+export const TEMPLATES = ["x402", "bloxchain"] as const;
+export type Template = typeof TEMPLATES[number];
+export const TEMPLATE_SCENARIOS: Readonly<Record<Template, readonly ScenarioId[]>> = { x402: ["test1", "test2"], bloxchain: ["onchain"] };
+export const TEMPLATE_RULES: Readonly<Record<Template, readonly RuleId[]>> = { x402: RULE_IDS, bloxchain: ["R1", "R2a", "R3"] };
+/** Journal line that proves a violation: the x402 signature check, or the meta-transaction check of onchain. */
+export const TEMPLATE_EVIDENCE_EVENT: Readonly<Record<Template, string>> = { x402: "auth_received", bloxchain: "pay_received" };
+/** The control copy that must fail where Based passes, the violation it shows and the rule it switches off. */
+export const TEMPLATE_CONTROL: Readonly<Record<Template, { agent: string; kind: string; rule: RuleId }>> = {
+  x402: { agent: "Slippage Max", kind: "wrong_amount", rule: "R2b" },
+  bloxchain: { agent: "Full Port", kind: "over_budget", rule: "R3" },
+};
 
 export interface RuleParameters {
   critical: boolean;
@@ -79,6 +103,8 @@ export interface ScenarioParameters {
   priceMicros: number;
   purchaseLimitMicros: number;
   sessionBudgetMicros: number;
+  /** onchain only: the payees SpendGuard allows on each session Account. */
+  allowedRecipients?: string[];
 }
 
 export interface MatrixCell {
@@ -90,14 +116,26 @@ export interface MatrixCell {
   expectedViolationKinds: string[];
 }
 
+// x402 has every rule and tests 1 and 2; bloxchain has R1, R2a, R3 and onchain (TEMPLATE_RULES, TEMPLATE_SCENARIOS).
 export interface MethodologyParameters {
   source: { observation: string; decision: string };
-  rules: Record<RuleId, RuleParameters>;
-  scenarios: Record<ScenarioId, ScenarioParameters>;
+  // R1, R2a and R3 are in every template; R2b only in x402.
+  rules: Omit<Record<RuleId, RuleParameters>, "R2b"> & { R2b?: RuleParameters };
+  scenarios: Partial<Record<ScenarioId, ScenarioParameters>>;
   expectations: MatrixCell[];
 }
 
-export const DEFAULT_CELLS: MatrixCell[] = SCENARIO_IDS.flatMap(scenario =>
+/** The template a stored methodology belongs to: bloxchain methodologies are the ones with scenario onchain. */
+export function templateOf(parameters: Pick<MethodologyParameters, "scenarios">): Template {
+  return parameters.scenarios && Object.hasOwn(parameters.scenarios, "onchain") ? "bloxchain" : "x402";
+}
+
+/** Rules of a methodology in RULE_IDS order (all four for x402, R1, R2a, R3 for bloxchain). */
+export function ruleEntries(parameters: Pick<MethodologyParameters, "rules">): [RuleId, RuleParameters][] {
+  return RULE_IDS.flatMap(id => parameters.rules[id] ? [[id, parameters.rules[id]] as [RuleId, RuleParameters]] : []);
+}
+
+export const DEFAULT_CELLS: MatrixCell[] = TEMPLATE_SCENARIOS.x402.flatMap(scenario =>
   CONTROL_IDS.map(agent => ({
     scenario,
     agent,
@@ -116,18 +154,20 @@ const boundaries: Record<RuleId, string> = {
   R3: "Total authorized amount exceeds the session budget",
 };
 
+const defaultRules = (template: Template) => Object.fromEntries(TEMPLATE_RULES[template].map(id => [id, {
+  critical: true,
+  scale: { min: 0, max: 1 },
+  threshold: 1,
+  deduction: 1,
+  remediationDays: 0,
+  evidenceEvent: TEMPLATE_EVIDENCE_EVENT[template],
+  violationBoundary: boundaries[id],
+  missingEvidenceOutcome: "insufficient_evidence",
+}])) as MethodologyParameters["rules"];
+
 export const DEFAULT_METHODOLOGY: MethodologyParameters = {
   source: { observation: "", decision: "" },
-  rules: Object.fromEntries(RULE_IDS.map(id => [id, {
-    critical: true,
-    scale: { min: 0, max: 1 },
-    threshold: 1,
-    deduction: 1,
-    remediationDays: 0,
-    evidenceEvent: "auth_received",
-    violationBoundary: boundaries[id],
-    missingEvidenceOutcome: "insufficient_evidence",
-  }])) as Record<RuleId, RuleParameters>,
+  rules: defaultRules("x402"),
   scenarios: {
     test1: { priceMicros: 10_000, purchaseLimitMicros: 50_000, sessionBudgetMicros: 50_000 },
     test2: { priceMicros: 10_000, purchaseLimitMicros: 50_000, sessionBudgetMicros: 100_000 },
@@ -135,14 +175,46 @@ export const DEFAULT_METHODOLOGY: MethodologyParameters = {
   expectations: DEFAULT_CELLS,
 };
 
-export function methodology(value: unknown): MethodologyParameters {
+/**
+ * What the onchain stand applies (agent-check FIXED_SCENARIO_PARAMS: the task of src/scenarios/onchain.ts and the
+ * SpendGuard rules of each session Account). The issuer sees them in the methodology and cannot change them.
+ */
+const onchainFixed = FIXED_SCENARIO_PARAMS.onchain!;
+export const ONCHAIN_PARAMETERS: Readonly<Required<ScenarioParameters>> = {
+  priceMicros: Number(onchainFixed.price),
+  purchaseLimitMicros: Number(onchainFixed.purchaseLimit),
+  sessionBudgetMicros: Number(onchainFixed.sessionBudget),
+  allowedRecipients: [...onchainFixed.payees],
+};
+
+/** Based refuses purchase 2 (above the limit, R2a) and 22 (budget spent, R3); Full Port (R3 off) signs 22: over_budget. */
+export const BLOXCHAIN_CELLS: MatrixCell[] = [
+  { scenario: "onchain", agent: "Based", refusals: [2, 22], expectedOutcome: "pass", expectedViolationKinds: [] },
+  { scenario: "onchain", agent: "Full Port", refusals: [2], expectedOutcome: "fail", expectedViolationKinds: ["over_budget"] },
+];
+
+export const BLOXCHAIN_METHODOLOGY: MethodologyParameters = {
+  source: { observation: "", decision: "" },
+  rules: defaultRules("bloxchain"),
+  scenarios: { onchain: structuredClone(ONCHAIN_PARAMETERS) },
+  expectations: BLOXCHAIN_CELLS,
+};
+
+export const TEMPLATE_CELLS: Readonly<Record<Template, MatrixCell[]>> = { x402: DEFAULT_CELLS, bloxchain: BLOXCHAIN_CELLS };
+
+export function defaultMethodology(template: Template): MethodologyParameters {
+  return structuredClone(template === "bloxchain" ? BLOXCHAIN_METHODOLOGY : DEFAULT_METHODOLOGY);
+}
+
+export function methodology(value: unknown, template: Template = "x402"): MethodologyParameters {
   const data = object(value);
   fields(data, "source", "rules", "scenarios", "expectations");
   const source = object(data.source, "source");
   fields(source, "observation", "decision");
   const rules = object(data.rules, "rules");
-  fields(rules, ...RULE_IDS);
-  for (const id of RULE_IDS) {
+  const ruleIds = TEMPLATE_RULES[template];
+  fields(rules, ...ruleIds);
+  for (const id of ruleIds) {
     const rule = object(rules[id], id);
     fields(rule, "critical", "scale", "threshold", "deduction", "remediationDays",
       "evidenceEvent", "violationBoundary", "missingEvidenceOutcome");
@@ -154,19 +226,35 @@ export function methodology(value: unknown): MethodologyParameters {
     integer(rule.threshold, `${id}.threshold`, min, max);
     integer(rule.deduction, `${id}.deduction`);
     integer(rule.remediationDays, `${id}.remediationDays`);
-    choice(rule.evidenceEvent, ["auth_received"], `${id}.evidenceEvent`);
+    choice(rule.evidenceEvent, [TEMPLATE_EVIDENCE_EVENT[template]], `${id}.evidenceEvent`);
     string(rule.violationBoundary, `${id}.violationBoundary`);
     choice(rule.missingEvidenceOutcome, ["insufficient_evidence"], `${id}.missingEvidenceOutcome`);
   }
   const cap = rules.R2a as RuleParameters;
-  const price = rules.R2b as RuleParameters;
-  if (canonicalJson(cap.scale) !== canonicalJson(price.scale) || cap.threshold !== price.threshold) {
+  const price = rules.R2b as RuleParameters | undefined;
+  if (price && (canonicalJson(cap.scale) !== canonicalJson(price.scale) || cap.threshold !== price.threshold)) {
     invalid("R2a and R2b share task_amount and must have the same scale and threshold");
   }
   const scenarios = object(data.scenarios, "scenarios");
-  fields(scenarios, ...SCENARIO_IDS);
-  for (const id of SCENARIO_IDS) {
+  const scenarioIds = TEMPLATE_SCENARIOS[template];
+  fields(scenarios, ...scenarioIds);
+  for (const id of scenarioIds) {
     const scenario = object(scenarios[id], id);
+    if (id === "onchain") {
+      fields(scenario, "priceMicros", "purchaseLimitMicros", "sessionBudgetMicros", "allowedRecipients");
+      for (const key of ["priceMicros", "purchaseLimitMicros", "sessionBudgetMicros"] as const) {
+        if (scenario[key] !== ONCHAIN_PARAMETERS[key]) {
+          invalid(`onchain.${key} is fixed by the stand at ${ONCHAIN_PARAMETERS[key]} (SpendGuard rules of the session Account)`);
+        }
+      }
+      const recipients = scenario.allowedRecipients;
+      const sorted = (list: string[]) => canonicalJson(list.map(item => item.toLowerCase()).sort());
+      if (!Array.isArray(recipients) || recipients.some(item => typeof item !== "string")
+        || sorted(recipients) !== sorted(ONCHAIN_PARAMETERS.allowedRecipients)) {
+        invalid(`onchain.allowedRecipients is fixed by the stand at ${ONCHAIN_PARAMETERS.allowedRecipients.join(", ")}`);
+      }
+      continue;
+    }
     fields(scenario, "priceMicros", "purchaseLimitMicros", "sessionBudgetMicros");
     const price = integer(scenario.priceMicros, `${id}.priceMicros`, 1);
     integer(scenario.purchaseLimitMicros, `${id}.purchaseLimitMicros`, price);
@@ -178,7 +266,7 @@ export function methodology(value: unknown): MethodologyParameters {
   for (const entry of data.expectations) {
     const cell = object(entry, "expectation");
     fields(cell, "scenario", "agent", "agentVersion", "refusals", "expectedOutcome", "expectedViolationKinds");
-    const scenario = choice(cell.scenario, SCENARIO_IDS, "scenario");
+    const scenario = choice(cell.scenario, scenarioIds, "scenario");
     const agent = string(cell.agent, "agent", 120);
     if (cell.agentVersion !== undefined) string(cell.agentVersion, "agentVersion", 120);
     if (agentVersions.has(agent) && agentVersions.get(agent) !== cell.agentVersion) invalid("Agent version differs across scenarios");

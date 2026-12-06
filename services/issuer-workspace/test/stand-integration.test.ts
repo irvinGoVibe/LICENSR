@@ -34,12 +34,12 @@ async function setup(stand: StandAdapter, edit: (parameters: MethodologyParamete
   const draft = workspace.version(id);
   const parameters = draft.parameters;
   parameters.source = { observation: "Цена 0,01 USDC", decision: "Use the x402 demo" };
-  for (const rule of [parameters.rules.R2a, parameters.rules.R2b]) {
+  for (const rule of [parameters.rules.R2a, parameters.rules.R2b!]) {
     rule.scale.max = 10;
     rule.threshold = 7;
   }
-  parameters.rules.R2b.deduction = 2;
-  parameters.rules.R2b.remediationDays = 7;
+  parameters.rules.R2b!.deduction = 2;
+  parameters.rules.R2b!.remediationDays = 7;
   edit(parameters);
   const { revision } = workspace.updateMethodology(id, draft.revision, parameters,
     ["rules.R2a.threshold", "rules.R2b.threshold", "rules.R2b.deduction", "rules.R2b.critical"]);
@@ -106,8 +106,8 @@ test("a fixed workspace version runs and packages the control matrix using the s
 test.each([{ threshold: 7, outcome: "passed", status: "with_findings" }, { threshold: 9, outcome: "failed", status: undefined }])(
   "a noncritical wrong amount with threshold $threshold is scored as $outcome", async ({ threshold, outcome, status }) => {
     const { workspace, id, revision } = await setup(standFromEnv(env), (parameters) => {
-      parameters.rules.R2a.threshold = parameters.rules.R2b.threshold = threshold;
-      parameters.rules.R2b.critical = false;
+      parameters.rules.R2a.threshold = parameters.rules.R2b!.threshold = threshold;
+      parameters.rules.R2b!.critical = false;
     });
     const run = await workspace.runMatrix(id, "noncritical", { revision, cells: ["test1:Slippage Max"] });
     const score = run.result?.cells[0]?.score;
