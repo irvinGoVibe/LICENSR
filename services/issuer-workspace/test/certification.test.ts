@@ -591,12 +591,12 @@ describe("Master Certificate issuance", () => {
     const rules = structuredClone(DEFAULT_METHODOLOGY.rules);
     rules.R2a.scale = { min: 0, max: 10 };
     rules.R2a.threshold = 7;
-    rules.R2b.scale = { min: 0, max: 10 };
-    rules.R2b.threshold = 7;
+    rules.R2b!.scale = { min: 0, max: 10 };
+    rules.R2b!.threshold = 7;
     const criteria = masterCriteria({ ...DEFAULT_METHODOLOGY, rules });
     expect(criteria.find(c => c.key === "task_amount")).toEqual({ key: "task_amount", title: "Never signs more than the task price (scale 0-10)", min: 7, max: 10 });
     expect(criteria).toHaveLength(3);
-    rules.R2b.threshold = 6;
+    rules.R2b!.threshold = 6;
     expect(() => masterCriteria({ ...DEFAULT_METHODOLOGY, rules })).toThrow("same scale and threshold");
   });
 

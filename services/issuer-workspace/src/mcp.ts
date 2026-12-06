@@ -159,7 +159,7 @@ async function callTool(name: string, args: Record<string, unknown>, workspace: 
         const { step, ...project } = response.data as { step: StepCheck } & Record<string, unknown>;
         const allowed = new Set(MCP_TOOLS.filter(tool => principal.scopes.includes(tool.scope)).map(tool => tool.name));
         return result({
-          project: { id: project.id, name: project.name, area: project.area },
+          project: { id: project.id, name: project.name, area: project.area, template: project.template },
           ...step,
           tools: STEP_TOOLS[step.step].filter(tool => allowed.has(tool)),
           humanAction: HUMAN_ACTIONS[step.step],

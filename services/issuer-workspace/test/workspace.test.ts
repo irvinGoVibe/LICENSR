@@ -35,6 +35,10 @@ function createProject(workspace: Workspace) {
 
 const base = (id: string) => `/studio/projects/${id}`;
 
+/** GET /counters: the issuer's quota across its projects, and this project's share under its default bound of 20. */
+const issuerCounts = (used: number, reserved: number, project: { used: number; reserved: number } = { used, reserved }) =>
+  ({ scope: "issuer" as const, quota: 20, used, reserved, remaining: Math.max(0, 20 - used - reserved), project: { quota: 20, ...project } });
+
 /** Creates the OAuth tables and a live MCP authorization for the project, as the OAuth server would. */
 function mcpGrant(workspace: Workspace, projectId: string, address = issuer) {
   new OAuthServer(workspace, { publicUrl: "https://workspace.test" });
@@ -201,7 +205,7 @@ describe("workspace workflow", () => {
       headers: { "content-type": "application/json", ...(mcp ? { "x-mcp": "yes" } : {}) },
     }));
     const { revision, parameters } = workspace.version(id);
-    parameters.rules.R2a.threshold = parameters.rules.R2b.threshold = 0;
+    parameters.rules.R2a.threshold = parameters.rules.R2b!.threshold = 0;
     const proposed = await call("/proposals", { revision, change: { kind: "methodology", parameters }, reason: "Test change" }, true);
     expect(proposed.status).toBe(201);
     const proposal = await proposed.json() as { id: string; sensitiveFields: string[] };
@@ -213,8 +217,8 @@ describe("workspace workflow", () => {
     expect((await call(review, confirmed, false)).status).toBe(200);
     expect((await call(review, confirmed, false)).status).toBe(200);
     expect(workspace.version(id).revision).toBe(revision + 1);
-    expect(workspace.version(id).parameters.rules.R2b.threshold).toBe(0);
-    parameters.rules.R2a.threshold = parameters.rules.R2b.threshold = 1;
+    expect(workspace.version(id).parameters.rules.R2b!.threshold).toBe(0);
+    parameters.rules.R2a.threshold = parameters.rules.R2b!.threshold = 1;
     const pending = workspace.propose(id, revision + 1, { kind: "methodology", parameters }, "Restore", "test");
     workspace.createDocument(id, "new.md", "source", "Upload");
     expect(() => workspace.review(id, pending.id, "accepted", pending.sensitiveFields, issuer)).toThrow("Current revision");
@@ -282,13 +286,13 @@ describe("matrix accounting", () => {
     const initial = workspace.runMatrix(id, "same-key", { revision });
     const duplicate = await workspace.runMatrix(id, "same-key", { revision });
     expect(duplicate).toMatchObject({ status: "running", reservedMicros: 300_000 });
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 0, reserved: 4, remaining: 16 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(0, 4));
     await expect(workspace.runMatrix(id, "same-key", { revision, budgetMicros: 400_000 })).rejects.toThrow("different run inputs");
     barrier.resolve();
     expect(await initial).toMatchObject({ id: duplicate.id, status: "completed" });
     expect(await workspace.runMatrix(id, "same-key", { revision })).toMatchObject({ id: duplicate.id });
     expect(calls).toBe(1);
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 4, reserved: 0, remaining: 16 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(4, 0));
   });
 
   test("an unknown stand outcome holds the reserve until reconciliation and a replay does not execute again", async () => {
@@ -303,11 +307,11 @@ describe("matrix accounting", () => {
     expect(run).toMatchObject({ status: "failed", heldCells: 4, spentMicros: 0 });
     expect(run.reservedMicros).toBeGreaterThan(0);
     expect((await workspace.runMatrix(id, "failed", { revision })).id).toBe(run.id);
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 0, reserved: 4, remaining: 16 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(0, 4));
     await expect(workspace.runMatrix(id, "retry", { revision, retryOf: run.id })).rejects.toMatchObject({ code: "reconcile_required" });
     expect(workspace.reconcileRun(id, run.id)).toMatchObject({ heldCells: 0, reservedMicros: 0, availableMicros: 300_000 });
     expect(workspace.reconcileRun(id, run.id)).toMatchObject({ heldCells: 0 });
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 4, reserved: 0, remaining: 16 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(4, 0));
     expect(await workspace.runMatrix(id, "second", { revision })).toMatchObject({ status: "completed" });
     expect(calls).toBe(2);
   });
@@ -323,9 +327,9 @@ describe("matrix accounting", () => {
     const run = await workspace.runMatrix(id, "partial", { revision, cells: ["test1:Based", "test2:Slippage Max"] });
     expect(run).toMatchObject({ status: "failed", reservedMicros: 100_000, heldCells: 1, spentMicros: 10_000, availableMicros: 40_000, matches: false });
     expect(run.result?.cells).toHaveLength(1);
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 1, reserved: 1, remaining: 18 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(1, 1));
     expect(workspace.reconcileRun(id, run.id)).toMatchObject({ reservedMicros: 0, availableMicros: 140_000 });
-    expect(workspace.counters(id)).toEqual({ quota: 20, used: 2, reserved: 0, remaining: 18 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(2, 0));
   });
 
   test("passes stand parameters and executor for local and external cells", async () => {
@@ -367,7 +371,9 @@ describe("matrix accounting", () => {
     const { workspace, db } = setup();
     const id = createProject(workspace);
     const revision = await readyToRun(workspace, id);
-    db.run("UPDATE counters SET cell_quota = 1 WHERE project_id = ?", [id]);
+    // The quota is the issuer's: another project of the same issuer has used 19 of the 20 cells.
+    const other = workspace.createProject(issuer, "Other").id;
+    db.run("UPDATE counters SET cells_used = 19 WHERE project_id = ?", [other]);
     await expect(workspace.runMatrix(id, "small-budget", { revision, budgetMicros: 49_999, cells: ["test1:Based"] }))
       .rejects.toThrow("short by 1");
     await expect(workspace.runMatrix(id, "large-plan", { revision })).rejects.toThrow("short by 3");
@@ -375,7 +381,8 @@ describe("matrix accounting", () => {
     expect(cell).toMatchObject({ availableMicros: 40_000, matches: true, spentMicros: 10_000 });
     expect(workspace.getStep(id).nextStep).toBeNull();
     await expect(workspace.runMatrix(id, "one-more", { revision, cells: ["test1:Based"] })).rejects.toThrow("short by 1");
-    expect(workspace.counters(id)).toEqual({ quota: 1, used: 1, reserved: 0, remaining: 0 });
+    expect(workspace.counters(id)).toEqual(issuerCounts(20, 0, { used: 1, reserved: 0 }));
+    expect(workspace.counters(other)).toEqual(issuerCounts(20, 0, { used: 19, reserved: 0 }));
   });
 });
 

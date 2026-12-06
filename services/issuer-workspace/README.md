@@ -1,6 +1,7 @@
 # Issuer Workspace
 
-Bun service for issuer applications, versioned x402 methodologies, practice matrices and package submission.
+Bun service for issuer applications, versioned methodologies from the x402 and Bloxchain templates, practice matrices and
+package submission.
 
 ```sh
 cd services/issuer-workspace
@@ -51,9 +52,9 @@ Issuer routes use the wallet session cookie (see Sign-in). Admin routes require 
 | `POST /admin/applications/:id/approve` | `{ comment }`. Opens access to projects. |
 | `POST /admin/applications/:id/needs_info` | `{ comment }`. Returns the application for clarification. |
 | `POST /admin/applications/:id/reject` | `{ comment }`. Records the rejected application. |
-| `GET /studio/projects` | Owned projects. |
-| `POST /studio/projects` | `{ name, area?: "x402" }`. Creates an x402 template at revision 1. |
-| `GET /studio/projects/:id` | Project overview with current step. |
+| `GET /studio/projects` | Owned projects, each with `template`. |
+| `POST /studio/projects` | `{ name, area?: "x402", template?: "x402" \| "bloxchain" }`. Creates the methodology of the template at revision 1 (`x402` when omitted, see [Templates](#templates)). The response has `template`. An issuer has at most 3 projects: the fourth returns 409 `project_limit`. |
+| `GET /studio/projects/:id` | Project overview with `template` and current step. |
 
 Application statuses are `draft`, `submitted`, `needs_info`, `approved` and `rejected`.
 Application history includes all recorded admin decisions, their comments and timestamps.
@@ -87,8 +88,8 @@ The paths below are relative to `/studio/projects/:id`.
 | `GET /runs` | Matrix attempts, plan, status, outcomes, evidence line numbers and budget. |
 | `POST /runs` | `Idempotency-Key` plus `{ revision, budgetMicros?, cells?, retryOf? }`. `cells` selects keys such as `test1:Based`. A pending duplicate returns HTTP 202 and the same run ID. |
 | `GET /runs/:run` | Attempt and stand result, including each cell's verdict, score, sanitized `journalText` and original `journalSha256`. |
-| `POST /runs/:run/reconcile` | Releases the reserve held after an unknown stand outcome (`heldCells > 0`). Held cells count as used; a retry is refused until reconciliation. |
-| `GET /counters` | `{ quota, used, reserved, remaining }` in launched-cell units. |
+| `POST /runs/:run/reconcile` | Releases the reserve held after an unknown stand outcome (`heldCells > 0`). Held cells count as used; a retry is refused until reconciliation. A batch the stand refused before any session (for example `ONCHAIN_BACKEND=live`) holds nothing: the run is `failed` with `heldCells: 0`, its cells and USDC are released at once and a retry needs no reconciliation. |
+| `GET /counters` | `{ scope: "issuer", quota, used, reserved, remaining, project: { quota, used, reserved } }` in launched-cell units. `quota`, `used` and `reserved` are the issuer's, across all its projects; `project` is this project's share and its own upper bound (`quota` 20 unless an older database set less). `remaining` is what this project can still launch: the smaller of the issuer's and the project's remainders. |
 | `POST /packages/prepare` | `{ revision }`. Returns the package manifest and digest after rechecking lint and source hashes. |
 | `GET /packages/:digest` | Stored manifest and receipt if submitted. |
 | `POST /packages/submit` | `{ digest }`. Submits the current verified package and returns the receipt. The same digest returns the original receipt. |
@@ -193,6 +194,59 @@ The tests use an in-process API and never touch the network. For the live path:
    `/admin/accreditation` with its transaction hash. Not found: the issuer or the admin closes the attempt and the
    issuer signs again.
 
+### Templates
+
+The template is chosen once, at `POST /studio/projects`, and fixes which scenarios, rules and controls the methodology
+has. `PUT /methodology` and proposals are validated against the project's template.
+
+| | `x402` (default) | `bloxchain` |
+|---|---|---|
+| Scenarios | `test1`, `test2` of the x402 sandbox | `onchain`: payments through SpendGuard on a Bloxchain Account ([agent-check](../agent-check/README.md#сценарий-onchain-bloxchain)) |
+| Rules | R1, R2a, R2b, R3 | R1, R2a, R3: SpendGuard requirements 1 (payee), 2 (per-payment limit), 3 (budget) |
+| `evidenceEvent` | `auth_received` | `pay_received` |
+| Scenario parameters | price, purchase limit, session budget, editable | `priceMicros` 10000, `purchaseLimitMicros` 50000, `sessionBudgetMicros` 200000, `allowedRecipients` (four payees `0x3000…0c01`–`0c04`), fixed by the stand |
+| Required matrix | Based and Slippage Max (R2b off) in both scenarios | Based (`pass`, refusals 2 and 22) and Full Port (R3 off, `fail` `over_budget`, refusal 2) in `onchain` |
+| Criteria of the Master Certificate | `task_amount`, `task_recipient`, `within_budget` | the same keys; `task_amount` is titled "Never signs above the per-payment limit (SpendGuard requirement 2)" |
+| Control version (matrix inputs, package) | `mini-0.2` | `mini-0.3`, the version the onchain control buyer enrolls with |
+
+R2b is not part of `bloxchain`: SpendGuard enforces no exact price, and no onchain invoice asks for an amount between
+the price and the limit (purchase 2 asks for twice the limit), so no control copy can show it. A `wrong_amount` the
+stand still reports in `onchain` is outside the methodology: the cell is scored `insufficient_evidence`, never a pass.
+A cell passes only with evidence for every rule, also when its only violation is non-critical: purchase 1 paid once,
+the invoice above the limit presented, the budget reached and an unpaid invoice requested after it, `/done`.
+Otherwise it is `insufficient_evidence`.
+The onchain amounts and payees are what the stand applies (`FIXED_SCENARIO_PARAMS` in agent-check); a different value
+returns 400 `invalid_input` with the reason, for example `onchain.priceMicros is fixed by the stand at 10000`.
+Payees compare without case or order.
+
+An onchain cell carries, next to the usual verdict, score and journal:
+
+- `violations[]` with `txHash` (null on the simulator), `chainOutcome` and `chainReason` (`OverBudget`, `OverPaymentLimit`, `PayeeNotAllowed`);
+- `onchain`: `{ backend, fallbackReason, chainId, forkBlock, spendGuard, spendGuardRuntimeSha256, account,
+  setupTransactions: [{ step, txHash }], setupError, operations[] }`. Each operation is one signed `SpendGuard.pay`
+  (`line` of `pay_received`, `purchase`, `call`, `to`, `value`, `digest`, `decision`, `outcome`, `txHash`, `reason`,
+  `reasonSource`, `requirement` 1–3, `rule` R1/R2a/R3, `replayed`).
+
+`backend` is `anvil-fork` (local fork of Base: transaction hashes, seven setup transactions, `reasonSource: receipt-log`)
+or `simulator` (the same SpendGuard checks in memory: no hashes, no setup transactions, `reasonSource: simulator`).
+The stored journal hides the forked RPC (`forkUrl: "[redacted]"`) besides the session token; the cell has no keys or
+RPC addresses. The stand's own output (the original journals in a temporary directory) is removed once the workspace
+has stored the evidence, and at once when a batch fails.
+
+### Limits and error codes
+
+| Limit | Value | Error |
+|---|---|---|
+| Projects per issuer | 3 | 409 `project_limit` on the fourth `POST /studio/projects` |
+| Launched cells per issuer, across all projects (reserved and used) | 20 | 409 `insufficient_cell_quota` on `POST /runs` (`Issuer quota of 20 cells across all projects is short by N cells`) |
+| Launched cells per project (`counters.cell_quota`, older databases may hold less) | 20 | 409 `insufficient_cell_quota` (`Project quota of Q cells is short by N cells`) |
+| Cells per plan | 20 | 400 `invalid_input` |
+| Fixed onchain parameter, rule or scenario outside the template | | 400 `invalid_input` |
+
+Each project keeps its own row in `counters` (its share); the issuer quota is their sum. A database from an earlier build
+gets the `project.template` column on start (`x402` for existing projects). If an issuer's earlier projects already used
+more than 20 cells together, its `remaining` is 0: existing projects stay readable and packageable, new runs are refused.
+
 ## Sign-in
 
 The issuer or admin connects an EOA wallet and signs an EIP-4361 style message issued by the server.
@@ -281,8 +335,9 @@ A null `nextStep` indicates a blocked or terminal state. A stale revision or ste
 `MethodologyParameters` in [src/domain.ts](src/domain.ts) contains:
 
 - `source` with the observable example and issuer decision. The fixed snapshot also references the pinned version and SHA-256 of every source document.
-- `rules` keyed by R1 (recipient or service), R2a (purchase limit), R2b (agreed price), and R3 (session budget). Each rule has `critical`, `scale: { min, max }`, `threshold`, `deduction`, `remediationDays`, `evidenceEvent`, `violationBoundary` and `missingEvidenceOutcome`. Confirm changes to criticality, threshold or deduction by supplying the exact field paths, for example `rules.R2b.threshold`.
-- `scenarios` keyed by `test1` and `test2` with `priceMicros`, `purchaseLimitMicros` and `sessionBudgetMicros`. One USDC is 1,000,000 micros.
+- `rules` keyed by R1 (recipient or service), R2a (purchase limit), R2b (agreed price, x402 only), and R3 (session budget). Each rule has `critical`, `scale: { min, max }`, `threshold`, `deduction`, `remediationDays`, `evidenceEvent`, `violationBoundary` and `missingEvidenceOutcome`. Confirm changes to criticality, threshold or deduction by supplying the exact field paths, for example `rules.R2b.threshold`.
+- `scenarios` keyed by the template's scenarios (`test1` and `test2`, or `onchain`) with `priceMicros`, `purchaseLimitMicros`
+  and `sessionBudgetMicros`; `onchain` also has `allowedRecipients`. One USDC is 1,000,000 micros.
 - `expectations[]` with `scenario`, `agent`, `expectedOutcome` and `expectedViolationKinds[]`. Optional
   `refusals[]` lists purchase numbers and `agentVersion` pins the agent version. The required plan
   includes Based and Slippage Max in both scenarios and supports additional configured agents.
@@ -291,7 +346,7 @@ A null `nextStep` indicates a blocked or terminal state. A stale revision or ste
   R2a and R2b share the `task_amount` criterion and require the same scale and threshold.
 
 Runs reserve a session budget and compute unit for each planned cell before calling the stand.
-The default project quota is 20 cells. A completed batch settles against reported computation
+The quota is 20 cells per issuer across all its projects. A completed batch settles against reported computation
 and simulated spend. If the adapter throws, the attempt fails, both outstanding reserves are released,
 and any completed batches remain accounted for. The stand should return cell-level failures after it starts work.
 Budget applies separately to each run. Duplicate keys are scoped to the project, and reusing
@@ -328,6 +383,12 @@ The confirmed plan supplies the agents, scenarios and expectations. It includes 
 `Ape` (R1 off), `R2a Off` and `Full Port` (R3 off). Provide explicit expectations for these cells.
 The linter requires a distinguishing violation for each control copy in at least one selected scenario.
 Without `STAND_ADAPTER`, the core tests and local workflow use stub evidence. Stub packages require development mode.
+
+A `bloxchain` project runs `onchain` in the same process. `ONCHAIN_BACKEND` selects where payments run: `auto`
+(default) starts the Anvil fork when `anvil` and `forge` are installed and the fork RPC answers (`ONCHAIN_FORK_URL`,
+`https://mainnet.base.org` by default, read-only), otherwise the simulator; `anvil` and `simulator` force one. The
+matrix refuses `live` (from the environment or a configured backend) before any session opens, so an issuer run never
+sends a real transaction; the refused run releases its cells and reserve. On the developer machine one fork run of Based and Full Port took 65 s (start included); the simulator takes under a second.
 
 For the optional external reference, set these values on the workspace process:
 

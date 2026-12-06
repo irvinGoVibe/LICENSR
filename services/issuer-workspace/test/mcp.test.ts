@@ -293,7 +293,7 @@ describe("MCP access tokens and tools", () => {
     const { tokens, projectId, cookie } = await tokensFor(t, ["project:read", "project:propose", "project:check"]);
     const before = t.workspace.version(projectId);
     const parameters = structuredClone(before.parameters);
-    parameters.rules.R2a.threshold = parameters.rules.R2b.threshold = 0;
+    parameters.rules.R2a.threshold = parameters.rules.R2b!.threshold = 0;
     const proposed = await callTool(t, tokens.access_token, "propose_change", {
       revision: before.revision, reason: "Lower the threshold", change: { kind: "methodology", parameters },
     });
