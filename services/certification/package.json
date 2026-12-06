@@ -14,7 +14,8 @@
     "ens-publish": "tsx scripts/ens-publish.ts",
     "reassessment": "tsx scripts/reassessment.ts",
     "verify-receipts": "tsx scripts/verify-receipts.ts",
-    "gas-receipts": "tsx scripts/gas-receipts.ts"
+    "gas-receipts": "tsx scripts/gas-receipts.ts",
+    "build": "tsc -p tsconfig.build.json"
   },
   "type": "module",
   "dependencies": {

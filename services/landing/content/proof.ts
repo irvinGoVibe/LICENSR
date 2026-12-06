@@ -74,7 +74,7 @@ const SRC = {
   verdictFail: 'services/agent-check/upload/verdict-fail.json',
   deckTeam: 'internal/notes/attachments/pitch-v14/deck-en.html',
   verifyJson:
-    'https://licensr-certification.vercel.app/certificates/0x9d41acf31e14b9e026613542b7fadec04c69351ed8e2581290dcef7f2aa58d92/verify',
+    'https://licensr.evallens.io/certificates/0x9d41acf31e14b9e026613542b7fadec04c69351ed8e2581290dcef7f2aa58d92/verify',
 } as const;
 
 export const sources = SRC;
@@ -83,7 +83,7 @@ export const sources = SRC;
 /* Live URLs and link patterns                                        */
 /* ------------------------------------------------------------------ */
 
-export const SERVICE_URL = 'https://licensr-certification.vercel.app';
+export const SERVICE_URL = 'https://licensr.evallens.io';
 export const REPO_URL = 'https://github.com/irvinGoVibe/LICENSR';
 const CERT_UID_PUBLIC = '0x9d41acf31e14b9e026613542b7fadec04c69351ed8e2581290dcef7f2aa58d92';
 const CERT_TX_PUBLIC = '0x5eda9c424e013cb669dd346b0b43df44e94c3754ae891d38985c691ae6a3f9c9';
