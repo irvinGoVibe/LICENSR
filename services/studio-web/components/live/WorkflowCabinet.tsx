@@ -8,7 +8,7 @@ import { BASE } from "@/lib/base";
 import { useLive } from "@/lib/live";
 import { Modal } from "@/components/Modal";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
-import { RunView } from "./LiveCards";
+import { RunView } from "./RunView";
 import "./workflow-cabinet.css";
 
 const flows = {
@@ -101,7 +101,7 @@ function ProjectResults({ project }: { project: WorkflowProject }) {
       className="btn sm" disabled={!!busy || !runs || !!pending} onClick={async () => {
         if (!runs) return;
         setAttempted(true);
-        await act.startRun({ project, meth: project.methodology, runs });
+        await act.startRun(project, runs);
         setReload(v => v + 1);
       }}>{busy === "Starting the run" ? "Running…" : "Run assessment"}</button>}</div>
     {attempted && lastError && <p role="alert">{lastError}</p>}{error ? <p role="alert">{error} <button className="linkish" onClick={() => setReload(v => v + 1)}>Retry</button></p>
@@ -169,8 +169,8 @@ function LiveControls({ template, canRun }: { template: ProjectTemplate; canRun:
   </div>;
 }
 
-export function WorkflowCabinet({ account, onManage, onSignIn, onAccess }: {
-  account: ReactNode; onManage: (id: string) => void; onSignIn: () => void; onAccess: () => void;
+export function WorkflowCabinet({ account, onSignIn, onAccess }: {
+  account: ReactNode; onSignIn: () => void; onAccess: () => void;
 }) {
   const { session, issuer } = useLive();
   const [section, setSection] = useState<typeof sections[number]>("Workflows");
@@ -222,8 +222,7 @@ export function WorkflowCabinet({ account, onManage, onSignIn, onAccess }: {
       <div className="wc-picker">{(Object.keys(flows) as ProjectTemplate[]).map(f => <button key={f} aria-pressed={flow === f} onClick={() => switchFlow(f)}>
         <span className="wc-symbol" aria-hidden="true">{f === "x402" ? "×" : "◇"}</span><b>{flows[f].title}</b><span aria-hidden="true">↗</span></button>)}</div>
       <section className="wc-panel"><header><h2>{flows[flow].title}</h2><p>{flows[flow].description}</p>
-      {project && <div className="wc-line"><label>Issuer project <select className="ctl" value={project.id} onChange={e => setProjectId(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <button className="btn sm" onClick={() => onManage(project.id)}>Open project</button></div>}</header>
+      {project && <div className="wc-line"><label>Issuer project <select className="ctl" value={project.id} onChange={e => setProjectId(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>}</header>
       <div className="wc-tabs" aria-label="Workflow details">{tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
       <div className="wc-body">
       {tab === "Results" && <>
