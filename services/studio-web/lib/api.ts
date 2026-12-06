@@ -186,7 +186,7 @@ export const api = {
 
   masterScreen: (id: string, digest?: string) => call<MasterScreen>("GET", `${P(id)}/master${digest ? `?digest=${encodeURIComponent(digest)}` : ""}`),
   masterPrepare: (id: string, digest: string, expiresAt: number) => call<MasterPrepared>("POST", P(id) + "/master/prepare", { digest, expiresAt }),
-  masterSubmit: (id: string, digest: string, issuer: string, signature: string) => call<MasterScreen | Record<string, unknown>>("POST", P(id) + "/master/submit", { digest, issuer, chainId: 8453, signature }),
+  masterSubmit: (id: string, digest: string, issuer: string, signature: string) => call<MasterScreen>("POST", P(id) + "/master/submit", { digest, issuer, chainId: 8453, signature }),
   masterReconcile: (id: string, digest: string) => call<{ message: string; view: MasterScreen }>("POST", P(id) + "/master/reconcile", { digest }),
   masterClose: (id: string, digest: string) => call<unknown>("POST", P(id) + "/master/close", { digest }),
 

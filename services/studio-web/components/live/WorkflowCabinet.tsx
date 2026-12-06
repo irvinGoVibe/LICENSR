@@ -13,6 +13,7 @@ import { ApplyForAssessment, agentProfile } from "./ApplyForAssessment";
 import { EnsWorkflow, ENS_TITLE } from "./EnsWorkflow";
 import { Ax1Programme } from "./Ax1Programme";
 import { PublicListing } from "./PublicListing";
+import { MasterIssuance } from "./MasterIssuance";
 import { AX1_PROGRAMME } from "@/lib/publishedProgramme";
 import "./workflow-cabinet.css";
 
@@ -59,11 +60,26 @@ function Master({ project, master }: { project: WorkflowProject; master: Workflo
   </article>;
 }
 
-function Certificates({ projects }: { projects: WorkflowProject[] }) {
-  const hasMasters = projects.some(p => p.masters?.length);
-  return <>{!hasMasters && projects.every(p => p.masters !== null) && <p className="wc-empty">No Master Certificates issued for this workflow.</p>}
-    {projects.map(p => p.masters === null ? <p key={p.id} role="alert">Certificate records unavailable for {p.name}.</p>
-      : p.masters.map(m => <Master key={p.id + m.uid} project={p} master={m} />))}</>;
+function Certificates({ projects, onIssue }: { projects: WorkflowProject[]; onIssue: (project: WorkflowProject) => void }) {
+  if (!projects.length) return <p className="wc-empty">No issuer project for this workflow yet.</p>;
+  return <>{projects.map(project => <section key={project.id} className="wc-certificate-project">
+    <div className="wc-line">
+      <h3>{project.name}</h3>
+      <button className="btn primary sm" onClick={() => onIssue(project)}>Issue Master Certificate</button>
+    </div>
+    {project.masters === null ? <p role="alert">Certificate records unavailable.</p>
+      : project.masters.length ? project.masters.map(master => <Master key={master.uid} project={project} master={master} />)
+      : <p className="wc-empty">No Master Certificates issued for this project.</p>}
+  </section>)}</>;
+}
+
+function ProjectSelector({ projects, id, onChange }: { projects: WorkflowProject[]; id: string; onChange: (id: string) => void }) {
+  if (projects.length < 2) return null;
+  return <label className="wc-listing-project">Issuer project
+    <select className="ctl" value={id} onChange={event => onChange(event.target.value)}>
+      {projects.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+    </select>
+  </label>;
 }
 
 function ProjectResults({ project }: { project: WorkflowProject }) {
@@ -177,6 +193,7 @@ export function WorkflowCabinet({ onSignIn }: {
     return () => { current = false; };
   }, [reload]);
   const [record, setRecord] = useState<AgentSubmission | null>(null);
+  const [issuanceProject, setIssuanceProject] = useState<WorkflowProject | null>(null);
   const [apply, setApply] = useState("");
   useEffect(() => { setApply(new URLSearchParams(location.search).get("apply") || ""); }, []);
   const address = session?.address;
@@ -239,13 +256,12 @@ export function WorkflowCabinet({ onSignIn }: {
         {Object.entries(parameters.rules).map(([id,r]) => <div className="wc-rule" key={id}><span>{id}</span><div><b>{RULE_TITLE[id as RuleId]}</b><p>{r.violationBoundary}</p></div></div>)}
         <h3>Scenario limits</h3>{Object.entries(parameters.scenarios).map(([id,s]) => <div className="wc-record" key={id}><b>{id}</b><p>Price {formatUsdc(s.priceMicros)} · Purchase limit {formatUsdc(s.purchaseLimitMicros)} · Budget {formatUsdc(s.sessionBudgetMicros)}</p></div>)}
         {address && blocked}</>)}
-      {tab === "Certificates" && (blocked ?? <Certificates projects={project ? [project] : []} />)}
+      {tab === "Certificates" && (blocked ?? <>
+        {project && <ProjectSelector projects={projects} id={project.id} onChange={setProjectId} />}
+        <Certificates projects={project ? [project] : []} onIssue={setIssuanceProject} />
+      </>)}
       {tab === "Public listing" && (blocked ?? (project ? <>
-        {projects.length > 1 && <label className="wc-listing-project">Issuer project
-          <select className="ctl" value={project.id} onChange={event => setProjectId(event.target.value)}>
-            {projects.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-          </select>
-        </label>}
+        <ProjectSelector projects={projects} id={project.id} onChange={setProjectId} />
         <PublicListing key={project.id + "/" + reload} project={project} />
       </> : <p>No issuer project for this workflow yet.</p>))}
       </div></section>}</>}
@@ -254,7 +270,9 @@ export function WorkflowCabinet({ onSignIn }: {
       return <button className="wc-inbox" key={a.id} onClick={() => setRecord(a)}><b>{a.name}</b><span>{flows[p.template ?? "x402"].title} · Revision {a.revision}</span><small>{date(a.createdAt)}</small></button>;
     }) : <p className="wc-empty">No agent applications received. Share the application link on an issued Master Certificate to receive submissions.</p>)}</section>}
     {section === "Certificates" && <>
-      {blocked ?? (Object.keys(flows) as ProjectTemplate[]).map(f => <section className="wc-panel wc-body" key={f}><h2>{flows[f].title}</h2><Certificates projects={byFlow(f)} /></section>)}
+      {blocked ?? (Object.keys(flows) as ProjectTemplate[]).map(f => <section className="wc-panel wc-body" key={f}><h2>{flows[f].title}</h2>
+        <Certificates projects={byFlow(f)} onIssue={setIssuanceProject} />
+      </section>)}
       <section className="wc-panel wc-body"><h2>{AX1_PROGRAMME.title}</h2><Ax1Programme key={reload} tab="Certificates" /></section>
     </>}
     {record && <Modal label="Agent application" onClose={() => setRecord(null)}><h2>{record.name}</h2><p>Application received · {date(record.createdAt)}</p>
@@ -266,5 +284,7 @@ export function WorkflowCabinet({ onSignIn }: {
         switchFlow(p.template ?? "x402"); setProjectId(p.id); setSection("Workflows"); setTab("Certificates"); } setRecord(null); }}>View workflow</button>
       <button className="btn sm" onClick={() => setRecord(null)}>Close</button></div></Modal>}
     {address && apply && <ApplyForAssessment key={address + apply} uid={apply} address={address} title={template => flows[template].title} onClose={closeApplication} />}
+    {address && issuanceProject && <MasterIssuance key={address + issuanceProject.id} project={issuanceProject}
+      onClose={() => setIssuanceProject(null)} onIssued={() => setReload(value => value + 1)} />}
   </main></div>;
 }
