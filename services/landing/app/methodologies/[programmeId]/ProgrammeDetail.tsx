@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { CopyProgrammePrompt, ProgrammePrompt, ProgrammeStatus, useProgrammes } from "../ProgrammeControls";
+import { withEnglishProgrammeCopy } from "../programme-copy";
 import {
   accreditationUrl, programmeApplication, programmeApiPath, programmeCategory, programmeIssuer, programmePrice, programmeRule, publicVerifyUrl,
   type Programme,
@@ -12,7 +13,7 @@ function readProgramme(payload: unknown) {
   if (!payload || typeof payload !== "object" || !("rules" in payload) || !Array.isArray(payload.rules)) {
     throw new Error("Invalid programme response");
   }
-  return payload as Programme;
+  return withEnglishProgrammeCopy(payload as Programme);
 }
 
 const recordFields = [
