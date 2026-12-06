@@ -24,6 +24,18 @@ Blob stores before promoting. Keep a single active schedule for each
 certification cron job. Check any existing clients of the previous
 certification URL before retiring its Vercel project.
 
+### Read-only preview
+
+Vercel Preview runs certification in read-only mode. Local development can
+enable the same mode with `CERTIFICATION_READ_ONLY=true`. Set the public
+`LICENSR_ATTESTER`, `SCHEMA_UID_ACCREDITATION`, `SCHEMA_UID_MASTER`, and
+`SCHEMA_UID_AGENT` values. `ETH_RPC_URL` enables ENS resolution and
+`CERTIFICATION_PUBLIC_BLOB_URL` is the HTTPS origin of the public manifest
+store. `RPC_URL` defaults to the Base RPC.
+
+Preview serves existing certificates and public manifests. Issuance, stand
+sign-in, receipt submission, and scheduled jobs are disabled.
+
 ### Issuer Studio
 
 The main site proxies the Studio, Workspace API, and MCP discovery routes to

@@ -4,7 +4,14 @@ export function CertificatePlate({record,sample=false,motion=true,frame=true}:{r
 export function CertificateSummary({record,motion=true}:{record:AgentCertificate;motion?:boolean}){return <Summary record={publicCertificate(record)} motion={motion}/>;}
 export function CertificateLiveStatus({record}:{record:AgentCertificate}){return <LiveStatus record={publicCertificate(record)}/>;}
 // Primary: orange fill. Secondary: ink fill. Tertiary: outline (SITE-RULES §8).
-export function Button({href,children,secondary=false,tertiary=false}:{href:string;children:ReactNode;secondary?:boolean;tertiary?:boolean}){return <Link prefetch={false} className={`button${secondary?" secondary":""}${tertiary?" tertiary":""}`} href={href}>{children}<span className="button-arrow" aria-hidden="true">{href.startsWith("/")?"→":"↗"}</span></Link>}
+export function Button({href,children,secondary=false,tertiary=false}:{href:string;children:ReactNode;secondary?:boolean;tertiary?:boolean}) {
+  const arrow = href.startsWith("#") ? "↓" : href.startsWith("/") ? "→" : "↗";
+  return (
+    <Link prefetch={false} className={`button${secondary?" secondary":""}${tertiary?" tertiary":""}`} href={href}>
+      {children}<span className="button-arrow" aria-hidden="true">{arrow}</span>
+    </Link>
+  );
+}
 export function Band({children,ink=false,accent=false}:{children:ReactNode;ink?:boolean;accent?:boolean}){return <div className={`band ${ink?"ink-band":""} ${accent?"accent-band":""}`}>{children}</div>}
 export function Section({children,className="",id}:{children:ReactNode;className?:string;id?:string}){return <section id={id} className={`section section--dense ${className}`}>{children}</section>}
 // Section heading block (SITE-RULES §8): optional mono caps label with the orange dot, one H2, optional intro.

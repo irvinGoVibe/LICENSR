@@ -90,7 +90,7 @@ h1,.methodology-hero h1,.hero h1{font:800 var(--h1-size)/.98 Mona,sans-serif;let
   /* W15d (owner): the heading block stays pinned under the sticky header while the content column scrolls, and releases
      at the end of the section (sticky inside the section grid). StickySplitGuard adds .no-sticky to a block taller than
      the room under the header. Only where the split has two columns (from 1280 px); stacked layouts never stick. */
-  .section.section--split>:first-child{position:sticky;top:calc(var(--site-header-height,88px) + 24px);align-self:start}
+  .section.section--split>:first-child{position:sticky;top:calc(var(--site-anchor-offset,88px) + 24px);align-self:start}
   .section.section--split>:first-child.no-sticky{position:static}
 }
 
@@ -494,12 +494,6 @@ main .section.home-hero{padding-top:40px}
 .glossary>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);column-gap:var(--grid-gutter,24px);padding:20px 0;background:none;border-top:1px solid var(--line)}
 .glossary dd{margin:0;max-width:64ch;color:var(--ink-2)}
 @media(max-width:767px){.glossary>div{grid-template-columns:minmax(0,1fr);row-gap:6px;padding:16px 0}}
-/* Section index chips: when the row scrolls, the right edge fades so a cut chip reads as "more", and the last chip can
-   scroll clear of the fade. */
-@media(max-width:1100px){
- .site-index-track{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent)}
- .site-index-track::after{content:"";flex:none;width:32px;height:1px}
-}
 /* Home logo band, dark theme (W24): the wordmark is light grey on dark concrete with a soft vignette, built from the
    light-theme band, so it reads at every width (the old dark file had a black wordmark on dark concrete). */
 [data-theme=dark] .logo-concrete-band{background-image:url('https://lvytuacwtmknqaov.public.blob.vercel-storage.com/site/images/engraved/logo-concrete-band-dark-w24.webp')}
@@ -509,7 +503,4 @@ main .section.home-hero{padding-top:40px}
 /* Orphans (W22 audit "auto"): body copy, leads and intros avoid a lone last word; headings already balance. */
 main :is(p,dd,li,.num-list__body,.num-list__title,.card__text){text-wrap:pretty}
 .stub-hero .actions .button{max-width:100%}
-/* /proof#log: the outcome toggles start on the left axis at every width. */
-.log-tabs.actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0 0 24px}
-.log-tabs .theme-toggle{flex:none;width:auto;margin:0}
 .section-text a{white-space:nowrap}

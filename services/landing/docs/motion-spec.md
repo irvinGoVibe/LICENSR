@@ -82,9 +82,9 @@ No stamp on this page (no plate). One M3 per section at most.
 
 | Section | Allowed | Final static state |
 |---|---|---|
-| `hero` | none | Text and legend |
-| `certificate` | M4 (the page's one stamp) | Plate with stamp at full state |
-| `chain` | none | Table |
+| `hero` | One 240 ms reveal on the decorative concrete band | Heading and actions visible, artwork at full size |
+| `certificate` | Button feedback | Certificate matrix and most recent check result visible |
+| `chain` | Guide pins on desktop while the three evidence records scroll | All records and manifest visible in reading order |
 | `contracts` | copy-button feedback only: icon swaps to a check glyph text "Copied" for 1.5s, opacity only | Table |
 | `e2e` | none | List |
 | `sandbox` | none | Both tables with captions |

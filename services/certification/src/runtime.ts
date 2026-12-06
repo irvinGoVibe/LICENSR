@@ -1,10 +1,11 @@
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import { createApp } from './api.js';
-import { loadConfig } from './config.js';
+import { loadConfig, loadReadOnlyConfig } from './config.js';
 import { createEasChain } from './eas.js';
 import { loadSpendRelay, mountSpend, spendEnabled } from './spend.js';
 import { mountStand } from './stand.js';
-import { blobStore } from './manifest-store.js';
+import { STAND_PAGE } from './stand-page.js';
+import { blobStore, publicBlobReader } from './manifest-store.js';
 import { createEnsNames } from './ens.js';
 import { createAgentRegistry } from './erc8004.js';
 import { createReceiptService } from './receipt-service.js';
@@ -46,4 +47,37 @@ export function createCertificationApp(env: NodeJS.ProcessEnv): Hono {
   if (spendEnabled(env)) mountSpend(app, () => loadSpendRelay(env));
 
   return app;
+}
+
+export function createReadOnlyCertificationApp(env: NodeJS.ProcessEnv): Hono {
+  const config = loadReadOnlyConfig(env);
+  const chain = createEasChain(config);
+  const ens = env.ETH_RPC_URL ? createEnsNames({
+    rpcUrl: env.ETH_RPC_URL,
+    parent: env.ENS_PARENT_NAME || 'licensr.eth',
+    owner: config.licensrAddress,
+  }) : undefined;
+  const app = createApp({
+    config, chain, ens, agentRegistry: createAgentRegistry(config),
+    manifestStores: {
+      private: blobStore('private', undefined),
+      public: env.CERTIFICATION_PUBLIC_BLOB_URL
+        ? publicBlobReader(env.CERTIFICATION_PUBLIC_BLOB_URL)
+        : blobStore('public', undefined),
+    },
+  });
+  const preview = new Hono();
+  preview.get('/stand', (c) => c.html(STAND_PAGE.replace(
+    '<form class="signin" id="signin-form">',
+    '<p class="sub">Read-only preview. <a href="/verify">Verify an existing certificate</a>.</p>' +
+      '<form class="signin" id="signin-form" style="display:none" inert>',
+  )));
+  preview.all('*', (c) => {
+    const path = c.req.path;
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) || path.startsWith('/internal/') || path.startsWith('/stand/')) {
+      return c.json({ error: { code: 'read_only', message: 'Certificate operations are disabled in this preview' } }, 403);
+    }
+    return app.fetch(c.req.raw);
+  });
+  return preview;
 }
