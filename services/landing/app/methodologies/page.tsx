@@ -3,7 +3,6 @@ import {useEffect, useState} from "react";
 import "./catalog.css";
 
 type Methodology = {id:string; name:string; template:"x402"|"bloxchain"; summary:string; priceMicros:number; issuer:{address:string;name:string|null}; rules:{id:string;title:string}[]; status:"in_review"|"accredited"; accreditationUid:string|null; publishedAt:string};
-const api = process.env.NEXT_PUBLIC_LICENSR_API || "https://licensr-149-28-149-116.sslip.io";
 function formatPrice(micros:number){
  const whole=Math.floor(micros / 1_000_000);
  const cents=Math.floor((micros % 1_000_000) / 10_000);
@@ -17,7 +16,7 @@ export default function Methodologies(){
   const controller=new AbortController();
   async function load(){
    try {
-    const response=await fetch(`${api.replace(/\/$/,"")}/public/methodologies`,{signal:controller.signal,cache:"no-store"});
+    const response=await fetch("/public/methodologies",{signal:controller.signal,cache:"no-store"});
     if(!response.ok) throw new Error("Request failed");
     const data=await response.json();
     if(!Array.isArray(data.items)) throw new Error("Invalid response");
