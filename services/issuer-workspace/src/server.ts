@@ -164,6 +164,16 @@ async function packageAdminRoute(certification: Certification, req: Request, url
 
 async function adminRoute(workspace: Workspace, req: Request, url: URL, path: string[], adminId: string, certification?: Certification) {
   if (path[1] === "packages") return packageAdminRoute(requireCertification(certification), req, url, path, adminId);
+  if (path[1] === "programmes" && path.length === 4 && path[3] === "transfer" && req.method === "POST") {
+    const data = await body(req);
+    fields(data, "currentVersionId", "successorProjectId", "successorDigest");
+    const currentVersionId = string(data.currentVersionId, "currentVersionId", 32);
+    const successorProjectId = string(data.successorProjectId, "successorProjectId", 36);
+    const successorDigest = string(data.successorDigest, "successorDigest", 64);
+    const uid = await requireCertification(certification).verifySuccessorAccreditation(successorProjectId, successorDigest);
+    const { versionId } = workspace.transferProgramme(path[2], currentVersionId, successorProjectId, successorDigest, uid, adminId);
+    return json({ programmeId: path[2], versionId });
+  }
   if (path[1] !== "applications") return notFound();
   if (path.length === 2 && req.method === "GET") {
     const status = choice(url.searchParams.get("status") ?? "submitted", APPLICATION_STATUSES, "status");
@@ -381,6 +391,7 @@ async function listingRoute(
   const digest = row?.packageDigest ?? workspace.submittedPackageDigest(projectId);
   const review = digest ? certification?.listingReview(projectId, digest) : undefined;
   const published = row?.publishedAt != null && !review?.hidden;
+  const programmeId = workspace.programmeId(projectId);
   const versions = workspace.submittedListingVersions(projectId).map(version => {
     const checked = certification?.listingReview(projectId, version.digest);
     const { assessmentId, assessmentVersion } = checked?.masterFields ?? workspace.listingAssessmentVersion(projectId, version.revision);
@@ -388,7 +399,7 @@ async function listingRoute(
       ...version, assessmentId, assessmentVersion, canPublish: checked?.canPublish ?? true,
       masterCertificateUid: checked?.masterCertificateUid ?? null,
       publicUrl: row?.publishedAt && version.versionId && !checked?.hidden && siteUrl
-        ? `${siteUrl}/methodologies/${projectId}?version=${version.versionId}`
+        ? `${siteUrl}/methodologies/${programmeId}?version=${version.versionId}`
         : null,
     };
   });
@@ -396,7 +407,7 @@ async function listingRoute(
     published, priceMicros: row?.priceMicros ?? null, summary: row?.summary ?? null,
     publishedAt: published ? row.publishedAt : null, updatedAt: row?.updatedAt ?? null,
     status: digest && !review?.hidden ? (review?.accreditationUid ? "accredited" : "in_review") : null,
-    publicUrl: published && siteUrl ? `${siteUrl}/methodologies#${projectId}` : null,
+    publicUrl: published && siteUrl ? `${siteUrl}/methodologies#${programmeId}` : null,
     publicTitle: row?.publicTitle ?? null, purpose: row?.purpose ?? null, requirements: row?.requirements ?? null,
     publishedDigest: published ? row.packageDigest : null, versions,
   });
@@ -413,9 +424,9 @@ function publicMethodologies(workspace: Workspace, req: Request, path: string[],
   if (req.method !== "GET") return notFound();
   const versionId = path[2] ? new URL(req.url).searchParams.get("version") ?? undefined : undefined;
   const items = workspace.publishedListings(path[2], versionId).flatMap(row => {
-    const review = certification?.listingReview(row.id, row.packageDigest);
+    const review = certification?.listingReview(row.projectId, row.packageDigest);
     if (review?.hidden) return [];
-    const { assessmentId, assessmentVersion } = review?.masterFields ?? workspace.listingAssessmentVersion(row.id, row.revision);
+    const { assessmentId, assessmentVersion } = review?.masterFields ?? workspace.listingAssessmentVersion(row.projectId, row.revision);
     return [{
       id: row.id, name: row.name, template: row.template, summary: row.summary, priceMicros: row.priceMicros, currency: "USDC",
       issuer: { address: row.issuerAddress, name: row.issuerName },

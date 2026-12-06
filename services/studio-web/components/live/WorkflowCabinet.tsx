@@ -175,8 +175,9 @@ function LiveControls({ template }: { template: ProjectTemplate }) {
   </div>;
 }
 
-export function WorkflowCabinet({ onSignIn }: {
+export function WorkflowCabinet({ onSignIn, onOpenApplication }: {
   onSignIn: () => void;
+  onOpenApplication: () => void;
 }) {
   const { session, issuer } = useLive();
   const [section, setSection] = useState<typeof sections[number]>("Workflows");
@@ -225,6 +226,7 @@ export function WorkflowCabinet({ onSignIn }: {
     <nav aria-label="Studio">{sections.map((s, i) => <button key={s} aria-current={section === s ? "page" : undefined} onClick={() => setSection(s)}><span aria-hidden="true" className={"wc-icon i" + i} />{s}</button>)}</nav>
     <div className="wc-account"><b>{issuer?.profile.name || (address ? "Issuer workspace" : "Workflow preview")}</b>
       {address && <span className="mono">{shortHex(address)}</span>}
+      {address && issuer && <button className="btn sm" onClick={onOpenApplication}>Issuer application</button>}
       {!address && <button className="btn sm" onClick={onSignIn}>Sign in</button>}
       <ThemeSwitch /></div>
   </aside><main className="wc-main"><div className="wc-context">Issuer workspace <span>/</span> {section}</div>

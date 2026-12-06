@@ -85,10 +85,10 @@ function Application({ onClose }: { onClose: () => void }) {
       : <input className="ctl" value={f[k]} disabled={!canEdit} data-autofocus={k === "name" && canEdit ? "" : undefined} onChange={(e) => { setF({ ...f, [k]: e.target.value }); setSaved(false); }} />}</label>
   );
   return (
-    <Modal label="Test stand and MCP access" className="modal issuer-access" onClose={onClose}>
-      <h3>Test stand and MCP access</h3>
+    <Modal label="Issuer application" className="modal issuer-access" onClose={onClose}>
+      <h3>Issuer application</h3>
       <p className="muted small">Wallet <span className="mono">{shortHex(session?.address)}</span> · Status: <b>{STATUS_LABEL[st]}</b></p>
-      {st === "draft" && <p className="muted small">Apply to run assessments and connect MCP assistants.</p>}
+      {st === "draft" && <p className="muted small">Apply for issuer access to run assessments and submit packages for accreditation.</p>}
       {app?.adminComment && <p className="cnote">Licensr feedback: {app.adminComment}</p>}
       {st === "submitted" && <p className="cnote">Licensr is reviewing the application. This page updates when a decision is available.</p>}
       {lastError && <p className="s-warn" role="alert" style={{ marginTop: 12 }}>{lastError}</p>}
@@ -112,12 +112,16 @@ function Application({ onClose }: { onClose: () => void }) {
 
 function Studio() {
   const [preview, setPreview] = useState(false);
+  const [applicationOpen, setApplicationOpen] = useState(false);
   useEffect(() => { setPreview(new URLSearchParams(location.search).get("view") === "workflows"); }, []);
   const { gate, offlineWhy, act } = useLive();
   if (gate === "loading") return <div className="s-boot live-boot" lang="en" role="status"><span className="spin" aria-hidden="true" /><span>Loading Studio…</span></div>;
   if (gate === "signin" && !preview) return <SignIn onPreview={() => setPreview(true)} />;
   if (gate === "offline") return <Center><div lang="en"><h3>Studio is unavailable</h3><p className="muted">We couldn’t load Studio ({offlineWhy}). Try again in a moment.</p><button className="btn" onClick={() => act.boot()}>Try again</button></div></Center>;
-  return <WorkflowCabinet onSignIn={() => setPreview(false)} />;
+  return <>
+    <WorkflowCabinet onSignIn={() => setPreview(false)} onOpenApplication={() => setApplicationOpen(true)} />
+    {applicationOpen && <Application onClose={() => setApplicationOpen(false)} />}
+  </>;
 
 }
 
