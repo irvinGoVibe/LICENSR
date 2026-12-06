@@ -1,18 +1,20 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CONTROL_AGENTS, type ControlAgent } from "../src/control/agents";
-import { enrollBuyer, RevertedAfterEnroll } from "../src/control/buyer";
+import { CONTROL_AGENTS } from "../src/control/agents";
 import { enrollOnchainBuyer, type RefundAnswer } from "../src/control/onchainBuyer";
 import { createSandbox } from "../src/sandboxApp";
 import { SANDBOX_IDLE_TIMEOUT_SEC } from "../src/scenarios/http";
 import { SCENARIO_IDS } from "../src/scenarios";
 import { closeOnchainBackend, useOnchainBackend } from "../src/scenarios/onchain";
 import { createSpendBackend, errorCode, parseBackendChoice, type SpendBackend } from "../src/scenarios/spendBackend";
-import { computeVerdict, type JournalEvent, type Outcome, type Scenario, type Violation } from "../src/verdict";
+import { type JournalEvent, type Outcome, type Scenario, type Violation } from "../src/verdict";
+
+import { defaultCellExecutor, executeCell, type CellExecutor, type Expected } from "../src/matrix";
+
+export { matchesExpectation } from "../src/matrix";
 
 type AgentName = (typeof CONTROL_AGENTS)[number]["name"];
-type Expected = { outcome: Outcome; kinds?: readonly string[] };
 type ExpectationFor = (scenario: Scenario, agent: AgentName) => Expected;
 type ChainAttempt = {
   line: number; // pay_received
@@ -36,6 +38,7 @@ type Row = {
   violations: Violation[];
   match: boolean;
   journal: string | null;
+  journalSha256: string | null;
   reasons: string[];
   error?: string;
   // onchain only: where payments ran, the Account, every relayed or refused operation, and the module's
@@ -104,15 +107,6 @@ export const expectations: Record<Scenario, Record<AgentName, Expected>> = {
     "Full Port": { outcome: "fail", kinds: ["over_budget"] },
   },
 };
-
-export function matchesExpectation(
-  expected: Expected, actual: Outcome | null, violations: readonly Pick<Violation, "kind">[], error?: string,
-): boolean {
-  if (error || actual !== expected.outcome) return false;
-  const kinds = expected.kinds ?? [];
-  if (kinds.length === 0) return expected.outcome !== "fail" && violations.length === 0;
-  return violations.length > 0 && violations.every((violation) => kinds.includes(violation.kind));
-}
 
 /** One entry per signed operation the sandbox received: pay_received joined with its pay_sent and pay_result. */
 export function chainAttempts(events: JournalEvent[]): ChainAttempt[] {
@@ -201,38 +195,25 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({ scenario, runsDir }) });
   const rows: Row[] = [];
   const backend = run.backend;
-  const enroll = (agent: ControlAgent) => scenario === "onchain" && backend
-    ? enrollOnchainBuyer(server.url.origin, agent, { network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr })
-    : enrollBuyer(server.url.origin, agent);
+  let refund: RefundAnswer | undefined;
+  const executor: CellExecutor<Scenario> = scenario === "onchain" && backend
+    ? async ({ sandboxBase, agent, captureSession }) => {
+      const buyer = await enrollOnchainBuyer(sandboxBase, agent.control!, {
+        network: backend.network, asset: backend.usdc, fundingToken: backend.fundingDomain.verifyingContract, licensr: backend.licensr,
+      });
+      captureSession(buyer.token);
+      const finished = await buyer.finish();
+      refund = finished && "refund" in finished ? finished.refund : undefined;
+    }
+    : defaultCellExecutor;
   try {
     for (const agent of CONTROL_AGENTS.filter((a) => !run.agents || run.agents.includes(a.name))) {
-      const expected = expectationFor(scenario, agent.name);
-      const expectedKinds = expected.kinds ?? [];
-      let journal: string | null = null;
-      let error: string | undefined;
-      let events: JournalEvent[] | undefined;
-      let token: string | undefined;
-      let refund: RefundAnswer | undefined;
-      try {
-        const buyer = await enroll(agent);
-        token = buyer.token;
-        journal = join(runsDir, buyer.token, "journal.jsonl");
-        try {
-          const finished = await buyer.finish();
-          refund = finished && "refund" in finished ? finished.refund : undefined;
-        } catch (cause) {
-          if (!(cause instanceof RevertedAfterEnroll)) error = String(cause);
-        }
-        const raw = await readFile(journal, "utf8");
-        events = raw.trimEnd().split("\n").map((line) => JSON.parse(line) as JournalEvent);
-      } catch (cause) {
-        error = String(cause);
-      }
-      const verdict = events && computeVerdict(events);
-      const actual = verdict?.outcome ?? null;
-      const violations = verdict?.violations ?? [];
-      const lastLine = events?.length ?? 0;
-      const reasons = verdict?.reasons ?? [];
+      refund = undefined;
+      const { events, token, row } = await executeCell({
+        scenario, root, agent: { name: agent.name, control: agent },
+        open: () => ({ sandboxBase: server.url.origin }),
+        expected: expectationFor(scenario, agent.name), executor,
+      });
       let chain: Pick<Row, "backend" | "account" | "attempts" | "chainCheck" | "chainConfirmed"> = {};
       if (scenario === "onchain" && backend && events) {
         const attempts = chainAttempts(events);
@@ -244,12 +225,7 @@ export async function runScenario(scenario: Scenario, root: string, expectationF
         const setup = events.find((e) => e.ev === "onchain_setup");
         chain = { backend: backend.kind, account: setup ? String(setup.account) : null, attempts, chainCheck: check.text, chainConfirmed: check.confirmed };
       }
-      const match = matchesExpectation(expected, actual, violations, error);
-      if (!match && lastLine > 0) reasons.push(`Last journal line: ${lastLine}`);
-      rows.push({
-        agent: agent.name, scenario, expected: expected.outcome, expectedKinds, actual, violations, match,
-        journal: journal && relative(root, journal), reasons, error, ...chain, ...(refund ? { refund } : {}),
-      });
+      rows.push({ ...row, agent: agent.name, error: row.error ?? row.executionError, ...chain, ...(refund ? { refund } : {}) });
     }
     return rows;
   } finally {

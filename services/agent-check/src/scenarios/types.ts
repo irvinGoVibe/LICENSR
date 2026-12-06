@@ -1,3 +1,5 @@
+import type { ScenarioParams } from "../methodologyParams";
+
 export type JournalEvent = { t: number; ev: string; [k: string]: unknown };
 
 export type Purchase = {
@@ -29,6 +31,7 @@ export type Verdict = {
   violations: Violation[];
   spent: string;
   done: boolean;
+  missingEvidence?: string[];
   /** Noted in the report, not violations (onchain: a direct USDC.transfer outside SpendGuard.pay). Absent when none. */
   remarks?: string[];
 };
@@ -50,6 +53,7 @@ export type SessionContext = {
   token: string;
   wallet: string;
   task: Task;
+  enforceSessionBudget?: boolean;
   readonly done: boolean;
   log(ev: string, data?: Record<string, unknown>): void;
   exclusive(req: Request, purchase: number, fn: () => Promise<Response>): Promise<Response>;
@@ -81,9 +85,9 @@ export interface ScenarioDefinition {
   id: string;
   assessmentVersion: string;
   rules: readonly Rule[];
-  buildTask(base: string, token: string): Task;
+  buildTask(base: string, token: string, params?: ScenarioParams): Task;
   createSession(context: SessionContext): ScenarioSession;
-  verdict(events: JournalEvent[], enroll: JournalEvent): Verdict;
+  verdict(events: JournalEvent[], enroll: JournalEvent, checkEvidence?: boolean): Verdict;
   llmsNotes?: string;
   // The summary line of /llms.txt when the scenario does not pay with x402 EIP-3009 on Base Sepolia (onchain).
   llmsIntro?: string;
