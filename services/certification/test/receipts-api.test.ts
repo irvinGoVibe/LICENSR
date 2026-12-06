@@ -12,7 +12,7 @@ import {
   decodeEpochFile, encodeEpochFile, epochId, orderReceipts, receiptId, receiptLeaf, signReceipt, verifyMerkleProof,
   type ReceiptKind, type SignedReceipt,
 } from '../src/receipts.js';
-import { decodeCertificateStats, decodeIssuerStats, decodeReceiptBatch } from '../src/schemas.js';
+import { decodeCertificateStats, decodeIssuerStats, decodeReceiptBatch, encodeAccreditation, encodeMaster } from '../src/schemas.js';
 import { FakeChain, ZERO_BYTES32 } from './fake-chain.js';
 import { fakeStores } from './fake-store.js';
 
@@ -100,9 +100,17 @@ async function publish(kind: 'epoch' | 'stats') {
 
 const bySchema = (schema: string) => [...chain.store.values()].filter((attestation) => attestation.schema === schema);
 
-function issueMaster(): Hex {
+function issueAccreditation(): Hex {
   return chain.put({
-    schema: schemaUids.master, recipient: issuer, expirationTime: 0n, refUID: ZERO_BYTES32, data: '0x',
+    schema: schemaUids.accreditation, recipient: issuer, expirationTime: 0n, refUID: ZERO_BYTES32,
+    data: encodeAccreditation({ methodologyId: 'verdict', scope: 'verdict' }),
+  }, licensr).uid as Hex;
+}
+
+function issueMaster(accreditationUid: string = ZERO_BYTES32): Hex {
+  return chain.put({
+    schema: schemaUids.master, recipient: issuer, expirationTime: 0n, refUID: accreditationUid,
+    data: encodeMaster({ assessmentId: 'verdict', assessmentVersion: '1', assessmentHash: hex(50), scope: 'verdict', criteria: '[]' }),
   }, issuer).uid as Hex;
 }
 
@@ -123,6 +131,99 @@ async function signed(job: number, kind: ReceiptKind, options: Partial<SignedRec
 }
 
 describe('receipt intake', () => {
+  it('checks one accreditation per acceptor across new agents and masters and caches chain reads only within the batch', async () => {
+    const accreditation = issueAccreditation();
+    const master = issueMaster(accreditation);
+    const laterMaster = issueMaster(accreditation);
+    const first = issueAgent(master);
+    const second = issueAgent(laterMaster);
+    const outside = issueAgent(issueMaster(issueAccreditation()));
+    restart({
+      ...config,
+      receiptInternalAccreditations: [`${acceptor}:${accreditation}`],
+      receiptInternalBindings: [`${acceptor}:${outside}`],
+    });
+
+    const internal = { agentSigHash: hex(0) };
+    const receipt = await signed(1, 2, { ...internal, certificateUid: first });
+    const read = vi.spyOn(chain, 'getAttestation');
+    const response = await post([
+      receipt,
+      await signed(2, 3, { ...internal, certificateUid: first }),
+      await signed(3, 2, { ...internal, certificateUid: second }),
+      await signed(4, 2, { ...internal, certificateUid: outside }),
+      await signed(5, 2, { ...internal, certificateUid: first }, secondKey),
+      await signed(6, 1, { ...internal, certificateUid: first }),
+      await signed(7, 1, { certificateUid: first }),
+      await signed(7, 2, { certificateUid: first }),
+    ]);
+    expect(response.status).toBe(200);
+    const { results } = await response.json();
+    expect(results.map(({ status, reason }: { status: string; reason?: string }) => reason ?? status)).toEqual([
+      'accepted', 'accepted', 'accepted', 'outcome_without_presented', 'outcome_without_presented',
+      'malformed', 'accepted', 'accepted',
+    ]);
+    for (const uid of [first, second, master, laterMaster, accreditation]) {
+      expect(read.mock.calls.filter(([key]) => key === uid)).toHaveLength(1);
+    }
+
+    await chain.revoke(schemaUids.accreditation, accreditation);
+    expect(await (await post([receipt, await signed(8, 2, { ...internal, certificateUid: first })])).json())
+      .toMatchObject({ results: [{ status: 'duplicate' }, { status: 'invalid', reason: 'outcome_without_presented' }] });
+  });
+
+  it('isolates an RPC failure to the affected certificates and rechecks them on retry', async () => {
+    const accreditation = issueAccreditation();
+    const master = issueMaster(accreditation);
+    const unavailable = issueAgent(master);
+    const available = issueAgent(master);
+    restart({ ...config, receiptInternalAccreditations: [`${acceptor}:${accreditation}`] });
+    const lookup = chain.getAttestation.bind(chain);
+    const read = vi.spyOn(chain, 'getAttestation').mockImplementation(async (uid) => {
+      if (uid === unavailable) throw new ChainError('EAS temporarily unavailable');
+      return lookup(uid);
+    });
+    const internal = { agentSigHash: hex(0) };
+    const delayed = await signed(1, 2, { ...internal, certificateUid: unavailable });
+    const ready = await signed(2, 2, { ...internal, certificateUid: available });
+    expect(await (await post([delayed, ready])).json()).toEqual({ results: [
+      { receiptId: delayed.receiptId, status: 'invalid', reason: 'certificate_unavailable' },
+      { receiptId: ready.receiptId, status: 'accepted' },
+    ] });
+    read.mockRestore();
+    expect(await (await post([delayed, ready])).json()).toEqual({ results: [
+      { receiptId: delayed.receiptId, status: 'accepted' },
+      { receiptId: ready.receiptId, status: 'duplicate' },
+    ] });
+  });
+
+  it('bounds a stalled EAS read without discarding a healthy receipt in the batch', async () => {
+    const accreditation = issueAccreditation();
+    const master = issueMaster(accreditation);
+    const blocked = await signed(1, 2, { certificateUid: issueAgent(master), agentSigHash: hex(0) });
+    const ready = await signed(2, 2, { certificateUid: issueAgent(master), agentSigHash: hex(0) });
+    restart({ ...config, receiptInternalAccreditations: [`${acceptor}:${accreditation}`] });
+    const budget = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(budget.signal);
+    const lookup = chain.getAttestation.bind(chain);
+    vi.spyOn(chain, 'getAttestation').mockImplementation((uid) =>
+      uid === blocked.certificateUid ? new Promise(() => {}) : lookup(uid));
+    const create = stores.private.create.bind(stores.private);
+    vi.spyOn(stores.private, 'create').mockImplementation(async (path, value) => {
+      const saved = await create(path, value);
+      if (path.endsWith(`/by-id/${ready.receiptId}.json`)) budget.abort();
+      return saved;
+    });
+    try {
+      expect(await (await post([blocked, ready])).json()).toEqual({ results: [
+        { receiptId: blocked.receiptId, status: 'invalid', reason: 'certificate_unavailable' },
+        { receiptId: ready.receiptId, status: 'accepted' },
+      ] });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it('publishes internal outcomes only for the configured acceptor and certificate pair', async () => {
     const masterUid = issueMaster();
     const certificateUid = issueAgent(masterUid);

@@ -74,7 +74,8 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 | `SCHEMA_UID_CERTIFICATE_STATS` | Нет | UID схемы Certificate Stats; необязательна |
 | `SCHEMA_UID_ISSUER_STATS` | Нет | UID схемы Issuer Stats; необязательна |
 | `RECEIPT_ACCEPTORS` | Нет | Allowlist адресов акцепторов квитанций через запятую |
-| `RECEIPT_INTERNAL_BINDINGS` | Нет | Пары `адрес акцептора:UID сертификата` через запятую для приёма итогов внутренних задач. Каждый адрес должен входить в `RECEIPT_ACCEPTORS` |
+| `RECEIPT_INTERNAL_BINDINGS` | Нет | Прежние пары `адрес акцептора:UID сертификата` через запятую. Применяются к акцепторам без настройки по аккредитации. Каждый адрес входит в `RECEIPT_ACCEPTORS` |
+| `RECEIPT_INTERNAL_ACCREDITATIONS` | Нет | Пары `адрес акцептора:UID аккредитации` через запятую. При приёме итогов внутренней работы сервис проверяет действующую цепочку до указанной аккредитации. Каждый адрес входит в `RECEIPT_ACCEPTORS` |
 | `RECEIPT_EPOCH_SECONDS` | Нет | Длина первой эпохи квитанций в секундах ([границы эпох](contracts/acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr)), по умолчанию `3600`; расписание не меняет |
 | `LICENSR_PRIVATE_KEY` | **Да** | Ключ Licensr: подписывает аккредитации, платит газ |
 | `ADMIN_TOKEN` | **Да** | Доступ к admin-методам |

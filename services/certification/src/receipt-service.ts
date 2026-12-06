@@ -15,6 +15,7 @@ import {
   type SignedReceipt,
 } from './receipts.js';
 import { encodeCertificateStats, encodeIssuerStats, encodeReceiptBatch } from './schemas.js';
+import { eq, verifyChain } from './verify.js';
 
 export { ReceiptStoreUnavailable } from './receipt-store.js';
 
@@ -23,6 +24,7 @@ const RECEIPT_BODY_LIMIT = 128 * 1024;
 const MAX_AGE = 24 * 60 * 60;
 const CLOCK_TOLERANCE = 5 * 60;
 const IO_CONCURRENCY = 32;
+const ACCREDITATION_READ_BUDGET_MS = 6_000;
 const MAX_STATS_PER_TX = 200;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const UID = /^0x[0-9a-f]{64}$/i;
@@ -143,8 +145,55 @@ export function createReceiptService({
   const store = receiptStore(stores, chainId);
   const acceptors = new Set(config.receiptAcceptors ?? []);
   const internalBindings = new Set(config.receiptInternalBindings ?? []);
+  const internalAccreditations = new Map<string, Set<string>>();
+  for (const pair of config.receiptInternalAccreditations ?? []) {
+    const [acceptor, accreditation] = pair.split(':');
+    const scopes = internalAccreditations.get(acceptor) ?? new Set<string>();
+    scopes.add(accreditation);
+    internalAccreditations.set(acceptor, scopes);
+  }
   const interval = config.receiptEpochSeconds ?? DEFAULT_RECEIPT_EPOCH_SECONDS;
   const uids = config.schemaUids;
+
+  function accreditationLookup(checkedAt: bigint): (uid: string) => Promise<string | null> {
+    const attestations = new Map<string, Promise<Attestation | null>>();
+    const accreditedUnder = new Map<string, Promise<string | null>>();
+    let budget: AbortSignal | undefined;
+    let deadline: Promise<never> | undefined;
+    const timeoutError = () => new ChainError('Accreditation read timed out');
+
+    function read(uid: string): Promise<Attestation | null> {
+      if (budget?.aborted) throw timeoutError();
+      const key = uid.toLowerCase();
+      const pending = attestations.get(key) ?? chain.getAttestation(key);
+      attestations.set(key, pending);
+      return pending;
+    }
+
+    async function verify(uid: string): Promise<string | null> {
+      const agent = await read(uid);
+      if (!agent || !eq(agent.schema, uids.agent)) return null;
+      const master = await read(agent.refUID);
+      if (!master || !eq(master.schema, uids.master)) return null;
+      const accreditation = await read(master.refUID);
+      if (!accreditation) return null;
+      const result = verifyChain({ accreditation, master, agent }, {
+        licensrAddress: config.licensrAddress, schemaUids: uids, now: checkedAt,
+      });
+      return result.status === 'valid' ? accreditation.uid.toLowerCase() : null;
+    }
+
+    return (uid) => {
+      const signal = budget ??= AbortSignal.timeout(ACCREDITATION_READ_BUDGET_MS);
+      if (signal.aborted) return Promise.reject(timeoutError());
+      deadline ??= new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(timeoutError()), { once: true });
+      });
+      const pending = accreditedUnder.get(uid) ?? verify(uid);
+      accreditedUnder.set(uid, pending);
+      return Promise.race([pending, deadline]);
+    };
+  }
 
   async function requireObject<T>(path: string): Promise<T> {
     const value = await store.read<T>(path);
@@ -156,7 +205,9 @@ export function createReceiptService({
     return (await store.paths(prefix)).map((path) => path.slice(prefix.length, -'.json'.length)).sort();
   }
 
-  async function receive(receipt: SignedReceipt, presentedId: Hex, nowSeconds: number): Promise<ReceiptResult> {
+  async function receive(
+    receipt: SignedReceipt, presentedId: Hex, nowSeconds: number, accreditedUnder: (uid: string) => Promise<string | null>,
+  ): Promise<ReceiptResult> {
     const { receiptId: id } = receipt;
     if (!await verifyReceiptSignature(chainId, receipt)) return invalid(id, 'bad_signature');
     if (!acceptors.has(receipt.acceptor)) return invalid(id, 'acceptor_not_allowed');
@@ -170,8 +221,24 @@ export function createReceiptService({
     if (receipt.timestamp < nowSeconds - MAX_AGE) return invalid(id, 'stale_timestamp');
     if (receipt.timestamp > nowSeconds + CLOCK_TOLERANCE) return invalid(id, 'future_timestamp');
 
-    const observedInternally = receipt.agentSigHash === ZERO_BYTES32
-      && internalBindings.has(`${receipt.acceptor}:${receipt.certificateUid}`);
+    let observedInternally = false;
+    if (receipt.agentSigHash === ZERO_BYTES32) {
+      const allowed = internalAccreditations.get(receipt.acceptor);
+      if (allowed) {
+        // Accreditation is authoritative for this signer, including certificates from the legacy list.
+        if (receipt.kind === 1) return invalid(id, 'malformed');
+        try {
+          const accreditation = await accreditedUnder(receipt.certificateUid);
+          if (!accreditation || !allowed.has(accreditation)) return invalid(id, 'outcome_without_presented');
+        } catch (error) {
+          if (!(error instanceof ChainError)) throw error;
+          return invalid(id, 'certificate_unavailable');
+        }
+        observedInternally = true;
+      } else {
+        observedInternally = internalBindings.has(`${receipt.acceptor}:${receipt.certificateUid}`);
+      }
+    }
     if (observedInternally && receipt.kind === 1) return invalid(id, 'malformed');
     if (receipt.kind !== 1 && !observedInternally) {
       const presented = (await store.read<StoredReceipt>(receiptPath(presentedId)))?.receipt;
@@ -209,9 +276,11 @@ export function createReceiptService({
     }
     // Different requests can use Blob concurrently; preserve the order of presented
     // and outcomes for the same request, including when the batch has both.
-    const nowSeconds = Number(now());
+    const checkedAt = now();
+    const nowSeconds = Number(checkedAt);
+    const accreditedUnder = accreditationLookup(checkedAt);
     await mapBounded([...groups], async ([presentedId, group]) => {
-      for (const { index, receipt } of group) results[index] = await receive(receipt, presentedId, nowSeconds);
+      for (const { index, receipt } of group) results[index] = await receive(receipt, presentedId, nowSeconds, accreditedUnder);
     });
     return { results };
   }

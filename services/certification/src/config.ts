@@ -21,6 +21,8 @@ export interface AppConfig {
   receiptAcceptors?: string[];
   /** Allowlisted acceptor:certificateUid pairs for internally observed outcomes. */
   receiptInternalBindings?: string[];
+  /** Allowlisted acceptor:accreditationUid pairs for internally observed outcomes. */
+  receiptInternalAccreditations?: string[];
   /** STORY-0010: receipt epoch length in seconds. */
   receiptEpochSeconds?: number;
 }
@@ -36,6 +38,7 @@ export interface RuntimeConfig extends AppConfig {
 export interface EnvConfig extends RuntimeConfig {
   licensrPrivateKey: string;
   receiptInternalBindings: string[];
+  receiptInternalAccreditations: string[];
 }
 
 /** Base mainnet: the only network of the service — see internal/wiki/architecture/contracts/eas-schemas.md */
@@ -93,6 +96,15 @@ function positiveInteger(name: string, env: NodeJS.ProcessEnv, fallback: number)
   return n;
 }
 
+function internalReceiptPairs(name: string, env: NodeJS.ProcessEnv, acceptors: string[]): string[] {
+  const pairs = (env[name] ?? '').split(',').map((pair) => pair.trim().toLowerCase()).filter(Boolean);
+  if (pairs.some((pair) => !/^0x[0-9a-f]{40}:0x[0-9a-f]{64}$/.test(pair)
+    || !acceptors.includes(pair.split(':')[0]))) {
+    throw new Error(`${name} requires address:UID pairs with allowlisted addresses`);
+  }
+  return [...new Set(pairs)];
+}
+
 function loadRuntimeConfig(env: NodeJS.ProcessEnv, licensrAddress: string, adminToken: string): RuntimeConfig {
   return {
     rpcUrl: env.RPC_URL || BASE.rpcUrl,
@@ -116,16 +128,11 @@ function loadRuntimeConfig(env: NodeJS.ProcessEnv, licensrAddress: string, admin
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
   const licensrPrivateKey = requirePrivateKey('LICENSR_PRIVATE_KEY', env);
   const runtime = loadRuntimeConfig(env, new Wallet(licensrPrivateKey).address, requireEnv('ADMIN_TOKEN', env));
-  const receiptInternalBindings = (env.RECEIPT_INTERNAL_BINDINGS ?? '').split(',')
-    .map((binding) => binding.trim().toLowerCase()).filter(Boolean);
-  if (receiptInternalBindings.some((binding) => !/^0x[0-9a-f]{40}:0x[0-9a-f]{64}$/.test(binding)
-    || !runtime.receiptAcceptors.includes(binding.split(':')[0]))) {
-    throw new Error('RECEIPT_INTERNAL_BINDINGS requires address:certificateUid pairs with allowlisted addresses');
-  }
   return {
     ...runtime,
     licensrPrivateKey,
-    receiptInternalBindings: [...new Set(receiptInternalBindings)],
+    receiptInternalBindings: internalReceiptPairs('RECEIPT_INTERNAL_BINDINGS', env, runtime.receiptAcceptors),
+    receiptInternalAccreditations: internalReceiptPairs('RECEIPT_INTERNAL_ACCREDITATIONS', env, runtime.receiptAcceptors),
   };
 }
 
