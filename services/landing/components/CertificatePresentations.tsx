@@ -35,7 +35,7 @@ export function CertificatePresentations() {
   return (
     <div className="stat onchain__figure onchain__figure--presentations">
       <dt className="stat__label">
-        Presentations
+        Checked
         <span className="onchain__presentation-note">In confirmed Base batches</span>
       </dt>
       <dd className="stat__num" aria-live="polite">
