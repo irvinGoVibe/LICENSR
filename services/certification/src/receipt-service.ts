@@ -72,6 +72,7 @@ interface EpochMeta extends Omit<EpochDraft, 'receiptIds'> {
   count: number;
   dataHash: Hex;
   certificates: Record<string, { receiptIds: Hex[]; counts: CertificateCounts }>;
+  presentedThroughEpoch?: number;
 }
 interface StatsPlan {
   epochId: string;
@@ -316,6 +317,27 @@ export function createReceiptService({
     return certificates;
   }
 
+  function presentationsInEpoch(certificates: EpochMeta['certificates']) {
+    return Object.values(certificates).reduce((total, entry) => total + entry.counts.presented, 0);
+  }
+
+  async function presentationsThroughEpoch(epochIds: string[], latest: EpochMeta | null) {
+    if (!latest) return 0;
+    if (latest.presentedThroughEpoch !== undefined) return latest.presentedThroughEpoch;
+
+    // Older confirmed epochs predate the cumulative count.
+    const earlier = await mapBounded(epochIds.slice(0, -1), async (id) =>
+      presentationsInEpoch((await requireObject<EpochMeta>(epochPath(id))).certificates));
+    return earlier.reduce((total, count) => total + count, presentationsInEpoch(latest.certificates));
+  }
+
+  async function publishedPresentationCount() {
+    const epochIds = await versions('epochs/');
+    const latest = epochIds.at(-1);
+    const epoch = latest ? await requireObject<EpochMeta>(epochPath(latest)) : null;
+    return { presented: await presentationsThroughEpoch(epochIds, epoch) };
+  }
+
   async function finishEpoch(meta: EpochMeta, built: ReturnType<typeof buildEpoch>) {
     const { epochId: id, batchUid, root, dataUri } = meta;
     if (built.root !== root) throw new ReceiptStoreUnavailable('The rebuilt epoch root does not match the confirmed Batch');
@@ -351,7 +373,8 @@ export function createReceiptService({
 
   async function publishEpoch() {
     if (!uids.receiptBatch) throw new ReceiptStoreUnavailable('The Receipt Batch schema is unavailable');
-    const lastId = (await versions('epochs/')).at(-1);
+    const epochIds = await versions('epochs/');
+    const lastId = epochIds.at(-1);
     const last = lastId ? await requireObject<EpochMeta>(epochPath(lastId)) : null;
     if (last && !await store.read<boolean>(`epoch-finalized/${last.epochId}.json`)) {
       const receiptIds = Object.values(last.certificates).flatMap((entry) => entry.receiptIds);
@@ -379,6 +402,7 @@ export function createReceiptService({
     if (!meta) {
       const { count, root } = built;
       const certificates = epochCertificates(built.ordered);
+      const presentedThroughEpoch = await presentationsThroughEpoch(epochIds, last) + presentationsInEpoch(certificates);
       const { dataUri, dataHash } = await publishEpochFile(id, built);
       // Another instance may have confirmed this exact draft while the file was uploading.
       meta = await store.read<EpochMeta>(epochPath(id));
@@ -388,7 +412,7 @@ export function createReceiptService({
         })));
         meta = await store.create<EpochMeta>(epochPath(id), {
           epochId: id, epochStart, epochEnd, batchUid: confirmed.uid, txHash: confirmed.txHash,
-          dataUri, dataHash, root, count, certificates,
+          dataUri, dataHash, root, count, certificates, presentedThroughEpoch,
         });
       }
     }
@@ -553,7 +577,7 @@ export function createReceiptService({
     return updates.length ? { published: true, upToEpoch, txHashes } : { published: false };
   }
 
-  return { intake, publishEpoch, publishStats, proof, certificateEpochs, certificateReceipts, certificateWorkStats, issuerWorkStats };
+  return { intake, publishEpoch, publishStats, proof, certificateEpochs, certificateReceipts, certificateWorkStats, issuerWorkStats, publishedPresentationCount };
 }
 
 export type ReceiptService = ReturnType<typeof createReceiptService>;
@@ -586,6 +610,18 @@ export function mountReceiptRoutes(
   } else {
     app.post('/receipts', unavailable);
   }
+
+  app.get('/receipts/presentations', async (c) => {
+    if (!receipts) return unavailable(c);
+    try {
+      const count = await receipts.publishedPresentationCount();
+      c.header('Cache-Control', 'public, max-age=0, s-maxage=60');
+      return c.json(count);
+    } catch (error) {
+      if (error instanceof ReceiptStoreUnavailable) return unavailable(c);
+      throw error;
+    }
+  });
 
   app.get('/receipts/:receiptId/proof', async (c) => {
     if (!receipts) return unavailable(c);

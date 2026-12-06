@@ -4,7 +4,7 @@ Install both packages from the repository root with `npm --prefix services/landi
 
 Set `NEXT_PUBLIC_SITE_URL` to the confirmed public origin at build time to populate the sitemap. Until then, it is empty.
 
-The on-chain activity counter on the home page reads `content/onchain-activity.json` at build time; the browser makes no RPC calls. To update it, rerun `scripts/onchain_activity.py`, replace the JSON and rebuild.
+The on-chain activity block on the home page reads `content/onchain-activity.json` at build time. To update that snapshot, rerun `scripts/onchain_activity.py`, replace the JSON and rebuild. The **Presentations** counter loads separately from the [public certification API](../../internal/wiki/architecture/contracts/certification-api.md#get-receiptspresentations--публичный). The browser makes no RPC calls.
 
 
 ### Certification routes

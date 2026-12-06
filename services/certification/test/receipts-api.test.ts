@@ -376,6 +376,39 @@ describe('receipt intake', () => {
 });
 
 describe('epoch publication', () => {
+  it('counts presentations across confirmed batches, including older batch metadata', async () => {
+    async function presentationTotal() {
+      const response = await app.request('/receipts/presentations');
+      expect(response.status).toBe(200);
+      return (await response.json()).presented;
+    }
+
+    expect(await presentationTotal()).toBe(0);
+    const sdk = client();
+    const first = await sdk.presented(input(1));
+    await sdk.outcome('completed', first);
+    await sdk.flush();
+    expect(await presentationTotal()).toBe(0);
+
+    for (const job of [2, 3]) {
+      const { epochId } = await publish('epoch');
+      const path = `${storePrefix}epochs/${epochId}.json`;
+      const { presentedThroughEpoch, ...legacy } = JSON.parse(stores.private.entries.get(path)!);
+      expect(presentedThroughEpoch).toBe(job - 1);
+      stores.private.entries.set(path, JSON.stringify(legacy));
+      chain.now += BigInt(hour);
+      const pending = await sdk.presented(input(job));
+      await sdk.outcome('failed', pending);
+      await sdk.flush();
+      expect(await presentationTotal()).toBe(job - 1);
+    }
+
+    await publish('epoch');
+    expect(await presentationTotal()).toBe(3);
+    expect(await publish('epoch')).toEqual({ published: false });
+    expect(await presentationTotal()).toBe(3);
+  });
+
   it('publishes ordered signed receipts, one Batch, and no empty transaction (ac-epoch-published)', async () => {
     const sdk = client();
     const first = await sdk.presented(input(1, hex(61)));
