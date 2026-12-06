@@ -13,6 +13,7 @@
 | ERC-8004 | Карточка и запись репутации проверялись локально с фейками; Base mainnet и 8004scan ожидают приёмки | [STORY-0006](wiki/stories/story-0006-erc8004-agent-card.md), 05.12.2026 |
 | Повторная аттестация | Локальный API проверен с тестовыми подписями и подменами; полный браузерный сценарий с кошельком и живая сеть не входили в прогон | [STORY-0007](wiki/stories/story-0007-agent-reassessment/index.md), [QA](wiki/stories/story-0007-agent-reassessment/qa/runs/2026-12-05-local.md), 05.12.2026 |
 | Каталог и надзор | Индексатор и MCP-сервер не реализованы; надзор описан как целевая возможность | [FEAT-0005](wiki/product/features/feat-0005-agent-discovery.md), [FEAT-0006](wiki/product/features/feat-0006-post-issuance-monitoring.md), 05.12.2026 |
+| Контрольные прогоны Studio | x402 Spending Check и SpendGuard on Bloxchain запускаются из Workflows и сохраняют отчёты в аккаунте. Подтверждены серверные прогоны в кабинете для демонстрации | [REL-0005](wiki/releases/rel-0005-studio-workflow-controls.md), 06.12.2026 |
 | Открытые вопросы | Объём первого выпуска, критерии успеха, оплата сертификации и технические решения | [Обзор](wiki/product/overview.md) и [технический контекст](wiki/architecture/technical-context.md), 04.12.2026 |
 
 Каждая содержательная строка получает источник и дату проверки.
