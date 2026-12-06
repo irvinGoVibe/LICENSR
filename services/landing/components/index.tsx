@@ -26,6 +26,6 @@ export function ConcreteBand({image}:{image:string}){const square=image.replace(
 // weight 500. First mention only, at most 2 to 3 per paragraph, never in headings, buttons or links. File names: mono 0.95em.
 export function Kw({children,mono=false}:{children:ReactNode;mono?:boolean}){return <span className={`kw${mono?" kw--mono":""}`}>{children}</span>}
 // Auto key terms for plain-string paragraphs: wraps the first mention of each known term, at most `max` per paragraph.
-const KW_TERMS:[string,boolean][]=[["llms.txt",true],["RFC 9421",false],["EIP-712",false],["ERC-8004",false],["x402",false],["EAS",false],["ENS",false],["USDC",false],["MCP",false],["Base",false]];
+const KW_TERMS:[string,boolean][]=[["llms.txt",true],["RFC 9421",false],["EIP-712",false],["EIP-3009",false],["ERC-8004",false],["x402",false],["EAS",false],["ENS",false],["USDC",false],["MCP",false],["Base",false]];
 export function kwText(text:string,max=3):ReactNode{const hits:{i:number;t:string;mono:boolean}[]=[];for(const [t,mono] of KW_TERMS){if(hits.length>=max)break;const re=new RegExp(`(^|[^A-Za-z0-9.])(${t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")})(?![A-Za-z0-9-])`);const m=re.exec(text);if(!m)continue;const i=m.index+m[1].length;if(hits.some(h=>i<h.i+h.t.length&&h.i<i+t.length))continue;hits.push({i,t,mono})}
  if(!hits.length)return text;hits.sort((a,b)=>a.i-b.i);const out:ReactNode[]=[];let at=0;hits.forEach((h,k)=>{out.push(text.slice(at,h.i));out.push(<Kw key={k} mono={h.mono}>{h.t}</Kw>);at=h.i+h.t.length});out.push(text.slice(at));return out}

@@ -513,3 +513,29 @@ main :is(p,dd,li,.num-list__body,.num-list__title,.card__text){text-wrap:pretty}
 .log-tabs.actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0 0 24px}
 .log-tabs .theme-toggle{flex:none;width:auto;margin:0}
 .section-text a{white-space:nowrap}
+/* W26: second row of the counter (v2 snapshot). Same ruled style, one column per cell that has data. */
+.onchain__figures--more{grid-template-columns:repeat(var(--onchain-cols,5),minmax(0,1fr));margin-top:40px;padding-top:32px;border-top:1px solid var(--line)}
+.onchain__figures--more .stat__num{font-size:clamp(40px,3.6vw,56px)}
+.onchain__figures--more .stat__unit{margin-left:.2em;font-size:.4em}
+.onchain__sub{display:block;margin-top:2px;color:var(--ink-2)}
+@media(max-width:1199px){
+ .onchain__figures--more{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:32px}
+ .onchain__figures--more .onchain__figure:nth-child(3n+1){padding-left:0;border-left:0}
+}
+@media(max-width:767px){
+ .onchain__figures--more{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .onchain__figures--more .onchain__figure:nth-child(3n+1){padding-left:16px;border-left:1px solid var(--line)}
+ .onchain__figures--more .onchain__figure:nth-child(odd){padding-left:0;border-left:0}
+}
+/* W26: /proof #spendguard, ruled table from the on-chain snapshot. Rendered only with a deployed address and operations. */
+.spendguard__contract{margin:24px 0 0;font:400 14px/1.6 var(--font-mono);font-variant-numeric:tabular-nums}
+.spendguard__contract a{font-family:Inter,sans-serif;font-weight:500;white-space:nowrap}
+.spendguard-table{width:100%;margin-top:24px;border-collapse:collapse}
+.spendguard-table th{text-align:left;font-weight:600;padding-bottom:12px;border-bottom:1px solid var(--line-strong)}
+.spendguard-table td{padding-top:14px;padding-bottom:14px;border-bottom:1px solid var(--line);vertical-align:top}
+.spendguard-table td:is([data-label="Time"],[data-label="Agent"],[data-label="Amount"]){font:400 14px/1.5 var(--font-mono);font-variant-numeric:tabular-nums}
+.spendguard-table td[data-label="Transaction"] a{white-space:nowrap;font-weight:500}
+@media(max-width:560px){
+ .spendguard-table td{border-bottom:0}
+ .table-wrap .spendguard-table td:empty{display:none}
+}
