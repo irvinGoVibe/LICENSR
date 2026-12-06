@@ -38,8 +38,20 @@ const worker = fileURLToPath(new URL("../scripts/run-workflow-controls.ts", impo
 
 export class WorkflowControls {
   private active: { issuer: string; template: Template; result: Promise<Report> } | null = null;
+  private readonly demoIssuers: ReadonlySet<string>;
 
-  constructor(private readonly workspace: Workspace) {}
+  constructor(private readonly workspace: Workspace, demoIssuers = Bun.env.WORKFLOW_CONTROL_ISSUERS ?? "") {
+    this.demoIssuers = new Set(demoIssuers.split(",").map(address => address.trim().toLowerCase())
+      .filter(address => /^0x[0-9a-f]{40}$/.test(address)));
+  }
+
+  private hasDemoAccess(issuer: string) {
+    return this.demoIssuers.has(issuer) && !!this.workspace.db.query("SELECT 1 FROM issuer WHERE address = ?").get(issuer);
+  }
+
+  canRun(issuer: string) {
+    return this.hasDemoAccess(issuer) || this.workspace.issuer(issuer).status === "approved";
+  }
 
   latest(issuer: string, template: Template): Report | null {
     const saved = this.workspace.db.query<{ report: string }, [string, Template]>(
@@ -49,7 +61,7 @@ export class WorkflowControls {
   }
 
   run(issuer: string, template: Template): Promise<Report> {
-    this.workspace.requireApproved(issuer);
+    if (!this.hasDemoAccess(issuer)) this.workspace.requireApproved(issuer);
     if (this.active) {
       if (this.active.issuer === issuer && this.active.template === template) return this.active.result;
       throw new WorkspaceError(409, "workflow_busy", "The stand is running another control check. Try again shortly.");

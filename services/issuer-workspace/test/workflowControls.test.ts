@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { openDatabase } from "../src/db";
 import { createApp } from "../src/server";
+import { WorkflowControls } from "../src/workflowControls";
 import { Workspace } from "../src/workspace";
 
 const issuer = "0x1111111111111111111111111111111111111111";
@@ -25,6 +26,9 @@ test("Studio runs the real control matrix and saves a private downloadable repor
     expect((await request("x402", null)).status).toBe(401);
     expect((await request("x402", otherIssuer, "POST")).status).toBe(403);
     expect(await (await request("x402")).json()).toBeNull();
+    const status = await app(new Request("http://studio.test/studio/projects/workflows/x402/control-run?status=1",
+      { headers: { "x-test-issuer": issuer } }));
+    expect(await status.json()).toEqual({ report: null, canRun: true });
     expect((await request("x402", issuer, "GET", true)).status).toBe(404);
 
     const [first, retry] = await Promise.all([request("x402", issuer, "POST"), request("x402", issuer, "POST")]);
@@ -51,6 +55,24 @@ test("Studio runs the real control matrix and saves a private downloadable repor
     const download = await request("x402", issuer, "GET", true);
     expect(download.headers.get("Content-Disposition")).toContain(`x402-control-report-${x402.id}.json`);
     expect(await download.json()).toEqual(x402);
+  } finally {
+    db.close();
+  }
+}, 30_000);
+
+test("a named demo wallet can run controls without an approved issuer application", async () => {
+  const db = openDatabase(":memory:");
+  try {
+    const workspace = new Workspace(db);
+    workspace.updateProfile(otherIssuer, { name: "Demo account" });
+    const controls = new WorkflowControls(workspace, otherIssuer);
+    expect(controls.canRun(issuer)).toBe(false);
+    expect(controls.canRun(otherIssuer)).toBe(true);
+    const report = await controls.run(otherIssuer, "bloxchain");
+    expect(report.results).toHaveLength(2);
+    expect(controls.latest(otherIssuer, "bloxchain")?.id).toBe(report.id);
+    expect(controls.latest(issuer, "bloxchain")).toBeNull();
+    expect(workspace.issuer(otherIssuer).status).toBe("draft");
   } finally {
     db.close();
   }
