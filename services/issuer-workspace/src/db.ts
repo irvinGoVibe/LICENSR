@@ -166,6 +166,17 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
     );
     CREATE INDEX IF NOT EXISTS agent_submission_project ON agent_submission(project_id, created_at);
 
+    CREATE TABLE IF NOT EXISTS external_agent_submission (
+      id TEXT PRIMARY KEY,
+      master_uid TEXT NOT NULL,
+      applicant TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      agent_name TEXT NOT NULL,
+      code_digest TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(master_uid, applicant, agent_id, code_digest)
+    );
+
     CREATE TABLE IF NOT EXISTS agent_card_intake (
       applicant TEXT PRIMARY KEY,
       agent_id TEXT

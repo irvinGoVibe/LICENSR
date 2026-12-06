@@ -266,8 +266,10 @@ export function WorkflowCabinet({ onSignIn }: {
       </> : <p>No issuer project for this workflow yet.</p>))}
       </div></section>}</>}
     {section === "Agent Inbox" && <section className="wc-panel wc-body">{blocked ?? (data?.submissions.length ? data.submissions.map(a => {
-      const p = data.projects.find(p => p.id === a.projectId)!;
-      return <button className="wc-inbox" key={a.id} onClick={() => setRecord(a)}><b>{a.name}</b><span>{flows[p.template ?? "x402"].title} · Revision {a.revision}</span><small>{date(a.createdAt)}</small></button>;
+      const p = data.projects.find(p => p.id === a.projectId);
+      const programme = a.assessmentVersion ? `${AX1_PROGRAMME.title} · Version ${a.assessmentVersion}`
+        : `${flows[p?.template ?? "x402"].title} · Revision ${a.revision}`;
+      return <button className="wc-inbox" key={a.id} onClick={() => setRecord(a)}><b>{a.name}</b><span>{programme}</span><small>{date(a.createdAt)}</small></button>;
     }) : <p className="wc-empty">No agent applications received. Share the application link on an issued Master Certificate to receive submissions.</p>)}</section>}
     {section === "Certificates" && <>
       {blocked ?? (Object.keys(flows) as ProjectTemplate[]).map(f => <section className="wc-panel wc-body" key={f}><h2>{flows[f].title}</h2>
@@ -279,9 +281,18 @@ export function WorkflowCabinet({ onSignIn }: {
       <p>Applicant wallet <code>{record.applicant}</code></p>
       {record.agentId && <p>ERC-8004 card <a className="wc-uid" href={agentProfile(record.agentId)}>{record.agentId}</a></p>}
       <p>Submitted manifest digest <code>{record.codeDigest}</code></p>
-      <a href={explorer(record.masterUid)} target="_blank" rel="noreferrer">Master Certificate · Revision {record.revision}</a>
-      <div className="wc-actions"><button className="btn sm" onClick={() => { const p = data?.projects.find(p => p.id === record.projectId); if (p) {
-        switchFlow(p.template ?? "x402"); setProjectId(p.id); setSection("Workflows"); setTab("Certificates"); } setRecord(null); }}>View workflow</button>
+      <a href={explorer(record.masterUid)} target="_blank" rel="noreferrer">Master Certificate · {record.assessmentVersion
+        ? `Version ${record.assessmentVersion}` : `Revision ${record.revision}`}</a>
+      <div className="wc-actions"><button className="btn sm" onClick={() => {
+        const p = data?.projects.find(p => p.id === record.projectId);
+        if (p || record.assessmentVersion) {
+          switchFlow(record.assessmentVersion ? AX1_PROGRAMME.id : p?.template ?? "x402");
+          if (p) setProjectId(p.id);
+          setSection("Workflows");
+          setTab("Certificates");
+        }
+        setRecord(null);
+      }}>View workflow</button>
       <button className="btn sm" onClick={() => setRecord(null)}>Close</button></div></Modal>}
     {address && apply && <ApplyForAssessment key={address + apply} uid={apply} address={address} title={template => flows[template].title} onClose={closeApplication} />}
     {address && issuanceProject && <MasterIssuance key={address + issuanceProject.id} project={issuanceProject}

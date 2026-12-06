@@ -1,6 +1,7 @@
 import type { Programme } from "@/app/methodologies/programme";
 import { proofCase } from "@/content/proof";
 import { publicSiteUrl } from "./site-url";
+import { studioOrigin } from "./studio-origin";
 
 export const programmeHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -55,6 +56,11 @@ export async function loadAx1CatalogueProgramme(): Promise<Programme | null> {
       programme?.assessmentId !== expected.id || programme.assessmentVersion !== expected.version ||
       programme.scope !== expected.scope) return null;
 
+  const intakeUrl = new URL(`/studio/projects/intake/${expected.masterUid}/status`, studioOrigin);
+  const intake = await fetch(intakeUrl, { cache: "no-store", signal: AbortSignal.timeout(3000) })
+    .then(response => response.ok ? response.json() : null, () => null)
+    .catch(() => null);
+
   return {
     id: programme.assessmentId,
     versionId: expected.masterUid,
@@ -72,7 +78,7 @@ export async function loadAx1CatalogueProgramme(): Promise<Programme | null> {
     assessmentVersion: programme.assessmentVersion,
     criteria: programme.criteria,
     scoring: programme.scoring,
-    acceptsApplications: false,
+    acceptsApplications: intake?.acceptsApplications === true,
     publishedAt: null,
   };
 }
