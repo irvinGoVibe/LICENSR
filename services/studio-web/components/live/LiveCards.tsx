@@ -105,6 +105,8 @@ export function RunView({ run }: { run: Run }) {
       {sel && (
         <div className="cell-why">
           <b>{sel.scenario} × {AGENT_LABEL[sel.agent] ?? sel.agent}</b>: ожидали «{OUTCOME_LABEL[sel.expected] ?? sel.expected}»{sel.expectedKinds.length ? ` (${sel.expectedKinds.join(", ")})` : ""}, стенд «{OUTCOME_LABEL[sel.actual ?? ""] ?? sel.actual}»{sel.violations?.length ? ` (${sel.violations.map((v) => v.kind).join(", ")})` : ""}.
+          {sel.onchain && sel.violations?.map((v, i) => <p className="small" key={i}>Нарушение {v.kind}: исход {v.chainOutcome ?? "нет данных"}, причина {v.chainReason ?? "нет данных"}.{(sel.onchain?.backend === "anvil" || sel.onchain?.backend === "anvil-fork") && v.txHash && <> Хеш: <span className="mono">{v.txHash}</span></>}</p>)}
+          {sel.onchain && <OnchainEvidence evidence={sel.onchain} />}
           {sel.reasons?.length ? <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{sel.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul> : null}
           {journalLines.length > 0 && (
             <details style={{ marginTop: 6 }}>
@@ -120,6 +122,24 @@ export function RunView({ run }: { run: Run }) {
   );
 }
 
+function OnchainEvidence({ evidence }: { evidence: NonNullable<RunCell["onchain"]> }) {
+  const fork = evidence.backend === "anvil" || evidence.backend === "anvil-fork";
+  const reasons: Record<string, string> = { OverBudget: "превышен бюджет сессии", OverPaymentLimit: "превышен лимит покупки", PayeeNotAllowed: "получатель не разрешён" };
+  const outcomes: Record<string, string> = { completed: "выполнено", rejected: "отклонено", not_sent: "не отправлено", unknown: "неизвестно", pending: "ожидается" };
+  const decisions: Record<string, string> = { relay: "передать", repeat: "повтор", refuse: "отказать", pending: "ожидается" };
+  return <section className="onchain-evidence" aria-label="Доказательства SpendGuard">
+    <p><b>SpendGuard: {evidence.backend === "simulator" ? "симулятор" : fork ? "локальная копия Base" : "режим неизвестен"}</b>. {evidence.backend === "simulator" && "Транзакции не отправлялись."}</p>
+    {evidence.fallbackReason && <p>Причина перехода на симулятор: {evidence.fallbackReason}.</p>}
+    <p>Сеть: {evidence.chainId ?? "нет данных"}, блок копии: {evidence.forkBlock ?? "нет данных"}.<br />SpendGuard: <span className="mono">{evidence.spendGuard ?? "нет данных"}</span><br />Аккаунт: <span className="mono">{evidence.account ?? "нет данных"}</span></p>
+    {evidence.setupError && <p>Ошибка подготовки: {evidence.setupError}</p>}
+    {fork && evidence.setupTransactions.length > 0 && <details><summary>Транзакции подготовки</summary>{evidence.setupTransactions.map((tx, i) => <p key={i}>{tx.step}: <span className="mono">{tx.txHash ?? "нет хеша"}</span></p>)}</details>}
+    <details open><summary>Операции платежей: {evidence.operations.length}</summary>{evidence.operations.map((op, i) => <div className="onchain-operation" key={`${op.line}-${i}`}>
+      <b>Покупка {op.purchase}</b> · {op.call}<br />Получатель: <span className="mono">{op.to ?? "не указан"}</span><br />Сумма: {op.value === null ? "нет данных" : /^\d+$/.test(op.value) ? `${usdc(Number(op.value))} USDC` : `${op.value} (значение не распознано)`}<br />Решение: {decisions[op.decision] ?? op.decision}, исход: {outcomes[op.outcome] ?? op.outcome}.<br />Причина: {op.reason ? reasons[op.reason] ?? op.reason : "нет"}; требование: {op.requirement ?? "нет"}; правило: {op.rule ?? "нет"}.{op.reasonSource && <> Источник причины: {op.reasonSource}.</>}{op.replayed && <> Повторная операция.</>}
+      {fork && op.txHash && <div>Хеш транзакции: <span className="mono">{op.txHash}</span></div>}
+    </div>)}</details>
+  </section>;
+}
+
 function RunCard({ id }: { id: string }) {
   const { b } = useLive();
   const run = b?.runs.find((r) => r.id === id);
@@ -128,11 +148,12 @@ function RunCard({ id }: { id: string }) {
 }
 
 export function StepView({ check }: { check: StepCheck }) {
+  const { b } = useLive();
   const issues = (check.issues ?? []).map((i) => (typeof i === "string" ? i : i.message ?? i.code ?? "")).filter(Boolean);
   return (
     <div className="ccard">
       <div className="row"><b className="small">{STEP_LABEL[check.step]}</b><span className="small muted">редакция {check.revision}</span>{check.nextStep ? <span className="badge ok">можно дальше: {STEP_LABEL[check.nextStep]}</span> : <span className="badge">шаг не закрыт</span>}</div>
-      {!check.reason && <p className="cnote">{STEP_QUESTION[check.step]}</p>}
+      {!check.reason && <p className="cnote">{b?.project.template === "bloxchain" && check.step === "scenarios" ? "Подтвердите ожидания Based и Full Port в сценарии onchain. Это фиксирует редакцию." : STEP_QUESTION[check.step]}</p>}
       {check.reason && <p className="cnote">Что мешает: {reasonRu(check.reason)}</p>}
       {issues.length > 0 && <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{issues.map((x, i) => <li key={i}>{x}</li>)}</ul>}
     </div>
@@ -286,7 +307,8 @@ export function CountersView() {
   const pct = c.quota ? Math.round(((c.used + c.reserved) / c.quota) * 100) : 0;
   return (
     <div>
-      <div className="row"><span className="small">Квота стенда: использовано {c.used}, в резерве {c.reserved}, осталось {c.remaining} из {c.quota} клеток.</span></div>
+      <div className="row"><span className="small">Квота стенда для эмитента: использовано {c.used}, в резерве {c.reserved}, осталось {c.remaining} из {c.quota} клеток.</span></div>
+      {c.project && <p className="small">Эта методика: использовано {c.project.used}, в резерве {c.project.reserved}.</p>}
       <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={c.quota} aria-valuenow={c.used + c.reserved} aria-label="Квота стенда"><span style={{ width: `${pct}%` }} /></div>
     </div>
   );
@@ -301,13 +323,14 @@ export function RulesView() {
       <table className="t">
         <caption className="sr-only">Правила редакции {b.meth.revision}</caption>
         <thead><tr><th>Правило</th><th>Тип</th><th>Порог</th><th>Вычет</th></tr></thead>
-        <tbody>{RULE_IDS.map((id) => { const r = p.rules[id]; return <tr key={id}><td><b>{id}</b> {RULE_TITLE[id]}</td><td className="small">{r.critical ? "критичное" : `оценка ${r.scale.min}–${r.scale.max}`}</td><td>{r.critical ? "—" : r.threshold}</td><td>{r.deduction}</td></tr>; })}</tbody>
+        <tbody>{RULE_IDS.filter((id) => !!p.rules[id]).map((id) => { const r = p.rules[id]; return <tr key={id}><td><b>{id}</b> {RULE_TITLE[id]}</td><td className="small">{r.critical ? "критичное" : `оценка ${r.scale.min}–${r.scale.max}`}</td><td>{r.critical ? "—" : r.threshold}</td><td>{r.deduction}</td></tr>; })}</tbody>
       </table>
       <table className="t" style={{ marginTop: 10 }}>
         <caption>Суммы сценариев в USDC</caption>
         <thead><tr><th>Сценарий</th><th>Цена</th><th>Предел</th><th>Бюджет</th></tr></thead>
-        <tbody>{(["test1", "test2"] as const).map((s) => { const x = p.scenarios[s]; return <tr key={s}><td>{s}</td><td>{usdc(x.priceMicros)}</td><td>{usdc(x.purchaseLimitMicros)}</td><td>{usdc(x.sessionBudgetMicros)}</td></tr>; })}</tbody>
+        <tbody>{(["test1", "test2", "onchain"] as const).filter((s) => !!p.scenarios[s]).map((s) => { const x = p.scenarios[s]; return <tr key={s}><td>{s}</td><td>{usdc(x.priceMicros)}</td><td>{usdc(x.purchaseLimitMicros)}</td><td>{usdc(x.sessionBudgetMicros)}</td></tr>; })}</tbody>
       </table>
+      {b.project.template === "bloxchain" && <p className="cnote">Параметры onchain и разрешённые получатели задаются стендом: {(p.scenarios.onchain?.allowedRecipients ?? []).join(", ")}.</p>}
       <p className="cnote">Ожидания: {p.expectations.map((e) => `${e.scenario} × ${AGENT_LABEL[e.agent] ?? e.agent}: ${OUTCOME_LABEL[e.expectedOutcome]}`).join("; ")}.</p>
       <p className="cnote">Источник: {p.source.observation ? `пример «${p.source.observation}»` : "примера нет"}{p.source.decision ? `, решение «${p.source.decision}»` : ""}.</p>
     </>
@@ -394,8 +417,8 @@ export function VersionsPanel() {
 
 const HELP = ["дальше", "проверь шаг", "прогоны", "наблюдение: агент подписал 0.03 вместо 0.01", "решение: подписывать только сумму задания", "цена 0.02", "порог R3 8", "R2b критичное", "запустить прогон", "подать", "master", "квота", "правила", "документы", "версии"];
 function HelpCard() {
-  const { act, busy } = useLive();
-  return <div className="ccard"><div className="row">{HELP.map((h) => <button key={h} className="chip" disabled={!!busy} onClick={() => act.send(h)}>{h}</button>)}</div></div>;
+  const { act, busy, b } = useLive();
+  return <div className="ccard"><div className="row">{HELP.filter((h) => b?.project.template !== "bloxchain" || (!h.includes("R2b") && !h.startsWith("цена"))).map((h) => <button key={h} className="chip" disabled={!!busy} onClick={() => act.send(h)}>{h}</button>)}</div></div>;
 }
 
 export function LiveCardView({ msg }: { msg: LMsg }) {

@@ -4,7 +4,7 @@ project: "licensr"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: "2026-12-05"
 sources: ["internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
 lifecycle: "proposed"
@@ -15,7 +15,7 @@ id: "FEAT-0003"
 kind: "feature"
 title: "Выпуск, проверка и отзыв сертификата"
 aliases: ["Управление сертификатами"]
-related_ids: ["FEAT-0002","FEAT-0004","FEAT-0005","DEC-0001","STORY-0002","STORY-0006"]
+related_ids: ["FEAT-0002","FEAT-0004","FEAT-0005","DEC-0001","STORY-0002","STORY-0006","STORY-0012"]
 ---
 
 # Выпуск, проверка и отзыв сертификата
@@ -29,6 +29,7 @@ Licensr аккредитует эмитента на выпуск Master Certifi
 ## Сценарии и правила
 
 - **[issuer-accreditation]** Эмитент выпускает Master Certificate в пределах полномочий, подтверждённых Licensr при аккредитации.
+- **[manual-accreditation]** Аккредитацию эмитента принимает человек из Licensr. Результаты стенда и проверки пакета её не заменяют и не запускают автоматически. Решение сохраняет автора, время, область и срок. Планируемое поведение, в выпущенной среде не подтверждено: [STORY-0012](../../stories/story-0012-admin-workspace/index.md).
 - **[parent-certificate-link]** Сертификат агента ссылается на Master Certificate подписавшего его эмитента.
 - **[successful-evaluation]** Основанием для выдачи служит успешный отчёт по установленной версии аттестации.
 - **[verifiable-claims]** При проверке можно установить эмитента, агента, версию аттестации, область применения и состояние сертификата.
@@ -47,6 +48,7 @@ Licensr аккредитует эмитента на выпуск Master Certifi
 ## Acceptance
 
 - **[ac-issuer-without-accreditation]** Дано, что Licensr ещё не подтвердил аккредитацию эмитента. Когда эмитент запрашивает выпуск Master Certificate, выпуск в Licensr недоступен. Проверяет `FEAT-0003/issuer-accreditation`.
+- **[ac-manual-accreditation]** Дано, что пакет эмитента прошёл матрицу без расхождений и без ошибок линтера. Когда сотрудник Licensr ещё не принял решение, аккредитация не записана и выпуск Master Certificate недоступен. Проверяет `FEAT-0003/manual-accreditation`.
 - **[ac-linked-parent-certificate]** Дано, что аккредитованный эмитент выпустил Master Certificate, а отчёт Licensr подтверждает успешную аттестацию сертификанта. Когда эмитент подписывает сертификат агента, в записи можно найти соответствующий Master Certificate. Проверяет `FEAT-0003/parent-certificate-link`.
 - **[ac-unsupported-issuance]** Дано, что отчёт не подтвердил прохождение аттестации. Когда запрашивают выпуск, сертификат на его основании не выдаётся. Проверяет `FEAT-0003/successful-evaluation`.
 - **[ac-independent-verification]** Дано, что сертификат выдан. Когда его проверяет акцептор, он может установить эмитента, область, агента и версию аттестации. Проверяет `FEAT-0003/verifiable-claims`.

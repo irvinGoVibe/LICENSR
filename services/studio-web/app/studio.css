@@ -213,3 +213,7 @@
   .live-studio .package-fields { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .live-studio .package-fields dd { margin-bottom: 6px; }
 }
+.onchain-evidence { margin-top: 12px; overflow-wrap: anywhere; }
+.onchain-evidence p { margin: 8px 0; }
+.onchain-evidence summary { cursor: pointer; }
+.onchain-operation { padding: 8px 0; border-bottom: 1px solid var(--line, #777); }

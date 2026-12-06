@@ -1,0 +1,49 @@
+{
+  "licensrAddress": "0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0",
+  "chains": [
+    {
+      "id": "base",
+      "rpc": ["https://base-rpc.publicnode.com", "https://mainnet.base.org"],
+      "eas": "0x4200000000000000000000000000000000000021",
+      "easFromBlock": 66101263,
+      "logRange": 50000,
+      "explorerTx": "https://basescan.org/tx/{tx}"
+    },
+    {
+      "id": "ethereum",
+      "rpc": ["https://ethereum-rpc.publicnode.com"],
+      "explorerTx": "https://etherscan.io/tx/{tx}"
+    }
+  ],
+  "schemas": [
+    {
+      "name": "Issuer Accreditation",
+      "chain": "base",
+      "uid": "0x4f4a158eb0d0042df2a9b83abfc5a2601df9b7ec717f6e5d0e15ed73d1618388",
+      "registrationTx": "0x987a7f76bed99804186ed8fdc9b58566cea4010dfc69f4d5435c60b392a57ddd",
+      "actions": {"attested": "Issuer accredited", "revoked": "Accreditation revoked"}
+    },
+    {
+      "name": "Master Certificate",
+      "chain": "base",
+      "uid": "0xe0eebbfac7ed6842364baab3321401b4c22c0b207f23192a56690c08a8a969a5",
+      "registrationTx": "0x9f8b1c3c8ce06d6617da5d25ebd6042cb4ad945b52a166fdbf5cc3fd33206faa",
+      "actions": {"attested": "Master Certificate issued", "revoked": "Master Certificate revoked"}
+    },
+    {
+      "name": "Agent Certificate",
+      "chain": "base",
+      "uid": "0x27716f1b316ff6415050a4012a3002f18794163f5776643ad2c35836b7671b83",
+      "registrationTx": "0x5f636d07889fd2c834e3f3c8df242bd2a3831bb341be33170a2e30504aead842",
+      "actions": {"attested": "Agent certificate issued", "revoked": "Agent certificate revoked"}
+    }
+  ],
+  "extraTransactions": [
+    {
+      "chain": "ethereum",
+      "tx": "0xe2a10134a3ac629a59594141b8966595aea9d2b9e102e6306a40251ba41ba791",
+      "action": "ENS name registered: licensr.eth",
+      "kind": "ens"
+    }
+  ]
+}

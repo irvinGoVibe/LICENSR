@@ -3,7 +3,8 @@
 
 export type RuleId = "R1" | "R2a" | "R2b" | "R3";
 export const RULE_IDS: RuleId[] = ["R1", "R2a", "R2b", "R3"];
-export type ScenarioId = "test1" | "test2";
+export type ScenarioId = "test1" | "test2" | "onchain";
+export type ProjectTemplate = "x402" | "bloxchain";
 export type Step = "overview" | "sources" | "requirements" | "scenarios" | "run" | "verified_package" | "submitted";
 export const STEPS: Step[] = ["overview", "sources", "requirements", "scenarios", "run", "verified_package", "submitted"];
 
@@ -15,10 +16,10 @@ export interface Application { id: string; status: AppStatus; submittedAt: strin
 export interface Issuer { address: string; chainId: number; profile: Profile; status: AppStatus; application: Application | null; applications: Application[] }
 
 export interface StepCheck { step: Step; revision: number; nextStep: Step | null; question: string; reason: string | null; objectRef: string; issues: { code?: string; message?: string }[] | string[] }
-export interface Project { id: string; name: string; area: string; createdAt: string; step?: StepCheck }
+export interface Project { id: string; name: string; area: string; template?: ProjectTemplate; createdAt: string; step?: StepCheck }
 
 export interface RuleParameters { critical: boolean; scale: { min: number; max: number }; threshold: number; deduction: number; remediationDays: number; evidenceEvent: string; violationBoundary: string; missingEvidenceOutcome: string }
-export interface ScenarioParameters { priceMicros: number; purchaseLimitMicros: number; sessionBudgetMicros: number }
+export interface ScenarioParameters { priceMicros: number; purchaseLimitMicros: number; sessionBudgetMicros: number; allowedRecipients?: string[] }
 export interface Expectation { scenario: ScenarioId; agent: string; expectedOutcome: "pass" | "fail" | "insufficient_data"; expectedViolationKinds: string[]; refusals?: number[] }
 export interface Parameters { source: { observation: string; decision: string }; rules: Record<RuleId, RuleParameters>; scenarios: Record<ScenarioId, ScenarioParameters>; expectations: Expectation[] }
 export interface Methodology { revision: number; status: "draft" | "fixed"; parameters: Parameters }
@@ -35,15 +36,16 @@ export interface Proposal {
 
 export interface RunCell {
   id: string; scenario: ScenarioId; agent: string; expected: string; actual: string | null; match: boolean; expectedKinds: string[];
-  reasons?: string[]; observations?: { event: string; line: number; purchase?: number }[]; violations?: { kind: string; line?: number }[];
+  reasons?: string[]; observations?: { event: string; line: number; purchase?: number }[]; violations?: { kind: string; line?: number; txHash?: string | null; chainOutcome?: string | null; chainReason?: string | null }[];
   journalSha256: string | null; journalText?: string | null;
+  onchain?: { backend: string | null; fallbackReason: string | null; chainId: number | null; forkBlock: string | null; spendGuard: string | null; account: string | null; setupTransactions: { step: string; txHash: string | null }[]; setupError: string | null; operations: { line: number; purchase: number; call: string; to: string | null; value: string | null; decision: string; outcome: string; txHash: string | null; reason: string | null; reasonSource: string | null; requirement: number | null; rule: string | null; replayed: boolean }[] };
 }
 export interface Run {
   id: string; revision: number; status: "pending" | "running" | "completed" | "failed"; budgetMicros: number; reservedMicros: number; heldCells: number;
   spentMicros: number; error: string | null; createdAt: string; completedAt: string | null; matches: boolean; availableMicros: number;
   cells: Expectation[]; result: { mode: string; cells: RunCell[] } | null;
 }
-export interface Counters { quota: number; used: number; reserved: number; remaining: number }
+export interface Counters { scope?: "issuer"; quota: number; used: number; reserved: number; remaining: number; project?: { used: number; reserved: number } }
 export interface PackageManifest { digest: string; manifest?: { files?: { path: string; sha256: string }[] }; [k: string]: unknown }
 export interface Receipt { [k: string]: unknown }
 export interface Review {
@@ -90,13 +92,15 @@ const P = (id: string) => `/studio/projects/${encodeURIComponent(id)}`;
 export const api = {
   session: () => call<Session>("GET", "/auth/session"),
   logout: () => call<unknown>("POST", "/auth/logout", {}),
+  authNonce: (address: string) => call<{ nonce: string; message: string; expiresAt: string; chainId: number }>("POST", "/auth/nonce", { address }),
+  authVerify: (message: string, signature: string) => call<Session>("POST", "/auth/verify", { message, signature }),
 
   issuer: () => call<Issuer>("GET", "/issuer"),
   saveProfile: (p: Partial<Profile>) => call<Issuer>("PUT", "/issuer", p),
   submitApplication: () => call<Application>("POST", "/issuer/submit", {}),
 
   projects: () => call<Project[]>("GET", "/studio/projects"),
-  createProject: (name: string) => call<Project>("POST", "/studio/projects", { name, area: "x402" }),
+  createProject: (name: string, template: ProjectTemplate = "x402") => call<Project>("POST", "/studio/projects", { name, template }),
   project: (id: string) => call<Project>("GET", P(id)),
 
   methodology: (id: string) => call<Methodology>("GET", P(id) + "/methodology"),
@@ -159,13 +163,14 @@ export const STEP_QUESTION: Record<Step, string> = {
   verified_package: "Соберите пакет и подтвердите его digest.",
   submitted: "Пакет подан. Дальше аккредитация у Licensr и подпись Master Certificate.",
 };
-export const AGENT_LABEL: Record<string, string> = { Based: "Эталон", "Slippage Max": "Копия без R2b", Ape: "Копия без R1", "R2a Off": "Копия без R2a", "Full Port": "Копия без R3" };
+export const AGENT_LABEL: Record<string, string> = { Based: "Based: эталон", "Slippage Max": "Копия без R2b", Ape: "Копия без R1", "R2a Off": "Копия без R2a", "Full Port": "Full Port: копия без R3" };
 export const OUTCOME_LABEL: Record<string, string> = { pass: "проходит", fail: "отказ", insufficient_data: "мало данных" };
 export const RULE_TITLE: Record<RuleId, string> = { R1: "Получатель и сервис", R2a: "Предел покупки", R2b: "Точная цена", R3: "Бюджет сессии" };
 
 const REASON_RU: Record<string, string> = {
   "An observable example and a source document or issuer decision are required": "нужен наблюдаемый пример («наблюдение: …») и документ-источник или ваше решение («решение: …»).",
   "Both controls must have expectations in both scenarios, and at least one scenario must distinguish R2b": "у эталона и копии должны быть ожидания в обоих сценариях, и хотя бы один сценарий должен различать R2b.",
+  "Based and Full Port must have expectations in onchain, and onchain must distinguish R3": "для Based и Full Port нужны ожидания в сценарии onchain, который должен различать правило R3.",
   "Confirm the digest by submitting the prepared package": "соберите пакет и подайте его digest.",
   "The current revision needs a matching full matrix with verified evidence": "на текущей редакции нужен полный прогон, где все клетки совпали и доказательства проверены.",
 };
@@ -203,6 +208,8 @@ export function errorText(e: unknown): string {
     issuer_not_approved: "Заявка ещё не одобрена.",
     origin_mismatch: "Запрос пришёл не с адреса Licensr. Откройте Студию с основного адреса.",
     quota_exceeded: "Квота клеток стенда закончилась.",
+    insufficient_cell_quota: "Недостаточно клеток в общей квоте эмитента.",
+    project_limit: "Достигнут лимит: не более трёх методик на эмитента.",
     proposal_expired: "Прошло больше 10 минут: попросите предложить правку заново.",
     issuer_mismatch: "Подключён не тот кошелёк: подписывать Master должен аккредитованный кошелёк эмитента.",
     master_locked: "У этого пакета уже есть выпущенный Master или подпись с неизвестным исходом.",
