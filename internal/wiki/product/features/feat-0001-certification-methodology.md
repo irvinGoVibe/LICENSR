@@ -65,4 +65,11 @@ related_ids: ["FEAT-0002"]
 
 Локальная реализация фиксирует данные витрины по выбранной версии аттестации. Дочерние Agent Certificates определяются по Master Certificate этой версии. Правила публикации и открытия прежних версий описаны в [STORY-0008](../../stories/story-0008-issuer-workspace-mvp/index.md#витрина-методик).
 
+Локальная версия каталога включает **AX1 Public Q-Verdict x402** из Verify при
+подтверждении версии 1.0 и её действующего Master Certificate. Карточка ведёт
+к выпущенным по тому же Master Certificate Agent Certificates. Стоимость
+аттестации можно уточнить через **Ask about assessment**.
+[Источник Verify](https://licensr.evallens.io/names/ax1.licensr.eth/issuer) ·
+[Контракт каталога](../../../../services/landing/README.md#issuer-studio)
+
 Not decided: [authoring-format] Какой формат авторинга и минимальный набор полей нужны для первого выпуска?
