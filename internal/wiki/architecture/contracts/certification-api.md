@@ -305,6 +305,12 @@ Stats, `502 indexer_unavailable`.
   Негодная квитанция не отклоняет остальные. `presented` и итоги одного предъявления
   внутри пакета обрабатываются в порядке массива, поэтому `presented` должна идти
   раньше итога. Лимита частоты запросов в сервисе нет.
+- **[internal-outcome]** Для пары `адрес акцептора:UID сертификата` из
+  `RECEIPT_INTERNAL_BINDINGS` сервис принимает подписанный итог внутренней задачи
+  (`completed` или `failed`) с нулевым `agentSigHash`. Адрес акцептора входит в
+  `RECEIPT_ACCEPTORS`. Для такого итога `presented` не требуется, а её счётчик
+  не увеличивается. Проверки подписи, возраста и `receiptId` действуют. Попытка
+  отправить `presented` с нулевым `agentSigHash` для такой пары даёт `malformed`.
 - Проверки идут в порядке таблицы, возвращается первая причина:
 
 | `reason` | Когда |
@@ -314,7 +320,7 @@ Stats, `502 indexer_unavailable`.
 | `acceptor_not_allowed` | Акцептора нет в allowlist |
 | `stale_timestamp` | `timestamp` старше времени сервиса более чем на 24 часа |
 | `future_timestamp` | `timestamp` впереди времени сервиса более чем на 5 минут |
-| `outcome_without_presented` | Для итога не принята `presented` этого акцептора с тем же `requestHash` |
+| `outcome_without_presented` | Для итога не принята `presented` этого акцептора с тем же `requestHash`, и правило `[internal-outcome]` не применяется |
 | `outcome_mismatch` | `certificateUid`, `jobIdHash` или `agentSigHash` итога расходятся с `presented` |
 | `conflicting_receipt` | Под этим `receiptId` уже принята другая `presented` |
 | `conflicting_outcome` | Уже принят другой итог этого предъявления |

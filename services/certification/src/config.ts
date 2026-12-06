@@ -19,6 +19,8 @@ export interface AppConfig {
   publicUrl?: string;
   /** STORY-0010: acceptor addresses allowed to sign receipts, lowercase. */
   receiptAcceptors?: string[];
+  /** Allowlisted acceptor:certificateUid pairs for internally observed outcomes. */
+  receiptInternalBindings?: string[];
   /** STORY-0010: receipt epoch length in seconds. */
   receiptEpochSeconds?: number;
 }
@@ -33,6 +35,7 @@ export interface RuntimeConfig extends AppConfig {
 
 export interface EnvConfig extends RuntimeConfig {
   licensrPrivateKey: string;
+  receiptInternalBindings: string[];
 }
 
 /** Base mainnet: the only network of the service — see internal/wiki/architecture/contracts/eas-schemas.md */
@@ -112,9 +115,17 @@ function loadRuntimeConfig(env: NodeJS.ProcessEnv, licensrAddress: string, admin
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
   const licensrPrivateKey = requirePrivateKey('LICENSR_PRIVATE_KEY', env);
+  const runtime = loadRuntimeConfig(env, new Wallet(licensrPrivateKey).address, requireEnv('ADMIN_TOKEN', env));
+  const receiptInternalBindings = (env.RECEIPT_INTERNAL_BINDINGS ?? '').split(',')
+    .map((binding) => binding.trim().toLowerCase()).filter(Boolean);
+  if (receiptInternalBindings.some((binding) => !/^0x[0-9a-f]{40}:0x[0-9a-f]{64}$/.test(binding)
+    || !runtime.receiptAcceptors.includes(binding.split(':')[0]))) {
+    throw new Error('RECEIPT_INTERNAL_BINDINGS requires address:certificateUid pairs with allowlisted addresses');
+  }
   return {
-    ...loadRuntimeConfig(env, new Wallet(licensrPrivateKey).address, requireEnv('ADMIN_TOKEN', env)),
+    ...runtime,
     licensrPrivateKey,
+    receiptInternalBindings: [...new Set(receiptInternalBindings)],
   };
 }
 
