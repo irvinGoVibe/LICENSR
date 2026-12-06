@@ -24,6 +24,7 @@
 | Профиль манифеста и генератор | [Команды эмитента и владельца](../../../services/certification/README.md#manifest-setup) |
 | Сквозной тест Base mainnet | `npm run e2e` (схемы, ключ Licensr с ETH на Base, закрытый и публичный Blob; создаёт записи и публичный тестовый JSON) |
 | Песочница проверки трат агента | `services/agent-check/` (Bun): `bun test`, `bun run licensr master|agent …` готовит критерии и отчёт для `issuer` ([README](../../../services/agent-check/README.md#licensr-от-вердикта-к-сертификату)) |
+| Привратник акцептора (пилот) | `services/acceptor-gate/` (Bun): `bun test`, `bun run typecheck`, `bun run demo` ([README](../../../services/acceptor-gate/README.md)) |
 | Deployment / rollback | `vercel deploy --prod` из `services/certification/`; подробности в [deployment](deployment.md) |
 
 Пример `fields.json` для `agent` (STORY-0002: `manifest` вместо `codeDigest`; `report.codeDigest` —

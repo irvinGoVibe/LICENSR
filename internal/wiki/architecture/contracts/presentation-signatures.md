@@ -7,7 +7,7 @@ title: "Предъявление сертификата: подпись HTTP-з�
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
 sources: ["https://www.rfc-editor.org/rfc/rfc9421.html", "https://www.rfc-editor.org/rfc/rfc9530.html", "https://ethereum-magicians.org/t/erc-8128-signed-http-requests-with-ethereum/27515", "https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth", "https://developer.visa.com/capabilities/trusted-agent-protocol/overview"]
 approved_by: null
@@ -22,8 +22,10 @@ related_ids: ["DEC-0001", "DOC-0002", "DOC-0005", "DOC-0006"]
 
 Как сертификант предъявляет Agent Certificate и как акцептор проверяет, что запрос
 отправил именно держатель сертификата. Версия контракта — `v0`, черновик.
-**Не реализовано**: ни SDK агента, ни проверка у акцептора, ни стенд пока этот
-протокол не используют.
+**Состояние на 06.12.2026.** Проверка у акцептора и подпись на стороне агента
+реализованы локально в пилоте [`services/acceptor-gate`](../../../../services/acceptor-gate/README.md):
+восемь шагов ниже, 18 тестов, демо против живого API Licensr. Не выкачено. Стенд
+протокол пока не использует.
 
 Consumers: агенты (подпись), акцепторы (проверка), стенд Licensr как учебный
 акцептор ([DEC-0001](../../decisions/dec-0001-agent-manifest-and-black-box-assessment.md)).
@@ -95,6 +97,21 @@ Signature: licensr=:<подпись>:
 
 - **[stand-same-protocol]** На аттестации агент обращается к стенду по этому же протоколу. Вместо `Licensr-Certificate` он передаёт `Licensr-Application: <ID заявки>`, а `keyid` должен совпадать с ключом предъявления из заявки.
 - **[stand-results-signed]** Результаты задач агент отправляет на стенд подписанными запросами. Поэтому каждый результат в отчёте подписан ключом предъявления ([FEAT-0002](../../product/features/feat-0002-evaluation-and-calibration.md)).
+
+## Решения пилота
+
+Приняты в [`services/acceptor-gate`](../../../../services/acceptor-gate/README.md#допущения-пилота)
+и требуют согласования:
+
+- **[pilot-signing]** Подпись — EIP-191 `personal_sign` над signature base RFC 9421;
+  в `Signature` передаются 65 байт подписи как sf-binary.
+- **[pilot-unknown-uid]** UID, которого нет в реестре, отклоняется на шаге 6 как `403 invalid_chain`.
+- **[pilot-unavailable]** Если статус сертификата получить нельзя, ответ — `503 verification_unavailable`
+  с `Retry-After`, допуск откладывается (как в `[pilot-gate]` контракта SDK акцептора, PR #55).
+- **[pilot-nonce]** Пара `keyid` + `nonce` резервируется на шаге 4 до любых ожиданий, чтобы
+  параллельные копии одного запроса не прошли все; неверная подпись на шаге 5 снимает резерв.
+
+Not decided: [erc8128-format] Совпадает ли формат подписи пилота с ERC-8128 после его принятия?
 
 ## Вне MVP
 

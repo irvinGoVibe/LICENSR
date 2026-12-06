@@ -4,7 +4,7 @@ project: "licensr"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
 sources: ["internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
 lifecycle: "proposed"
@@ -46,7 +46,7 @@ related_ids: ["FEAT-0003","FEAT-0005","FEAT-0006","DOC-0008"]
 
 ## Реализация и открытые вопросы
 
-Протокол подписи запроса и порядок проверки — [контракт предъявления](../../architecture/contracts/presentation-signatures.md) (RFC 9421, не реализован).
+Протокол подписи запроса и порядок проверки — [контракт предъявления](../../architecture/contracts/presentation-signatures.md) (RFC 9421). Проверка у акцептора реализована локально в пилоте [`services/acceptor-gate`](../../../../services/acceptor-gate/README.md), не выкачена; акцептор с политикой отклоняет запрос без сертификата, с отозванным сертификатом и с чужим UID до ответа `402`.
 Подтверждения допуска и выполнения работы описаны в [техническом предложении](../../architecture/technical-context.md).
 Доступность подключения не подтверждена.
 
@@ -68,7 +68,7 @@ related_ids: ["FEAT-0003","FEAT-0005","FEAT-0006","DOC-0008"]
 | Доступ к сервису и оплата x402 | Подписанный заголовок на каждый запрос | Там же |
 | Для людей | Ссылка на страницу проверки сертификата | [Контракт API](../../architecture/contracts/certification-api.md) |
 
-Уровни интеграции у акцептора: ручная проверка по ссылке → вызов `GET /certificates/:uid/verify` → SDK-middleware (подпись, цепочка, политика) → плагин шлюза (Cloudflare, API-gateway, фасилитатор x402). В MVP — `/verify` и middleware. Middleware также отправляет сигналы надзора ([FEAT-0006](feat-0006-post-issuance-monitoring.md)).
+Уровни интеграции у акцептора: ручная проверка по ссылке → вызов `GET /certificates/:uid/verify` → SDK-middleware (подпись, цепочка, политика) → плагин шлюза (Cloudflare, API-gateway, фасилитатор x402). В MVP — `/verify` и middleware. Middleware пилота проверяет подпись, цепочку и политику; сигналы надзора он пока не отправляет. Целевой middleware также отправляет сигналы надзора ([FEAT-0006](feat-0006-post-issuance-monitoring.md)).
 
 Not decided: [requirements-format] Каков точный формат требований акцептора в ответах `401`/`402` и нужен ли файл `/.well-known/licensr-policy`?
 
