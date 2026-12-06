@@ -7,7 +7,7 @@ title: "ENS-имена эмитентов и агентов и проверка 
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
 sources: ["internal/wiki/product/features/feat-0004-certificate-consumption.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/architecture/technical-context.md", "internal/wiki/architecture/contracts/certification-api.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/notes/research/agent-spending-assessment-research.md", "internal/notes/daily/2026-12-04/youtube-r5LvGGjNU3w.md", "internal/notes/ideas/paid-ens-name-on-issuance.md", "internal/wiki/stories/story-0006-erc8004-agent-card.md", "https://docs.ens.domains/ensv2/subnames/", "https://docs.ens.domains/ensv2/eth-registrar/", "https://docs.ens.domains/ensv2/verifiable-factory", "https://docs.ens.domains/ensv2/permissioned-resolver"]
 approved_by: null
@@ -58,6 +58,7 @@ ENS здесь не украшение, а точка входа в провер
 - Имя `licensr.eth` в ENS mainnet; поддомены эмитента и агентов.
 - Имена эмитента и агента публикуются автоматически при выпуске Agent Certificate. Метку эмитента передаёт блок выпуска пайплайна в поле `issuerName` запроса `POST /agent-certificates`. Метка агента берётся из `name` его карточки ERC-8004 ([STORY-0006](story-0006-erc8004-agent-card.md)).
 - `POST /names` остаётся admin-методом для ручной выдачи и повтора.
+- Admin-метод `PUT /agents/:tokenId/name` заменяет ENS-имя агента по токену ERC-8004: записи старого имени переносятся на новое, старое отвязывается. Сертификаты и EAS не затрагиваются. См. «Замена имени агента по токену».
 - Регистрация `licensr.eth`, резолвер и ручные записи — скриптом `scripts/ens-publish.ts`.
 - Метод `GET /names/:name/verify` в `services/certification/`.
 - Отдельная публичная страница `/verify`. Поиск по ENS использует новый метод проверки по имени. Поиск по адресу использует список UID по ключу предъявления и проверку выбранного UID.
@@ -88,7 +89,7 @@ ENS здесь не украшение, а точка входа в провер
 | Агент | `<агент>.licensr.eth`. Метка — `name` карточки ERC-8004 по `agentId` сертификата: нижний регистр, символы кроме `a-z`, `0-9` и `-` заменяются на `-`, затем нормализация ENSIP-15. Имя выдаётся, если в запросе выпуска есть `issuerName`. Метка занята — имя не выдаётся, сертификат проверяется по UID |
 | Поддомены | Набор записей для каждого полного имени в резолвере `licensr.eth` (wildcard, без отдельного токена). Адрес родительского имени публикуется на самом имени, чтобы свободные подимена не наследовали его из набора по умолчанию. Оплачивается газ записей. [ENSv2](https://docs.ens.domains/ensv2/subnames/) |
 | Записи эмитента | `addr` для Base (coinType 2147492101) = ключ эмитента; text `io.licensr.accreditation` = UID Issuer Accreditation |
-| Записи агента | `addr` для Base = ключ предъявления (`recipient` Agent Certificate); text `io.licensr.certificate` = UID Agent Certificate; text `io.licensr.issuer` = имя эмитента; ENSIP-26 `agent-endpoint[mcp]` или `[web]`, если у агента есть адрес |
+| Записи агента | `addr` для Base = ключ предъявления (`recipient` Agent Certificate); text `io.licensr.certificate` = UID Agent Certificate; text `io.licensr.issuer` = имя эмитента; text `io.licensr.agentId` = канонический ERC-8004 ID, если он указан в сертификате; ENSIP-26 `agent-endpoint[mcp]` или `[web]`, если у агента есть адрес |
 | Кто пишет | Licensr ключом `LICENSR_PRIVATE_KEY` сразу после подтверждения Agent Certificate в EAS: сначала имя эмитента, затем имя агента. Сбой ENS не отменяет выпуск; ответ сообщает причину. Газ в Ethereum mainnet платит кошелёк Licensr. Параметры и отказы описаны в [контракте API](../architecture/contracts/certification-api.md#расширение-ens) |
 | Чтение | `viem` (`getEnsText`, `getEnsAddress`) через ENS Universal Resolver и RPC Ethereum mainnet (`ETH_RPC_URL`) |
 | Статус | Только из EAS через существующую проверку цепочки; ENS статус не хранит |
@@ -103,6 +104,24 @@ ENS здесь не украшение, а точка входа в провер
 5. Ответ — ответ проверки по UID плюс `name`, `issuerName`, статус `name_mismatch` при несовпадении.
 
 Никаких зашитых имён и адресов: всё берётся резолвом.
+
+## Замена имени агента по токену
+
+Admin-метод `PUT /agents/:tokenId/name` ([контракт](../architecture/contracts/certification-api.md#put-agentstokenidname--admin)) меняет ENS-имя агента. Он не читает и не меняет сертификаты в EAS: сертификаты принадлежат агенту и остаются действующими при любом имени. Первую выдачу имени по-прежнему выполняют выпуск сертификата и `POST /names`.
+
+- **[agent-rename-no-eas]** Метод не читает и не пишет аттестации EAS. Статус сертификатов агента не зависит от результата метода.
+- **[agent-rename-owner-bound]** Сервис сверяет Base-`addr` старого имени с `ownerOf(tokenId)` и `io.licensr.agentId` с запрошенным токеном в реестре ERC-8004 на Base. Имена с записью `io.licensr.accreditation` отклоняются. Если у старого имени ещё нет `io.licensr.agentId`, связь подтверждает запись Licensr с тегом `certification` и UID из `io.licensr.certificate` для этого токена в Reputation Registry ERC-8004 на Base. Историческая запись подходит и после её отзыва. При несовпадении или отсутствии подтверждения метод возвращает `422 previous_name_mismatch` без записи в ENS.
+- **[agent-rename-copy-records]** Новое имя получает Base-`addr`, ссылку на сертификат, имя эмитента и опубликованные MCP/web endpoints старого имени. Сервис записывает канонический `io.licensr.agentId` из подтверждённого токена.
+- **[agent-rename-new-name-free]** Новое имя должно лежать в пространстве Licensr, отличаться от старого и быть свободным. Проверки совпадают с `POST /names` (`normalizeSubname`, признак занятости записи в резолвере).
+- **[agent-rename-old-unlinked]** После записи нового имени старое отвязывается в резолвере (`linkToRecord(имя, 0)`), чтобы перестать разрешаться. Возможность повторной выдачи старого имени требует сетевой проверки.
+- **[agent-rename-order]** Новое имя записывается до отвязки старого. Если отвязка не удалась, новое имя остаётся рабочим, а ответ сообщает ошибку и оба имени.
+- **[agent-rename-admin-only]** Метод доступен только по `Authorization: Bearer <ADMIN_TOKEN>`. Газ в Ethereum mainnet платит кошелёк Licensr.
+
+## Зарезервированные метки агентов
+
+**[agent-name-reserved]** Сервис проверяет точное совпадение метки после нормализации ENS. Один список применяется при автоматической выдаче имени, ручной выдаче и выборе нового имени при переименовании. Уже выданное имя можно использовать для проверки и указать как `previousName`, чтобы перейти на разрешённую метку.
+
+В [`RESERVED_AGENT_LABELS`](../../../services/certification/src/ens.ts) внесён начальный список для локальной проверки. Он включает служебные метки, нежелательные названия, короткие имена в резерве, названия AI-продуктов, брендов и Web3-проектов. Для отбора узнаваемых брендов использованы [Interbrand Best Global Brands 2026](https://interbrand.com/best-global-brands/global/) и [Kantar BrandZ 2026](https://www.kantar.com/inspiration/brands/most-valuable-global-brands-2026).
 
 ## Сценарии
 1. Licensr зарегистрировал `licensr.eth`. Агент выпускает карточку ERC-8004 с именем. Пайплайн выпускает сертификат через `POST /agent-certificates` с меткой эмитента в `issuerName`. Licensr пишет в EAS, затем публикует имя эмитента (если его нет) и имя агента из карточки.
@@ -138,6 +157,17 @@ ENS здесь не украшение, а точка входа в провер
 - [ ] **[ac-outside-namespace]** Дано: ENS-имя вне пространства Licensr. Когда проверяют это имя через публичный метод Licensr, сервис возвращает `400 invalid_request`.
 - [ ] **[ac-ens-unavailable]** Дано: RPC ENS недоступен. Когда проверяют имя агента, API возвращает `502 chain_unavailable`, а `/verify` сообщает, что проверка временно недоступна. Когда запрашивают выдачу имени при недоступном чтении ENS, сервис не отправляет транзакцию.
 - [ ] **[ac-name-not-found]** Дано: у имени нет записи `io.licensr.certificate`. Когда вызывают проверку, ответ — `404 name_not_found`.
+- [ ] **[ac-agent-name-reserved]** Зарезервированная метка в любом регистре не выдаётся при выпуске сертификата, при `POST /names` или как новое имя в `PUT /agents/:tokenId/name`. Сертификат выпускается как обычно. Ручные методы возвращают `409 name_reserved`. Уже выданное имя можно заменить на разрешённое. Проверяет `STORY-0004/agent-name-reserved`.
+- [ ] **[ac-agent-rename-ok]** Дано: у агента с токеном `42` есть имя `relay.licensr.eth` с `io.licensr.agentId` для токена `42`, его `addr` равен `ownerOf(42)`. Когда админ вызывает `PUT /agents/42/name` с `name: "relay-2.licensr.eth"` и `previousName: "relay.licensr.eth"`, `relay-2.licensr.eth` резолвится с теми же записями, `relay.licensr.eth` больше не разрешается, ответ `200` содержит оба имени и хеши транзакций. Проверка по новому имени возвращает тот же статус сертификата, что раньше по старому. Проверяет `STORY-0004/agent-rename-copy-records` и `STORY-0004/agent-rename-old-unlinked`.
+- [ ] **[ac-agent-rename-eas-untouched]** Дано: у агента два действующих сертификата. Когда имя заменено, число обращений к записи в EAS равно нулю, а оба сертификата остаются `valid` при проверке по UID. Проверяет `STORY-0004/agent-rename-no-eas`.
+- [ ] **[ac-agent-rename-taken]** Дано: новое имя занято. Когда админ вызывает метод, ответ `409 name_taken`, записи обоих имён не меняются. Проверяет `STORY-0004/agent-rename-new-name-free`.
+- [ ] **[ac-agent-rename-foreign]** Дано: `addr` старого имени не равен `ownerOf(tokenId)`. Когда админ вызывает метод, ответ `422 previous_name_mismatch`, ничего не записано. Проверяет `STORY-0004/agent-rename-owner-bound`.
+- [ ] **[ac-agent-rename-token]** Дано: у одного владельца два токена либо есть имя эмитента на том же адресе. Имя второго токена и имя эмитента нельзя переименовать запросом для первого токена. Ответ `422 previous_name_mismatch`, без записи в ENS. Проверяет `STORY-0004/agent-rename-owner-bound`.
+- [ ] **[ac-agent-rename-legacy]** Дано: у старого имени агента есть UID сертификата и ещё нет `io.licensr.agentId`. При записи Licensr о сертификации именно этого токена, включая отозванную, перенесённое имя получает `io.licensr.agentId` без обращения в EAS. Если записи для этого токена нет или явная привязка указывает на другой токен, ответ `422 previous_name_mismatch` без записи в ENS. Проверяет `STORY-0004/agent-rename-owner-bound`.
+- [ ] **[ac-agent-rename-bad-input]** Дано: токен не зарегистрирован, имена вне пространства Licensr, `name` равно `previousName` или у старого имени нет записей. Когда админ вызывает метод, ответ `404 not_found`, `400 invalid_request` или `404 name_not_found` соответственно, ENS не меняется.
+- [ ] **[ac-agent-rename-unlink-failed]** Дано: запись нового имени подтверждена, отвязка старого завершилась ошибкой. Когда админ вызывает метод, новое имя резолвится, ответ сообщает ошибку и оба имени, повтор того же запроса завершает отвязку. Проверяет `STORY-0004/agent-rename-order`.
+- [ ] **[ac-agent-rename-admin-only]** Дано: запрос без админ-токена. Когда он вызывает метод, ответ `401 unauthorized`, ENS не читается и не пишется. Проверяет `STORY-0004/agent-rename-admin-only`.
+- [ ] **[ac-agent-rename-ens-unavailable]** Дано: RPC Ethereum недоступен или запись отключена. Когда админ вызывает метод, ответ `502 chain_unavailable` или `503 ens_unavailable`, транзакция не отправляется.
 - [ ] **[ac-public-verify]** Дано: сертификат с ENS-именем. Когда акцептор открывает `/verify` без токена и находит сертификат по имени или по адресу, карточка показывает актуальный статус и критерии, а ссылки открывают запись и транзакцию выдачи этого сертификата. Если у кошелька несколько сертификатов, выбор другого сертификата меняет данные и ссылки.
 - [ ] **[ac-issuer-by-name]** При поиске по ENS-имени эмитента `/verify` показывает привязанную аккредитацию и историю выпущенных сертификатов Licensr, включая отозванные и истёкшие. Сертификаты агентов сгруппированы по Master Certificate, и из списка открывается карточка каждого сертификата.
 - [ ] **[ac-assessment-programme]** В профиле эмитента раскрывается программа каждого Master Certificate с критериями и порогами. Если у Licensr есть описание методики, совпадающее с хешем Master Certificate, условия прохождения и правила оценки видны также в карточке Agent Certificate.
@@ -149,12 +179,14 @@ ENS здесь не украшение, а точка входа в провер
 ## Техническое влияние
 - `services/certification/src/ens.ts` — резолв, сверка и публикация. `api.ts` — публикация имён после подтверждения выпуска в `POST /agent-certificates`, поле `issuerName`, методы `POST /names` и `GET /names/:name/verify`. `/verify` — отдельный публичный маршрут сертификата.
 - Метка агента читается из карточки ERC-8004 через `tokenURI` (`src/erc8004.ts`).
+- `PUT /agents/:tokenId/name` в `api.ts` использует `registry().ownerOf`, `ens.read` и, для старых имён без `io.licensr.agentId`, чтение Reputation Registry через `erc8004.ts`. Перенос и отвязку выполняет `ens.ts`. Резолвер уже даёт `ROLE_LINK` ключу Licensr при развёртывании.
 - `scripts/ens-publish.ts` — `resolver` (Permissioned Resolver через `VerifiableFactory`), `commit`, `register`, `root`, `issuer` ключом Licensr в mainnet.
 - Новая переменная `ETH_RPC_URL`; газ записей в Ethereum mainnet платит кошелёк Licensr.
 - Адреса контрактов ENSv2 берутся из официальной документации; ENSv2 в mainnet с 27.10.2026.
 
 ## Влияние на документацию
 - [Контракт API](../architecture/contracts/certification-api.md): поле `issuerName` и блок `ens` в выпуске, методы `POST /names` и `GET /names/:name/verify`, статус `name_mismatch`, `404 name_not_found`.
+- Контракт API: раздел `PUT /agents/:tokenId/name` (добавлен в этом черновике), ошибки `previous_name_mismatch`, `name_taken`.
 - [deployment](../architecture/deployment.md): `ETH_RPC_URL`, владелец и резолвер `licensr.eth`, ETH в mainnet на газ.
 - [Технический контекст](../architecture/technical-context.md): ENS — точка входа проверки, ключи записей.
 - [Глоссарий](../product/glossary.md): заменить заглушку `io.evallens.certificate.*` ключами `io.licensr.*`.
@@ -196,6 +228,17 @@ Unit-тесты сверки — `vitest` с фейковым резолверо
 | STORY-0004/ac-outside-namespace | not_run | — | — |
 | STORY-0004/ac-ens-unavailable | not_run | — | — |
 | STORY-0004/ac-name-not-found | not_run | not_run | — |
+| STORY-0004/ac-agent-name-reserved | pass | not_run | `api.test.ts`, `names.test.ts`, `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-ok | pass | not_run | `agent-name.test.ts`, `names.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-eas-untouched | not_run | — | — |
+| STORY-0004/ac-agent-rename-taken | pass | — | `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-foreign | pass | — | `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-token | pass | not_run | `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-legacy | pass | not_run | `agent-name.test.ts`, `chain.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-bad-input | pass | — | `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-unlink-failed | pass | — | `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-admin-only | pass | — | `agent-name.test.ts`, локально 06.12.2026 |
+| STORY-0004/ac-agent-rename-ens-unavailable | not_run | — | — |
 | STORY-0004/ac-public-verify | — | not_run | Есть дизайн-прототип |
 | STORY-0004/ac-eas-assessment | — | not_run | В Chrome проверены строки и раскрытие JSON на примере |
 | STORY-0004/ac-submission | — | not_run | — |
@@ -218,6 +261,22 @@ Decided: [agent-naming] Метка агента — `name` карточки ERC-
 Администратор может передать опциональный endpoint при ручной выдаче имени через `POST /names`. Проверка сертификата не зависит от этой записи. [Контракт API](../architecture/contracts/certification-api.md#расширение-ens) · [FEAT-0005](../product/features/feat-0005-agent-discovery.md)
 
 Not decided: [name-certificate-update] Как сохранять выданное имя при новом сертификате или новой версии агента? При первой выдаче занятая метка отклоняется. Сценарий обновления привязки требует отдельного правила.
+
+Decided: [agent-rename-access] Метод замены имени доступен только админу (`ADMIN_TOKEN`). Решение пользователя в рабочей сессии 06.12.2026 (чат Claude Code).
+
+Decided: [agent-rename-replace] Замена имени не сохраняет старое имя: оно отвязывается, истории нет. Сертификаты агента метод не читает и не меняет; имя принадлежит агенту (токену), а не одному сертификату. Решение пользователя в рабочей сессии 06.12.2026 (чат Claude Code).
+
+Decided: [agent-rename-previous-name] Старое имя передаёт админ в поле `previousName`. Решение пользователя в рабочей сессии 06.12.2026 (чат Claude Code).
+
+Not decided: [agent-rename-first-name] Требуется ли `previousName`? Черновик делает поле обязательным: первую выдачу имени выполняют выпуск и `POST /names`. Подтвердить или разрешить метод без `previousName` (тогда у нового имени нет записей `io.licensr.*`, кроме `addr`).
+
+Not decided: [agent-rename-shape] Путь `PUT /agents/:tokenId/name` и поле `name` как полное имя в пространстве Licensr предложены черновиком, решения пользователя нет.
+
+Not decided: [agent-rename-token-transfer] Что делать, если владелец токена сменился после выдачи имени и `addr` старого имени больше не равен `ownerOf(tokenId)`. Черновик отказывает с `422 previous_name_mismatch`.
+
+Not decided: [agent-rename-atomic] Нужна ли одна транзакция для записи нового имени и отвязки старого. Проверено 06.12.2026 симуляцией `eth_call` на mainnet: `multicall` резолвера принимает `setText` для двух разных имён. Реализация использует две транзакции подряд по `agent-rename-order`, потому что `publish` сам проверяет свободу имени. Оставить так или объединить.
+
+Not decided: [agent-rename-unlink-abi] Подтверждено симуляцией `eth_call` на mainnet 06.12.2026: `linkToRecord(bytes name, uint256 recordId)` на резолвере `licensr.eth` с адреса Licensr проходит, с постороннего адреса откатывается (роль `ROLE_LINK`). Не подтверждено боевой записью, что отвязанное имя получает `getRecordId` равный `0` и снова считается свободным для `publish`; это проверяется в сетевом сценарии.
 
 ## Definition of Done
 - [ ] Критерии проверены, evidence (ссылки ENS App, хеши транзакций, вывод тестов) сохранено.

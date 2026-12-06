@@ -44,7 +44,9 @@ import {
 import { manifestPublication } from './manifest-publication.js';
 import { ManifestStoreError, publishedManifestPath, type ManifestStores } from './manifest-store.js';
 import { mountReceiptRoutes, ReceiptStoreUnavailable, type ReceiptService } from './receipt-service.js';
-import { ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, type EnsNames, type NameRecords } from './ens.js';
+import {
+  agentNameKeys, ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, RESERVED_AGENT_LABELS, type EnsNames, type NameRecords,
+} from './ens.js';
 import { verifyPage } from './verify-page.js';
 import {
   agentCardError, agentCardSigner, agentCardURI, formatAgentId, parseAgentId, parseTokenId, type AgentCard, type AgentRegistry,
@@ -162,6 +164,19 @@ export function createApp({
   if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.search || origin.hash)
     throw new Error('PUBLIC_URL must be an HTTP(S) base URL without credentials, query or fragment');
   const publicUrl = origin.href.replace(/\/+$/, '');
+
+  const reservedAgentNames = new Set<string>();
+  if (ens) {
+    for (const label of RESERVED_AGENT_LABELS) {
+      const name = normalizeSubname(`${label}.${ens.parent}`, ens.parent);
+      if (!name) throw new Error(`Invalid reserved agent ENS label: ${label}`);
+      reservedAgentNames.add(name);
+    }
+  }
+
+  function checkAgentNameReservation(name: string) {
+    if (reservedAgentNames.has(name)) throw new ApiError(409, 'name_reserved', 'This ENS name is reserved');
+  }
 
   // EAS and ERC-8004 use the same sending wallet. Keep multi-transaction operations
   // and their preflight reads together within this process.
@@ -650,12 +665,13 @@ export function createApp({
       if (!name) throw new Error('agent card has no name usable as an ENS label');
       const agent = await ens.read(name, [ensKeys.certificate]);
       const named = agent.texts[ensKeys.certificate];
-      if (agent.address || named) {
-        // A repeated issuance response finds its own name already published.
-        if (!named || !eq(named, cert.uid)) throw new Error(`${name} is already taken`);
-      } else {
+      // A repeated issuance can return a name that was already published before reservation.
+      if (!named || !eq(named, cert.uid)) {
+        checkAgentNameReservation(name);
+        if (agent.address || named) throw new Error(`${name} is already taken`);
         out.txHashes.push(await ens.publish(name, {
-          address: cert.holder, texts: { [ensKeys.certificate]: cert.uid, [ensKeys.issuer]: issuerName },
+          address: cert.holder,
+          texts: { [ensKeys.certificate]: cert.uid, [ensKeys.issuer]: issuerName, [ensKeys.agentId]: formatAgentId(cert.tokenId) },
         }));
       }
       out.name = name;
@@ -885,6 +901,7 @@ export function createApp({
     const certificateUid = b32(request, 'certificateUid');
     const name = normalizeSubname(str(request, 'label') + '.' + ens.parent, ens.parent);
     if (!name) throw bad('label must be one valid ENS label');
+    checkAgentNameReservation(name);
     const issuerName = normalizeSubname(str(request, 'issuerName'), ens.parent);
     if (!issuerName) throw bad('issuerName must be a Licensr subname');
     const endpoint = endpointRecords(request.endpoint);
@@ -896,11 +913,67 @@ export function createApp({
     if (!issuerMatches(issuer, certificate))
       throw new ApiError(422, 'issuer_name_mismatch', 'ENS issuer does not match the certificate and accreditation');
 
-    const txHash = await ens.publish(name, {
-      address: certificate.agent.recipient,
-      texts: { [ensKeys.certificate]: certificateUid, [ensKeys.issuer]: issuerName, ...endpoint },
-    });
+    const tokenId = parseAgentId(certificate.body.agent.agentId ?? '');
+    const texts: Record<string, string> = { [ensKeys.certificate]: certificateUid, [ensKeys.issuer]: issuerName, ...endpoint };
+    if (tokenId !== null) texts[ensKeys.agentId] = formatAgentId(tokenId);
+    const txHash = await ens.publish(name, { address: certificate.agent.recipient, texts });
     return c.json({ name, issuerName, certificateUid, txHash }, 201);
+  });
+
+  // STORY-0004: replace the ENS name of an agent identified by its ERC-8004 token. Certificates and EAS are not touched.
+  app.put('/agents/:tokenId/name', async (c) => {
+    admin(c);
+    const tokenId = parseTokenId(c.req.param('tokenId'));
+    if (tokenId === null) throw bad('tokenId must be an ERC-8004 token ID');
+    const ens = ensReader();
+    if (!ens.publish || !ens.unlink) throw new ApiError(503, 'ens_unavailable', 'ENS publishing is not enabled');
+    const request = await readJson(c);
+    const name = normalizeSubname(str(request, 'name'), ens.parent);
+    const previousName = normalizeSubname(str(request, 'previousName'), ens.parent);
+    if (!name || !previousName) throw bad('name and previousName must be Licensr subnames');
+    if (name === previousName) throw bad('name must differ from previousName');
+    checkAgentNameReservation(name);
+
+    const agentRegistry = registry();
+    const owner = await agentRegistry.ownerOf(tokenId);
+    if (!owner) throw new ApiError(404, 'not_found', 'ERC-8004 token is not registered');
+    const renameKeys = [...agentNameKeys, ensKeys.accreditation];
+    const previous = await ens.read(previousName, renameKeys);
+    if (!previous.address) throw new ApiError(404, 'name_not_found', 'previousName has no records');
+    const mismatch = () => new ApiError(422, 'previous_name_mismatch', 'previousName is not bound to this ERC-8004 token and its owner');
+    if (!eq(previous.address, owner) || previous.texts[ensKeys.accreditation]) throw mismatch();
+
+    const boundAgentId = previous.texts[ensKeys.agentId];
+    const certificateUid = previous.texts[ensKeys.certificate];
+    const matchesToken = boundAgentId
+      ? parseAgentId(boundAgentId) === tokenId
+      : certificateUid && BYTES32.test(certificateUid) && certificateUid !== ZERO_BYTES32 &&
+        await agentRegistry.hasCertification(tokenId, certificateUid.toLowerCase(), config.licensrAddress);
+    if (!matchesToken) throw mismatch();
+
+    const texts: Record<string, string> = {};
+    for (const key of agentNameKeys) {
+      const value = previous.texts[key];
+      if (value) texts[key] = value;
+    }
+    texts[ensKeys.agentId] = formatAgentId(tokenId);
+    const records = { address: previous.address, texts };
+    const next = await ens.read(name, renameKeys);
+    let txHash: string | null = null;
+    if (next.address) {
+      // A repeated request after a failed unlink finds the copied records already in place.
+      const sameRecords = !next.texts[ensKeys.accreditation] && eq(next.address, records.address) &&
+        agentNameKeys.every((key) => (next.texts[key] || '') === (records.texts[key] || ''));
+      if (!sameRecords) throw new EnsNameTaken(name);
+    } else {
+      txHash = await ens.publish(name, records);
+    }
+    try {
+      return c.json({ name, previousName, txHash, unlinkTxHash: await ens.unlink(previousName), error: null });
+    } catch (error) {
+      if (!(error instanceof EnsUnavailable)) throw error;
+      return c.json({ name, previousName, txHash, unlinkTxHash: null, error: error.message });
+    }
   });
 
   app.get('/names/:name/verify', async (c) => {

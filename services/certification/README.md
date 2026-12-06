@@ -157,9 +157,19 @@ name via the authenticated `POST /names` endpoint:
 
 The service checks EAS validity, the issuer address and accreditation, and name
 availability. It publishes the presentation address, `io.licensr.certificate`, and
-`io.licensr.issuer`. An optional supplied MCP or web endpoint is stored as a text
-record. Verify with `GET /names/relay.licensr.eth/verify` or open `/verify`.
+`io.licensr.issuer`. Names issued for a Base ERC-8004 agent also carry
+`io.licensr.agentId`. An optional supplied MCP or web endpoint is stored as a
+text record. Verify with `GET /names/relay.licensr.eth/verify` or open `/verify`.
 Wallet search still works for certificates issued without ENS names.
+
+The [`RESERVED_AGENT_LABELS`](src/ens.ts) list applies to automatic naming,
+`POST /names`, and rename destinations. Each entry is a single ENS label.
+
+`PUT /agents/:tokenId/name` accepts the current `previousName` and the new
+`name` with admin authentication. It checks both the name's ERC-8004 binding
+and the token's current owner before writing. For older names without an agent
+ID record, the service checks Licensr's certification feedback on Base. If the
+binding cannot be established, it returns `422 previous_name_mismatch`.
 
 If an Ethereum write times out, resolve the name before retrying. Revocation is
 read from EAS on verification and does not require an ENS write.

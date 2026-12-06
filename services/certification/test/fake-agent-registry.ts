@@ -38,6 +38,9 @@ export class FakeAgentRegistry implements AgentRegistry {
     this.feedback.set(uid, { tokenId, verifyUrl, revoked: false });
     return this.tx();
   }
+  async hasCertification(tokenId: bigint, uid: string, licensrAddress: string) {
+    return this.licensr.toLowerCase() === licensrAddress.toLowerCase() && this.feedback.get(uid)?.tokenId === tokenId;
+  }
   async revokeCertification(tokenId: bigint, uid: string) {
     const item = this.feedback.get(uid);
     if (!item || item.tokenId !== tokenId || item.revoked) return null;
