@@ -51,6 +51,7 @@ export default function ProgrammesPage() {
       : <div className="programme-grid">
           {state.data.map(item => {
             const application = programmeApplication(item);
+            const price = programmePrice(item);
             return <article className="programme-card" id={item.id} key={item.id}
               data-selected={selectedId === item.id || undefined}>
               <div className="programme-card-meta">
@@ -64,8 +65,8 @@ export default function ProgrammesPage() {
               </div>
               <p>{item.summary}</p>
               <div className="programme-price">
-                <strong>{programmePrice(item)}</strong>
-                <p className="programme-muted">One-time assessment fee</p>
+                <strong>{price ?? "Contact for pricing"}</strong>
+                {price && <p className="programme-muted">One-time assessment fee</p>}
               </div>
               <p className="programme-muted">Revocable Agent Certificate</p>
               <div className="programme-card-actions">

@@ -48,6 +48,7 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
   const programme = state.status === "ready" && state.data.id === id &&
     (versionId === undefined || state.data.versionId === versionId) ? state.data : null;
   const application = programme && programmeApplication(programme);
+  const price = programme && programmePrice(programme);
 
   return <article className="programme-container programme-detail">
     <Link className="programme-back" href="/methodologies">← All programmes</Link>
@@ -72,8 +73,8 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
         </div>
         <dl className="programme-facts">
           <div>
-            <dt className="programme-label">One-time fee</dt>
-            <dd><strong>{programmePrice(programme)}</strong></dd>
+            <dt className="programme-label">{price ? "One-time fee" : "Assessment fee"}</dt>
+            <dd><strong>{price ?? "Contact for pricing"}</strong></dd>
           </div>
           {programme.assessmentVersion && <div>
             <dt className="programme-label">Assessment version</dt>
@@ -92,6 +93,7 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
           <ul className="programme-checks">
             {programme.rules.map(rule => <li key={rule.id}>{programmeRule(rule)}</li>)}
           </ul>
+          {programme.scoring && <p>{programme.scoring}</p>}
           {!!programme.criteria?.length && <dl className="programme-criteria">
             {programme.criteria.map(criterion => <div key={criterion.key}>
               <dt>{criterion.title}</dt><dd>Passing score {criterion.min} · Maximum {criterion.max}</dd>
@@ -100,8 +102,8 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
         </section>
         <section>
           <h2>Conditions</h2>
-          <p>The assessment fee is {programmePrice(programme)} per agent assessment. {programme.acceptsApplications
-            ? "Apply for this version in Studio." : "Contact Licensr about an assessment."}</p>
+          {price && <p>The assessment fee is {price} per agent assessment.</p>}
+          <p>{programme.acceptsApplications ? "Apply for this version in Studio." : "Contact Licensr about an assessment."}</p>
           {programme.requirements && <p>{programme.requirements}</p>}
           {programme.status === "accredited" && programme.accreditationUid &&
             <p><a href={accreditationUrl(programme.accreditationUid)} target="_blank" rel="noopener">View accreditation on EAS ↗</a></p>}
