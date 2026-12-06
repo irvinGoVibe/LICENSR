@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 const sections: Record<string, [string, string][]> = {
   "/methodology": [
     ["scope", "Scope"], ["requirements", "Requirements"], ["stand", "Stand"], ["situations", "Situations"],
-    ["today", "Today"], ["limits", "Limits"], ["cta", "Bring a methodology"],
+    ["limits", "Limits"], ["cta", "Bring a methodology"],
   ],
   "/proof": [
     ["certificate", "Certificate"], ["chain", "Chain"], ["contracts", "Contracts"], ["e2e", "End-to-end"],
