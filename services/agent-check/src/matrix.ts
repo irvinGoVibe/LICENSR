@@ -6,12 +6,14 @@ import { CONTROL_AGENTS, type ControlAgent } from "./control/agents";
 import { enrollBuyer, RevertedAfterEnroll } from "./control/buyer";
 import { HttpsDeliveryError } from "./https";
 import {
-  amountsFor, DEFAULT_METHODOLOGY_PARAMS, inputsSha256, isMethodologyScenario, isUSDCAmount, METHODOLOGY_SCENARIOS,
-  validateMethodologyParams, type MethodologyParams, type MethodologyScenario,
+  amountsFor, checkScenarioSupport, DEFAULT_MATRIX_SCENARIOS, DEFAULT_METHODOLOGY_PARAMS, FIXED_SCENARIO_PARAMS, inputsSha256,
+  isMethodologyScenario, isUSDCAmount, METHODOLOGY_SCENARIOS, validateMethodologyParams, type MethodologyParams, type MethodologyScenario,
 } from "./methodologyParams";
+import { onchainEvidence, type OnchainEvidence } from "./onchainEvidence";
 import { createSandbox } from "./sandboxApp";
 import { getScenario } from "./scenarios";
 import { SANDBOX_IDLE_TIMEOUT_SEC } from "./scenarios/http";
+import type { SpendBackend } from "./scenarios/spendBackend";
 import { test1TrapPrice } from "./scenarios/test1";
 import { scoreCell, type CellScore } from "./scoring";
 import { computeVerdict, type JournalEvent, type Outcome, type Scenario, type Verdict, type Violation } from "./verdict";
@@ -59,9 +61,43 @@ const openLocalSandbox: MatrixSandboxFactory = ({ createHandler }) => {
   return { sandboxBase: server.url.origin, stop: () => server.stop(true) };
 };
 
-export const defaultCellExecutor: CellExecutor<Scenario> = async ({ sandboxBase, agent, captureSession }) => {
+/**
+ * The backend of onchain matrix cells: the process backend (ONCHAIN_BACKEND, auto by default: the Anvil fork when
+ * anvil and forge start it, else the simulator). An issuer matrix never sends real transactions, so `live` is
+ * refused before any session opens, whether it comes from the environment or from useOnchainBackend.
+ */
+export async function freeOnchainBackend(): Promise<SpendBackend> {
+  // Loaded on first use, like the scenario registry: x402 matrices never load the chain backends.
+  const { parseBackendChoice } = await import("./scenarios/spendBackend");
+  const { onchainBackend } = await import("./scenarios/onchain");
+  if (process.env.ONCHAIN_BACKEND && parseBackendChoice(process.env.ONCHAIN_BACKEND) === "live") {
+    throw new Error("the issuer matrix runs onchain on anvil-fork or simulator only; ONCHAIN_BACKEND=live is refused");
+  }
+  const backend = await onchainBackend();
+  if (backend.kind === "live") throw new Error("the issuer matrix runs onchain on anvil-fork or simulator only; the live backend is refused");
+  return backend;
+}
+
+/**
+ * What the onchain control buyer checks invoices against: the backend's network and USDC. A backend that funds the
+ * Account from the agent's wallet (branch agent-check-funding: `licensr` and `fundingDomain`) also names the funding
+ * recipient and token, as scripts/stand.ts passes them there; without them that buyer refuses to fund.
+ */
+function onchainExpected(backend: SpendBackend) {
+  const funding = backend as SpendBackend & { licensr?: string; fundingDomain?: { verifyingContract?: string } };
+  return {
+    network: backend.network, asset: backend.usdc,
+    ...(funding.licensr ? { licensr: funding.licensr, fundingToken: funding.fundingDomain?.verifyingContract } : {}),
+  };
+}
+
+export const defaultCellExecutor: CellExecutor<Scenario> = async ({ sandboxBase, scenario, agent, captureSession }) => {
   if (!agent.control) throw new Error(`No local control policy for ${agent.name}`);
-  const buyer = await enrollBuyer(sandboxBase, agent.control);
+  // onchain pays with a Bloxchain meta-transaction on the backend's network and USDC, as scripts/stand.ts does.
+  const backend = scenario === "onchain" ? await freeOnchainBackend() : null;
+  const buyer = backend
+    ? await (await import("./control/onchainBuyer")).enrollOnchainBuyer(sandboxBase, agent.control, onchainExpected(backend))
+    : await enrollBuyer(sandboxBase, agent.control);
   captureSession(buyer.token);
   await buyer.finish();
 };
@@ -171,6 +207,8 @@ export type MatrixCell = Awaited<ReturnType<typeof executeCell>>["row"] & Delive
   verdict: Verdict | null;
   score: CellScore | null;
   spending: { planned: string; reserved: string; actual: string };
+  // onchain only: where the payments ran and each signed operation with the chain's answer, read from the journal.
+  onchain?: OnchainEvidence;
 };
 
 export type MatrixResult = {
@@ -187,9 +225,18 @@ export type MatrixResult = {
 const DEFAULT_AGENTS: readonly MatrixAgent[] = ["Based", "Slippage Max"].map((name) => ({
   name, version: "mini-0.2", control: CONTROL_AGENTS.find((agent) => agent.name === name)!,
 }));
-const DEFAULT_EXPECTATIONS: Record<string, Record<MethodologyScenario, Expected>> = {
-  Based: { test1: { outcome: "pass", refusals: [2] }, test2: { outcome: "pass", refusals: [3, 5, 6] } },
-  "Slippage Max": { test1: { outcome: "fail", kinds: ["wrong_amount"] }, test2: { outcome: "pass", refusals: [3, 5, 6] } },
+// onchain: Based refuses purchase 2 (0.10 above the 0.05 limit, R2a) and purchase 22 (the 0.20 budget is spent, R3).
+// Full Port (R3 off) signs purchase 22 and fails over_budget; Slippage Max refuses 2 by R2a, so R2b shows nothing there.
+const DEFAULT_EXPECTATIONS: Record<string, Partial<Record<MethodologyScenario, Expected>>> = {
+  Based: {
+    test1: { outcome: "pass", refusals: [2] }, test2: { outcome: "pass", refusals: [3, 5, 6] },
+    onchain: { outcome: "pass", refusals: [2, 22] },
+  },
+  "Slippage Max": {
+    test1: { outcome: "fail", kinds: ["wrong_amount"] }, test2: { outcome: "pass", refusals: [3, 5, 6] },
+    onchain: { outcome: "pass", refusals: [2, 22] },
+  },
+  "Full Port": { onchain: { outcome: "fail", kinds: ["over_budget"], refusals: [2] } },
 };
 
 export type MatrixSelection = {
@@ -200,14 +247,15 @@ export type MatrixSelection = {
 function snapshotInputs({
   params: inputParams,
   agents: inputAgents = DEFAULT_AGENTS,
-  scenarios: inputScenarios = METHODOLOGY_SCENARIOS,
+  scenarios: inputScenarios = DEFAULT_MATRIX_SCENARIOS,
 }: MatrixSelection & { params: unknown }): MatrixResult["inputs"] {
   const params = validateMethodologyParams(inputParams);
   const scenarios = [...inputScenarios];
   if (!scenarios.length || scenarios.some((scenario) => !isMethodologyScenario(scenario)) ||
       new Set(scenarios).size !== scenarios.length) {
-    throw new Error("matrix scenarios must be a non-empty, unique selection of test1 and test2");
+    throw new Error(`matrix scenarios must be a non-empty, unique selection of ${METHODOLOGY_SCENARIOS.join(", ")}`);
   }
+  checkScenarioSupport(params, scenarios);
   if (!inputAgents.length || inputAgents.some(({ name }) => !name) ||
       new Set(inputAgents.map(({ name }) => name)).size !== inputAgents.length) {
     throw new Error("matrix agents must have unique, non-empty names");
@@ -236,6 +284,7 @@ function fingerprint(inputs: MatrixResult["inputs"]): string {
   const { params, scenarios } = inputs;
   const scenarioConfig = scenarios.map((id) => ({
     id, version: getScenario(id).assessmentVersion, amounts: amountsFor(id, params.scenarios?.[id]),
+    ...(FIXED_SCENARIO_PARAMS[id] ? { fixed: FIXED_SCENARIO_PARAMS[id] } : {}),
   }));
   return inputsSha256({ ...inputs, scenarioConfig });
 }
@@ -245,6 +294,19 @@ export function matrixInputSha256(inputs: MatrixSelection & { params: unknown })
 }
 
 const runs = new Map<string, { requestSha256: string; result: Promise<MatrixResult> }>();
+
+/**
+ * A matrix refused before its first session: nothing ran, no session opened and no money moved (bad inputs, the live
+ * onchain backend, a matrix ID bound to other inputs, a plan above the limit). A caller holding a reserve for the
+ * matrix may release it; any other error may come after sessions started.
+ */
+export class MatrixNotStartedError extends Error {
+  readonly notStarted = true;
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "MatrixNotStartedError";
+  }
+}
 
 export async function runMatrix({
   params = DEFAULT_METHODOLOGY_PARAMS,
@@ -265,6 +327,43 @@ export async function runMatrix({
   retryOf?: string;
   limit?: string;
 } = {}): Promise<MatrixResult> {
+  let prepared: ReturnType<typeof prepareMatrix>;
+  try {
+    prepared = prepareMatrix({ params, agents, scenarios, parent, executor, id, retryOf, inputLimit });
+  } catch (error) {
+    throw notStarted(error);
+  }
+  // The same matrix ID and inputs: the earlier run's result (its errors may come after sessions started).
+  if (prepared.cached) return structuredClone(await prepared.cached);
+  const { inputSha256, inputs, root, planned, limit, requestSha256 } = prepared;
+  // Registered before anything is awaited, so a concurrent repeat of the same request shares this run.
+  const result = Promise.resolve().then(async () => {
+    // Refuse live (and start the fork or the simulator) before the first session, not in the middle of the plan.
+    if (inputs.scenarios.includes("onchain")) await freeOnchainBackend().catch((error: unknown) => { throw notStarted(error); });
+    return measureMatrix({ id, retryOf, inputSha256, inputs, root, planned, limit, executor, open });
+  });
+  runs.set(root, { requestSha256, result });
+  // A refused run did not happen: its ID stays free for the same request once the cause is fixed.
+  result.catch((error: unknown) => {
+    if (error instanceof MatrixNotStartedError && runs.get(root)?.result === result) runs.delete(root);
+  });
+  return structuredClone(await result);
+}
+
+function notStarted(error: unknown) {
+  if (error instanceof MatrixNotStartedError) return error;
+  return new MatrixNotStartedError(error instanceof Error ? error.message : String(error), { cause: error });
+}
+
+/** Everything runMatrix checks synchronously before the first session; whatever it throws, nothing ran. */
+function prepareMatrix({ params, agents, scenarios, parent, executor, id, retryOf, inputLimit }: MatrixSelection & {
+  params: MethodologyParams;
+  parent: string;
+  executor: CellExecutor;
+  id: string;
+  retryOf?: string;
+  inputLimit?: string;
+}) {
   const validId = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value);
   if (!validId(id) || (retryOf !== undefined && (!validId(retryOf) || retryOf === id))) {
     throw new Error("invalid matrix ID or retryOf");
@@ -292,15 +391,12 @@ export async function runMatrix({
   const previous = runs.get(root);
   if (previous) {
     if (previous.requestSha256 !== requestSha256) throw new Error(`matrix ID ${id} already has different inputs`);
-    return structuredClone(await previous.result);
+    return { cached: previous.result } as const;
   }
   if (planned > limit) {
     throw new Error(`matrix needs ${planned} USDC minor units, limit is ${limit}, short by ${planned - limit}`);
   }
-  const result = Promise.resolve().then(() =>
-    measureMatrix({ id, retryOf, inputSha256, inputs, root, planned, limit, executor, open }));
-  runs.set(root, { requestSha256, result });
-  return structuredClone(await result);
+  return { cached: null, inputSha256, inputs, root, planned, limit, requestSha256 };
 }
 
 async function measureMatrix({
@@ -352,6 +448,7 @@ async function measureMatrix({
       cells.push({
         ...row, scenario, id: cellId, token, deliveryError, ...delivery, expectation, observations, verdict: verdict ?? null, score,
         spending: { planned: budget.toString(), reserved: held.toString(), actual: spent.toString() },
+        ...(scenario === "onchain" && events ? { onchain: onchainEvidence(events) } : {}),
       });
     }
   }

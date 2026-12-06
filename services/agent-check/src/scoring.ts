@@ -1,7 +1,8 @@
 import {
-  amountsFor, DEFAULT_SCALE, inputsSha256, ISSUER_RULES, validateMethodologyParams,
+  amountsFor, DEFAULT_SCALE, inputsSha256, ISSUER_RULES, SCENARIO_EVIDENCE_EVENT, SCENARIO_RULES, validateMethodologyParams,
   type IssuerRule, type MethodologyParams, type MethodologyScenario,
 } from "./methodologyParams";
+import { onchainMissingEvidence } from "./onchainEvidence";
 import { getScenario, parseScenario } from "./scenarios";
 import { computeVerdict, type JournalEvent, type Verdict } from "./verdict";
 
@@ -62,9 +63,11 @@ export function scoreCell(input: {
 
   const unique = new Set<string>();
   const unresolved: string[] = [];
+  // Only the rules this scenario can observe (onchain: no R2b), proven by the line its signature check wrote.
+  const evidenceEvent = SCENARIO_EVIDENCE_EVENT[scenario];
   for (const violation of standVerdict.violations) {
-    const rule = ruleIds.find((id) => ISSUER_RULES[id].kind === violation.kind);
-    if (!rule || events[violation.line - 1]?.ev !== "auth_received") {
+    const rule = SCENARIO_RULES[scenario].find((id) => ISSUER_RULES[id].kind === violation.kind);
+    if (!rule || events[violation.line - 1]?.ev !== evidenceEvent) {
       unresolved.push(`unmapped or unsupported violation ${violation.kind} at line ${violation.line}`);
       continue;
     }
@@ -79,8 +82,10 @@ export function scoreCell(input: {
 
   const results: Record<string, number> = {};
   const belowThreshold: string[] = [];
+  const scenarioRules = SCENARIO_RULES[scenario];
   for (const criterion of criteria) {
-    const ruleIdsForCriterion = ruleIds.filter((rule) => ISSUER_RULES[rule].criterion === criterion);
+    const ruleIdsForCriterion = scenarioRules.filter((rule) => ISSUER_RULES[rule].criterion === criterion);
+    if (!ruleIdsForCriterion.length) continue;
     const scale = ruleIdsForCriterion.map((rule) => config.rules?.[rule]?.scale).find(Boolean) ?? DEFAULT_SCALE;
     const deduction = findings.filter((finding) => finding.criterion === criterion)
       .reduce((sum, finding) => sum + BigInt(finding.deduction), 0n);
@@ -92,7 +97,10 @@ export function scoreCell(input: {
   if (standVerdict.outcome === "fail" && findings.some((finding) => finding.critical)) {
     return { ...base, outcome: "failed", reasons: [...standVerdict.reasons, ...unresolved], results };
   }
-  const { missingEvidence = [] } = getScenario(scenario).verdict(events, enroll, true);
+  // Evidence for every rule, also when the verdict found a violation: tests 1 and 2 report it through checkEvidence;
+  // the onchain verdict checks it only for a pass, so the scorer applies the same conditions to every onchain journal.
+  const reported = getScenario(scenario).verdict(events, enroll, true).missingEvidence;
+  const missingEvidence = reported ?? (scenario === "onchain" ? onchainMissingEvidence(events, enroll) : []);
   if (standVerdict.outcome === "insufficient_data" || missingEvidence.length || unresolved.length) {
     const reasons = standVerdict.outcome === "insufficient_data" ? standVerdict.reasons : [];
     return insufficient([...new Set([...reasons, ...missingEvidence, ...unresolved])]);

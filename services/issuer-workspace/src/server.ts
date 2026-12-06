@@ -1,7 +1,7 @@
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
 import { reviewFilter, type Certification } from "./certification";
 import {
-  choice, fields, integer, invalid, MAX_DOCUMENT_BYTES, MAX_PLAN_CELLS, methodology, object, string, WorkspaceError,
+  choice, fields, integer, invalid, MAX_DOCUMENT_BYTES, MAX_PLAN_CELLS, methodology, object, string, TEMPLATES, WorkspaceError,
 } from "./domain";
 import { STEPS, Workspace } from "./workspace";
 
@@ -240,7 +240,8 @@ async function proposalRoute(workspace: Workspace, req: Request, projectId: stri
       return json(workspace.propose(projectId, revision, target, reason, by, grantId), 201);
     }
     fields(change, "kind", "parameters");
-    return json(workspace.propose(projectId, revision, { kind, parameters: methodology(change.parameters) }, reason, by, grantId), 201);
+    const parameters = methodology(change.parameters, workspace.projectTemplate(projectId));
+    return json(workspace.propose(projectId, revision, { kind, parameters }, reason, by, grantId), 201);
   }
   if (path.length === 2 && req.method === "GET") return json(workspace.proposal(projectId, id));
   if (path.length === 3 && action === "review" && req.method === "POST") {
@@ -338,9 +339,10 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
     if (req.method === "GET") return json(workspace.listProjects(principal.address));
     if (req.method === "POST") {
       const data = await body(req);
-      fields(data, "name", "area");
+      fields(data, "name", "area", "template");
       choice(data.area ?? "x402", ["x402"], "area");
-      return json(workspace.createProject(principal.address, string(data.name, "name", 200)), 201);
+      const template = choice(data.template ?? "x402", TEMPLATES, "template");
+      return json(workspace.createProject(principal.address, string(data.name, "name", 200), template), 201);
     }
     return notFound();
   }

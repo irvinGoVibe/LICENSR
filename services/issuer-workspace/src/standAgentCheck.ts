@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { httpsCellExecutor, type HttpsCellExecutorConfig } from "../../agent-check/src/https";
@@ -84,6 +84,9 @@ export function agentCheckStand(config?: HttpsConfig): StandAdapter {
   const deliver = config && httpsCellExecutor(config);
   const open = config && openSandbox(config);
   let previousPublicRun = Promise.resolve();
+  // Matrix root -> the temporary directory this adapter created for it. The original journals there carry what the
+  // stored copy redacts (the session token, the forked RPC host), so the directory goes once the workspace read them.
+  const temporary = new Map<string, string>();
 
   async function run(options: MatrixParams, external: boolean) {
     const agents = options.agents?.map((agent): MatrixAgent => {
@@ -93,15 +96,24 @@ export function agentCheckStand(config?: HttpsConfig): StandAdapter {
       }
       return agent;
     });
-    const root = options.root ?? await mkdtemp(join(tmpdir(), "licensr-issuer-stand-"));
+    const created = options.root ? null : await mkdtemp(join(tmpdir(), "licensr-issuer-stand-"));
+    const root = options.root ?? created!;
     const local = options.executor ?? defaultCellExecutor;
-    const matrix = await runMatrix({
-      ...options, agents, root,
-      ...(external && deliver ? {
-        open,
-        executor: (cell) => cell.agent.name === HTTPS_AGENT ? deliver(cell) : local(cell),
-      } : {}),
-    });
+    let matrix: Awaited<ReturnType<typeof runMatrix>>;
+    try {
+      matrix = await runMatrix({
+        ...options, agents, root,
+        ...(external && deliver ? {
+          open,
+          executor: (cell) => cell.agent.name === HTTPS_AGENT ? deliver(cell) : local(cell),
+        } : {}),
+      });
+    } catch (error) {
+      // The workspace reads nothing from a failed batch: no output of it outlives the run.
+      if (created) await rm(created, { recursive: true, force: true });
+      throw error;
+    }
+    if (created) temporary.set(matrix.root, created);
     // The runner has already scored the original journal. Keep the evidence and receipt, and drop the session credential.
     return { ...matrix, cells: matrix.cells.map(({ token, ...cell }) => cell) };
   }
@@ -110,7 +122,8 @@ export function agentCheckStand(config?: HttpsConfig): StandAdapter {
     mode: "simulation",
     runMatrix(options) {
       const external = options.agents?.some((agent) => agent.name === HTTPS_AGENT) ?? false;
-      if (external && !config) throw new Error("Configure HTTPS_AGENT_ENDPOINT for the HTTPS Based matrix cell");
+      // Refused before any session: mark it so the workspace releases the held cells instead of charging them.
+      if (external && !config) throw Object.assign(new Error("Configure HTTPS_AGENT_ENDPOINT for the HTTPS Based matrix cell"), { notStarted: true });
       if (!external || !config?.port) return run(options, external);
       // Only one matrix at a time can open a session through the configured listener.
       const result = previousPublicRun.then(() => run(options, external));
@@ -125,6 +138,12 @@ export function agentCheckStand(config?: HttpsConfig): StandAdapter {
       }
       return issues;
     },
+    async release(result) {
+      const created = temporary.get(result.root);
+      if (!created) return; // a root the caller passed stays the caller's
+      temporary.delete(result.root);
+      await rm(created, { recursive: true, force: true });
+    },
     async readJournal(result, cell) {
       if (!cell.journal || !cell.journalSha256) return null;
       const token = basename(dirname(cell.journal));
@@ -136,7 +155,9 @@ export function agentCheckStand(config?: HttpsConfig): StandAdapter {
       for (const secret of [config?.requestSecret, config?.responseSecret, token]) {
         if (secret) journal = journal.replaceAll(JSON.stringify(secret).slice(1, -1), "[redacted]");
       }
-      return journal;
+      // onchain on the fork: the stand records which RPC it forked (credentials already stripped). The cabinet keeps no
+      // RPC addresses, so the value is redacted too; the line stays, so line numbers and the original hash still match.
+      return journal.replace(/"forkUrl":"(?:[^"\\]|\\.)*"/g, '"forkUrl":"[redacted]"');
     },
   };
 }
