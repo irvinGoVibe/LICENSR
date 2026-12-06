@@ -416,8 +416,9 @@ main .section.home-hero{padding-top:40px}
 .onchain__figure:first-child{padding-left:0;border-left:0}
 .onchain__figure dd{margin:0;order:-1}
 .onchain__figure .stat__num{font-size:clamp(48px,5vw,72px)}
-.onchain__note{margin:32px 0 0;max-width:64ch;color:var(--ink-2)}
-.onchain__nowrap{white-space:nowrap}
+.onchain__figure--presentations .stat__num{min-height:clamp(48px,5vw,72px);align-content:end;font-size:clamp(26px,4vw,52px);white-space:normal;overflow-wrap:anywhere}
+.onchain__status,.onchain__presentation-note{font:400 13px/1.4 var(--font-mono);color:var(--ink-2)}
+.onchain__presentation-note{display:block;margin-top:4px;letter-spacing:normal;text-transform:none}
 .onchain__feed{list-style:none;margin:48px 0 0;padding:0;border-top:1px solid var(--line-strong)}
 .onchain__row{display:grid;grid-template-columns:minmax(0,1fr) 96px 132px 200px max-content;align-items:center;gap:8px 24px;padding:16px 0;border-bottom:1px solid var(--line)}
 .onchain__action{font-weight:600;min-width:0}

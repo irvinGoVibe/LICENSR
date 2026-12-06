@@ -377,6 +377,15 @@ Stats, `502 indexer_unavailable`.
   `200 { "status": "published", epochId, batchUid, root, leaf, proof, dataUri }`.
   Принятая, но ещё не опубликованная квитанция: `200 { "status": "pending" }`.
 
+### `GET /receipts/presentations` — публичный
+
+- **[presentation-total]** `200 { "presented": 123 }` — накопительное число
+  квитанций `presented` по всем сертификатам в подтверждённых пакетах `Receipt Batch`
+  на Base. Сервис суммирует счётчики из сохранённых метаданных этих эпох.
+  Квитанции в ожидании публикации и квитанции `completed` и `failed` в число
+  не входят. Если подтверждённых пакетов ещё нет, ответ содержит `presented: 0`.
+  Если сервис квитанций выключен или хранилище недоступно, ответ `503`.
+
 ### `GET /internal/receipts/epoch`, `GET /internal/receipts/stats` — cron
 
 - **[receipts-cron]** Требуют `Authorization: Bearer <CRON_SECRET>`; в отличие от
