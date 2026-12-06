@@ -1,3 +1,4 @@
+import { applicationTarget, builtinWorkflows, children, dashboard, submitAgent } from "./studioDashboard";
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
 import { reviewFilter, type Certification } from "./certification";
 import {
@@ -5,6 +6,7 @@ import {
   TEMPLATE_RULES, TEMPLATE_SCENARIOS, TEMPLATES, WorkspaceError,
 } from "./domain";
 import { STEPS, Workspace } from "./workspace";
+import { WorkflowControls } from "./workflowControls";
 
 const JSON_LIMIT = 256_000;
 export const DOCUMENT_JSON_LIMIT = MAX_DOCUMENT_BYTES + JSON_LIMIT;
@@ -301,8 +303,12 @@ async function projectAction(
   if (resource === "runs") {
     if (path.length === 1 && method === "GET") return json(workspace.runs(projectId));
     if (path.length === 2 && method === "GET") return json(workspace.run(projectId, action));
-    if (path.length === 3 && detail === "reconcile" && method === "POST") return json(workspace.reconcileRun(projectId, action));
+    if (path.length === 3 && detail === "reconcile" && method === "POST") {
+      workspace.requireApproved(principal.address);
+      return json(workspace.reconcileRun(projectId, action));
+    }
     if (path.length === 1 && method === "POST") {
+      workspace.requireApproved(principal.address);
       const key = string(req.headers.get("Idempotency-Key"), "Idempotency-Key", 200);
       const data = await body(req);
       fields(data, "revision", "budgetMicros", "cells", "retryOf");
@@ -322,6 +328,7 @@ async function projectAction(
       return json(await workspace.preparePackage(projectId, integer(data.revision, "revision", 1)));
     }
     if (path.length === 2 && action === "submit" && method === "POST") {
+      workspace.requireApproved(principal.address);
       const data = await body(req);
       fields(data, "digest");
       return json(workspace.submitPackage(projectId, string(data.digest, "digest", 64)));
@@ -400,6 +407,20 @@ function publicMethodologies(workspace: Workspace, req: Request, path: string[],
 async function studioRoute(workspace: Workspace, req: Request, url: URL, path: string[], principal: IssuerPrincipal, siteUrl: string, certification?: Certification) {
   const [studio, projects, projectId, ...action] = path;
   if (studio !== "studio" || projects !== "projects") return notFound();
+  if (projectId === "dashboard" && !action.length && req.method === "GET") {
+    requireHuman(principal);
+    return json(dashboard(workspace, principal.address, certification));
+  }
+  if (projectId === "intake" && action.length === 1) {
+    requireHuman(principal);
+    const cert = requireCertification(certification);
+    if (req.method === "GET") {
+      const { uid, revision, template } = applicationTarget(workspace, cert, action[0]);
+      return json({ uid, revision, template });
+    }
+    if (req.method === "POST") return json(submitAgent(workspace, cert, action[0], principal.address, await body(req)));
+    return notFound();
+  }
   if (!projectId) {
     requireHuman(principal);
     if (req.method === "GET") return json(workspace.listProjects(principal.address));
@@ -417,7 +438,14 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
   else if (req.method === "POST" && action.length === 1 && action[0] === "check_step") requireScope(principal, projectId, "project:check");
   else if (req.method === "POST" && action.length === 1 && action[0] === "proposals") requireScope(principal, projectId, "project:propose");
   else requireHuman(principal);
+  if (principal.kind === "mcp") workspace.requireApproved(principal.address);
   const project = workspace.requireProject(principal.address, projectId);
+  if (action[0] === "children" && action.length === 2 && req.method === "GET") {
+    requireHuman(principal);
+    const review = requireCertification(certification).projectReviews(projectId).find(r => r.masterUid === action[1]);
+    if (!review?.masterUid) return notFound();
+    return json(await children(principal.address, review.masterUid, url.searchParams.get("after")));
+  }
   if (!action.length && req.method === "GET") return json({ ...project, step: workspace.getStep(projectId) });
   if (action[0] === "listing") return listingRoute(workspace, req, projectId, action, siteUrl, certification);
   return projectAction(workspace, projectId, action, req, url, principal, certification);
@@ -426,6 +454,7 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
 /** `certification` enables package accreditation and Master Certificate issuance; without it those routes return 503. */
 export function createApp(workspace: Workspace, options: AuthOptions = {}, certification?: Certification, siteUrl = "") {
   siteUrl = siteUrl.trim().replace(/\/+$/, "");
+  const workflowControls = new WorkflowControls(workspace);
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname.split("/").slice(1);
@@ -439,7 +468,23 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}, certi
         return await adminRoute(workspace, req, url, path, adminId, certification);
       }
       if (path[0] !== "issuer" && path[0] !== "studio") return notFound();
+      if (url.pathname === "/studio/projects/workflows" && req.method === "GET") return json(await builtinWorkflows());
       const principal = await requireIssuer(req, options);
+      if (path.length === 5 && path[0] === "studio" && path[1] === "projects" && path[2] === "workflows" && path[4] === "control-run") {
+        requireHuman(principal);
+        const template = choice(path[3], TEMPLATES, "template");
+        if (req.method === "GET") {
+          const report = workflowControls.latest(principal.address, template);
+          if (!url.searchParams.has("download")) return json(report);
+          if (!report) return notFound();
+          return Response.json(report, { headers: {
+            "Cache-Control": "no-store",
+            "Content-Disposition": `attachment; filename="${template}-control-report-${report.id}.json"`,
+          } });
+        }
+        if (req.method === "POST") return json(await workflowControls.run(principal.address, template));
+        return notFound();
+      }
       if (path[0] === "issuer") {
         requireHuman(principal);
         return await issuerRoute(workspace, req, principal.address, path);

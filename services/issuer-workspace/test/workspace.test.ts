@@ -387,13 +387,15 @@ describe("matrix accounting", () => {
 });
 
 describe("authorization and digest", () => {
-  test("a non-approved issuer sees only own profile and application", async () => {
+  test("approval never grants access to other wallets' projects or the admin queue", async () => {
     const { workspace } = setup();
     const id = createProject(workspace);
     const request = api(workspace);
     expect((await request("/issuer", "GET", undefined, "other-test")).status).toBe(200);
-    expect((await request("/studio/projects", "GET", undefined, "other-test")).status).toBe(403);
-    expect((await request(base(id), "GET", undefined, "other-test")).status).toBe(403);
+    const projects = await request("/studio/projects", "GET", undefined, "other-test");
+    expect(projects.status).toBe(200);
+    expect(await projects.json()).toEqual([]);
+    expect((await request(base(id), "GET", undefined, "other-test")).status).toBe(404);
     expect((await request("/admin/applications", "GET", undefined, "other-test")).status).toBe(401);
     expect((await request("/admin/applications", "GET", undefined, "admin-test-token")).status).toBe(200);
     approve(workspace, otherIssuer);

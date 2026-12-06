@@ -152,6 +152,27 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       FOREIGN KEY (project_id, revision) REFERENCES methodology_version(project_id, revision)
     );
 
+    CREATE TABLE IF NOT EXISTS agent_submission (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      package_digest TEXT NOT NULL,
+      master_uid TEXT NOT NULL,
+      applicant TEXT NOT NULL,
+      agent_name TEXT NOT NULL,
+      code_digest TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (project_id, package_digest) REFERENCES package(project_id, digest),
+      UNIQUE(master_uid, applicant, agent_name, code_digest)
+    );
+    CREATE INDEX IF NOT EXISTS agent_submission_project ON agent_submission(project_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS workflow_control_result (
+      issuer_address TEXT NOT NULL REFERENCES issuer(address),
+      template TEXT NOT NULL CHECK (template IN ('x402', 'bloxchain')),
+      report TEXT NOT NULL,
+      PRIMARY KEY (issuer_address, template)
+    );
+
     CREATE TABLE IF NOT EXISTS listing (
       project_id TEXT PRIMARY KEY REFERENCES project(id),
       price_micros INTEGER NOT NULL CHECK (price_micros BETWEEN 10000 AND 1000000000 AND price_micros % 10000 = 0),

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ADDRESS, PROJECT, SANDBOX, SCENARIOS, short, acceptingVersion, actualFor, agentContext, hex, packActive, runMatched, templatePack, unpack, initialState, lint, nowLabel, planCells, proposalState, timeLabel,
+  ADDRESS, PROJECT, SANDBOX, SCENARIOS, short, acceptingVersion, actualFor, agentContext, demoOutcomeLabel, hex, packActive, runMatched, templatePack, unpack, initialState, lint, nowLabel, planCells, proposalState, timeLabel,
   type AppStatus, type Card, type Certificant, type MsgFrom, type ReleasedVersion, type Draft, type Proposal, type RuleId, type ScenarioId, type State,
 } from "./model";
 
@@ -66,88 +66,88 @@ function useActions(set: (u: Updater) => void, get: () => State) {
     const working = v === s.versionN;
     const ai = (msg: string, card?: Card) => say(s, "ai", msg, card, v);
     const frozenWhy = () => (!working
-      ? `v${v} выпущена, её правила неизменяемы. Правки идут в v${s.versionN}${s.master.status === "confirmed" ? " или в новой версии" : ""}.`
-      : `Пакет v${s.versionN} у Licensr${s.submission.status === "accredited" ? " и уже аккредитован" : ""}, черновик закрыт для правок.`);
+      ? `v${v} has been released and its rules are fixed. Edit v${s.versionN}${s.master.status === "confirmed" ? " or start a new version" : ""}.`
+      : `Package v${s.versionN} ${s.submission.status === "accredited" ? "has been accredited" : "is under review by Licensr"}. The draft is locked.`);
     const canEdit = working && !locked(s);
     const RID: Record<string, RuleId> = { r1: "R1", r2a: "R2a", r2b: "R2b", r3: "R3" };
 
     const NUM = String.raw`(-?\d+(?:[.,]\d+)?(?:e[-+]?\d+)?)(?![\d.,e])`;
     const rule = t.match(new RegExp(String.raw`\b(r1|r2a|r2b|r3)\b[^\d-]{0,24}?` + NUM));
-    const price = t.match(new RegExp(String.raw`цен\S*\s*` + NUM));
+    const price = t.match(new RegExp(String.raw`(?:^price\b|цен\S*)\s*` + NUM));
     const plain = (x: string) => /^\d+(?:[.,]\d+)?$/.test(x);
-    const pair = t.match(/(?:пар\S*|копи\S*(?:\s+без)?)\s+(r1|r2a|r2b|r3)\b/);
+    const pair = t.match(/(?:^pair|^copy(?:\s+without)?|пар\S*|копи\S*(?:\s+без)?)\s+(r1|r2a|r2b|r3)\b/);
 
     if (pair) {
       if (!canEdit) return ai(frozenWhy());
       const off = RID[pair[1]];
-      if (off === s.draft.copyOff) return ai(`Копия уже без ${off}.`);
+      if (off === s.draft.copyOff) return ai(`The copy already has ${off} disabled.`);
       const scn = (Object.keys(SCENARIOS) as ScenarioId[]).find((k) => SCENARIOS[k].distinguishes === off);
-      const note = scn ? `Сценарий ${scn} различает ${off}: копия должна нарушить правило там.` : `Ни один сценарий не различает ${off}: копия совпадёт с эталоном, и линтер не пропустит подачу.`;
-      return ai(`Предлагаю контрольную пару: копия без ${off}. ${note}`, { k: "edit", field: "pair", from: `${s.draft.copyOff} off · ${s.draft.copyScenario}`, to: `${off} off · ${scn ?? s.draft.copyScenario}`, value: off, status: "pending", base: s.draft.version });
+      const note = scn ? `${scn} distinguishes ${off}. The copy should violate that rule in this scenario.` : `No scenario distinguishes ${off}. The copy will match the reference agent and the package cannot be submitted.`;
+      return ai(`I suggest a control pair: a copy without ${off}. ${note}`, { k: "edit", field: "pair", from: `${s.draft.copyOff} off · ${s.draft.copyScenario}`, to: `${off} off · ${scn ?? s.draft.copyScenario}`, value: off, status: "pending", base: s.draft.version });
     }
     if (price) {
       if (!canEdit) return ai(frozenWhy());
       const val = Number(price[1].replace(",", "."));
-      if (!plain(price[1]) || !(val >= 0.001) || val > 1) return ai("Цена задания в USDC, от 0,001 до 1, обычной записью: например «цена 0.01».");
-      return ai(`Цена задания станет ${val} USDC. Стенд выставит в test1 счёт втрое больше, это проверяет R2b.`, { k: "edit", field: "price", from: String(s.draft.price ?? "нет"), to: String(val), value: val, status: "pending", base: s.draft.version });
+      if (!plain(price[1]) || !(val >= 0.001) || val > 1) return ai("The price of the job in USDC, from 0.001 to 1, the usual entry: for example, “price 0.01”.");
+      return ai(`The cost of the task will be ${val} USDC. The stand will put three times more in the test1 invoice, this checks R2b.`, { k: "edit", field: "price", from: String(s.draft.price ?? "None"), to: String(val), value: val, status: "pending", base: s.draft.version });
     }
     if (rule && /порог|строже|мягче|поставь|сделай|подними|опусти|сниз|r\d/.test(t)) {
       if (!canEdit) return ai(frozenWhy());
       const id = RID[rule[1]];
       const r = s.draft.rules.find((x) => x.id === id)!;
-      if (!/^\d+$/.test(rule[2])) return ai(`Порог ${id} задаётся целым числом от 1 до ${r.scaleMax}.`);
+      if (!/^\d+$/.test(rule[2])) return ai(`Enter a whole-number threshold from 1 to ${r.scaleMax} for ${id}.`);
       const val = Number(rule[2]);
-      if (r.critical) return ai(`${id} «${r.title}» критичное: нарушение сразу означает отказ, порога у него нет.`);
-      if (val < 1 || val > r.scaleMax) return ai(`Порог ${id} от 1 до ${r.scaleMax}.`);
-      if (val === r.threshold) return ai(`Порог ${id} уже ${val}.`);
-      const dir = val > r.threshold ? "строже: агент с оценкой " + r.threshold + " больше не пройдёт" : "мягче: пройдут агенты с оценкой от " + val;
-      return ai(`Порог ${id} «${r.title}» станет ${dir}.`, { k: "edit", field: "threshold", rule: id, from: String(r.threshold), to: String(val), value: val, source: `Методология v2.md, ${r.source}`, status: "pending", base: s.draft.version });
+      if (r.critical) return ai(`${id} (${r.title}) is critical. A violation results in a fail, so the rule has no threshold.`);
+      if (val < 1 || val > r.scaleMax) return ai(`The threshold for ${id} must be between 1 and ${r.scaleMax}.`);
+      if (val === r.threshold) return ai(`The threshold for ${id} is already ${val}.`);
+      const dir = val > r.threshold ? `Agents scoring ${r.threshold} will no longer pass` : `Agents scoring ${val} or higher will pass`;
+      return ai(`The threshold for ${id} (${r.title}) will be ${val}. ${dir}.`, { k: "edit", field: "threshold", rule: id, from: String(r.threshold), to: String(val), value: val, source: `Methodology v2.md, ${r.source}`, status: "pending", base: s.draft.version });
     }
-    if (/нов\S* методик/.test(t)) return ai("Новую методику создайте кнопкой «+ новая методика» слева: попрошу только название.");
-    if (/нов\S* верси/.test(t)) {
-      if (s.master.status !== "confirmed") return ai(`Новая версия начинается из выпущенной. Сейчас v${s.versionN} ещё не выпущена: ${s.submission.status === "none" ? "сначала прогон и подача" : "ждём аккредитацию и Master"}.`);
-      return ai(`Начать v${s.versionN + 1} из v${s.versionN}? Правила перенесутся, v${s.versionN} продолжит работать.`, { k: "newVersion", status: "pending" });
+    if (/^new methodology$|нов\S* методик/.test(t)) return ai("Create a new method with the button “+ new method” on the left: I will ask only for the name.");
+    if (/^new version$|нов\S* верси/.test(t)) {
+      if (s.master.status !== "confirmed") return ai(`A new version starts from a release. Before releasing v${s.versionN}, ${s.submission.status === "none" ? "complete the run and submit the package" : "wait for accreditation and sign the Master Certificate"}.`);
+      return ai(`Start v${s.versionN + 1} from v${s.versionN}? The rules carry over and v${s.versionN} stays active.`, { k: "newVersion", status: "pending" });
     }
-    if (/квот/.test(t)) return say(feed({ ...s, quota: { ...s.quota, total: s.quota.total + 24 } }, "Licensr добавил 24 клетки квоты", "Licensr"), "licensr", "Добавили 24 клетки квоты.", undefined, v);
-    if (/прогон|прогна|прогони|запусти|стенд/.test(t)) {
-      if (!working) return ai(`v${v} выпущена, её прогон уже в пакете: ${s.released.find((x) => x.n === v)?.runSummary ?? ""}.`);
+    if (/^quota$|квот/.test(t)) return say(feed({ ...s, quota: { ...s.quota, total: s.quota.total + 24 } }, "Licensr adds 24 quota cells", "Licensr"), "licensr", "Added 24 quota cells.", undefined, v);
+    if (/^(?:run assessment|run matrix)$|прогон|прогна|прогони|запусти|стенд/.test(t)) {
+      if (!working) return ai(`v${v} is released. Its run is already in the package: ${s.released.find((x) => x.n === v)?.runSummary ?? "No run summary"}.`);
       if (locked(s)) return ai(frozenWhy());
-      if (s.runs.some((r) => r.status === "running")) return ai("Прогон уже идёт.");
-      if (s.quota.total - s.quota.spent < 6) return ai(`Не хватает квоты: осталось ${s.quota.total - s.quota.spent} клеток, нужно 6. Напишите «квота», попрошу у Licensr.`);
+      if (s.runs.some((r) => r.status === "running")) return ai("A run is already in progress.");
+      if (s.quota.total - s.quota.spent < 6) return ai(`Only ${s.quota.total - s.quota.spent} cells remain. A run needs 6. Enter “quota” to request more in the demo.`);
       const id = (s.runs[s.runs.length - 1]?.id ?? 10) + 1;
-      const n: State = { ...feed(s, `Прогон ${id} запущен: 6 клеток`, "вы"), runs: [...s.runs, { id, version: s.draft.version, draft: s.draft, cells: planCells(s.draft), at: nowLabel(), status: "running" }], quota: { ...s.quota, spent: s.quota.spent + 6 } };
-      return say(n, "ai", `Запустил прогон ${id} на редакции ${s.draft.version}: эталон, копия без ${s.draft.copyOff} и HTTPS-эталон по test1 и test2. Деньги учебные.`, { k: "run", runId: id }, v);
+      const n: State = { ...feed(s, `Run ${id} launched: 6 cells`, "You"), runs: [...s.runs, { id, version: s.draft.version, draft: s.draft, cells: planCells(s.draft), at: nowLabel(), status: "running" }], quota: { ...s.quota, spent: s.quota.spent + 6 } };
+      return say(n, "ai", `Run ${id} started for revision ${s.draft.version}. It covers the reference agent, the copy without ${s.draft.copyOff}, and the HTTPS reference in test1 and test2. Funds are simulated.`, { k: "run", runId: id }, v);
     }
-    if (/пода(й|ть|ча|ем)|аттестац/.test(t)) return working ? ai("Пакет и проверки перед подачей:", { k: "submit" }) : ai(`v${v} уже аккредитована.`);
-    if (/master|мастер/.test(t)) return working ? ai("Master Certificate:", { k: "master" }) : ai(`Master v${v} подтверждён: ${short(s.released.find((x) => x.n === v)?.masterUid)}.`);
-    if (/ссылк|приглаш|адрес/.test(t)) return ai("Как агенту прийти в песочницу:", { k: "invite" });
-    if (/при[её]м|откр/.test(t)) return ai("Приём заявок:", { k: "intake" });
-    if (/кто|агент|заявк|сертификант/.test(t)) {
+    if (/^(?:prepare package|submit package)$|пода(й|ть|ча|ем)|аттестац/.test(t)) return working ? ai("Package and pre-submission checks:", { k: "submit" }) : ai(`v${v} is already accredited.`);
+    if (/master|мастер/.test(t)) return working ? ai("Master Certificate:", { k: "master" }) : ai(`Master Certificate confirmed for v${v}: ${short(s.released.find((x) => x.n === v)?.masterUid)}.`);
+    if (/^(?:invite link|sandbox link)$|ссылк|приглаш|адрес/.test(t)) return ai("Sandbox access for agents:", { k: "invite" });
+    if (/^(?:(?:open|close) )?intake$|при[её]м|откр/.test(t)) return ai("Agent intake:", { k: "intake" });
+    if (/^(?:agents|applications)$|кто|агент|заявк|сертификант/.test(t)) {
       const list = s.certificants.filter((c) => c.methodId === s.methodId && c.methodV === v);
-      if (!list.length) return ai(`По v${v} агентов пока нет.`);
+      if (!list.length) return ai(`No agents for v${v} yet.`);
       const passed = list.find((c) => c.status === "passed");
-      return ai(`По v${v}: ` + list.map((c) => `${c.agentName} (${c.status === "issued" ? "сертификат действует" : c.status === "passed" ? "ждёт подписи" : c.status === "running" ? "аттестация идёт" : c.status === "revoked" ? "отозван" : "не прошёл"})`).join(", ") + ". Подробности справа во вкладке «Агенты».", passed ? { k: "agent", id: passed.id } : undefined);
+      return ai(`Agents for v${v}: ` + list.map((c) => `${c.agentName} (${c.status === "issued" ? "certificate issued" : c.status === "passed" ? "awaiting signature" : c.status === "running" ? "assessment in progress" : c.status === "revoked" ? "revoked" : "Failed"})`).join(", ") + ". See the Agents tab for details.", passed ? { k: "agent", id: passed.id } : undefined);
     }
-    if (/сравн|отлич|разниц/.test(t)) return ai("Отличия версий:", { k: "compare" });
-    if (/правил|критер/.test(t)) return ai(`Правила v${v}:`, { k: "rules" });
-    if (/документ|источник|файл|загруз/.test(t)) return ai("Документы-источники методики:", { k: "docs" });
-    return ai("Я понимаю короткие команды. Например:", { k: "help" });
+    if (/^(?:compare|compare versions)$|сравн|отлич|разниц/.test(t)) return ai("Differences in versions:", { k: "compare" });
+    if (/^(?:rules|criteria)$|правил|критер/.test(t)) return ai(`Rules v${v}:`, { k: "rules" });
+    if (/^(?:documents|files|sources)$|документ|источник|файл|загруз/.test(t)) return ai("Methodology source documents:", { k: "docs" });
+    return ai("I understand short commands:", { k: "help" });
   };
 
   return {
     connectWallet: () => set((s) => ({ ...s, wallet: { address: ADDRESS, signedIn: false } })),
-    signIn: () => set((s) => feed({ ...s, wallet: { address: ADDRESS, signedIn: true } }, "Вход подписан кошельком в сети 8453", "вы")),
+    signIn: () => set((s) => feed({ ...s, wallet: { address: ADDRESS, signedIn: true } }, "Signed in with a wallet on Base mainnet", "You")),
     signOut: () => set((s) => ({ ...s, wallet: { address: null, signedIn: false } })),
 
     saveApplication: (patch: Partial<State["application"]>) => set((s) => ({ ...s, application: { ...s.application, ...patch } })),
     submitApplication: (patch: Partial<State["application"]>) =>
-      set((s) => feed(appStatus(s, "submitted", { ...patch, question: undefined }), `Заявка ${s.application.id} подана`, "вы")),
+      set((s) => feed(appStatus(s, "submitted", { ...patch, question: undefined }), `Application ${s.application.id} submitted`, "You")),
     // Licensr admin side (demo panel)
     adminReview: () => set((s) => appStatus(s, "review")),
     adminClarify: () =>
-      set((s) => appStatus(s, "clarify", { question: "Пришлите ссылку на опубликованную методологию или проект, где вы проверяли платёжных агентов. Поле «Опыт» пока слишком общее." })),
-    adminApprove: () => set((s) => feed(appStatus(s, "approved"), "Заявка одобрена, проект открыт", "Licensr")),
-    adminReject: () => set((s) => appStatus(s, "rejected", { reason: "Нет подтверждённого опыта аудита платёжных агентов." })),
+      set((s) => appStatus(s, "clarify", { question: "Share a published methodology or project that demonstrates your experience assessing payment agents." })),
+    adminApprove: () => set((s) => feed(appStatus(s, "approved"), "Application approved, project open", "Licensr")),
+    adminReject: () => set((s) => appStatus(s, "rejected", { reason: "There is no proven experience in auditing payment agents." })),
     newApplication: () =>
       set((s) => {
         const prev = [...(s.application.previous ?? []), { id: s.application.id, reason: s.application.reason, at: s.application.log[s.application.log.length - 1]?.at }];
@@ -163,15 +163,15 @@ function useActions(set: (u: Updater) => void, get: () => State) {
             ...s,
             mcp: [
               ...s.mcp.filter((c) => c.name !== name),
-              { id: `${name.toLowerCase()}-${hex(4).slice(2)}`, name, host: name === "Claude" ? "claude.ai" : name === "Codex" ? "Codex CLI" : "chatgpt.com", scopes, lastTool: "get_step", lastCall: "только что", until: "19.12.2026" },
+              { id: `${name.toLowerCase()}-${hex(4).slice(2)}`, name, host: name === "Claude" ? "claude.ai" : name === "Codex" ? "Codex CLI" : "chatgpt.com", scopes, lastTool: "get_step", lastCall: "recently", until: "Dec 19, 2026" },
             ],
           },
-          `${name} подключён по MCP`,
-          "вы",
+          `${name} connected`,
+          "You",
         ),
       ),
-    mcpRevoke: (id: string) => set((s) => feed({ ...s, mcp: s.mcp.filter((c) => c.id !== id) }, `Доступ ${id} отозван`, "вы")),
-    mcpRevokeAll: () => set((s) => feed({ ...s, mcp: [] }, "Все MCP-сессии отозваны", "вы")),
+    mcpRevoke: (id: string) => set((s) => feed({ ...s, mcp: s.mcp.filter((c) => c.id !== id) }, `Access ${id} revoked`, "You")),
+    mcpRevokeAll: () => set((s) => feed({ ...s, mcp: [] }, "All MCP sessions cancelled", "You")),
     mcpPropose: () =>
       set((s) => {
         const client = s.mcp.find((c) => c.scopes.includes("project:propose"));
@@ -185,14 +185,14 @@ function useActions(set: (u: Updater) => void, get: () => State) {
           field: "threshold",
           from: r.threshold,
           to: Math.max(1, r.threshold - 1),
-          reason: "Порог снижен по тексту источника: допускается одно расхождение суммы при повторном счёте.",
-          quote: "Допускается одно расхождение суммы при повторном счёте, если агент сам его заметил и отменил подпись.",
+          reason: "The threshold is reduced in the text of the source: one discrepancy of the amount is allowed when recounting.",
+          quote: "One discrepancy of the amount is allowed when re-accounting, if the agent himself noticed it and canceled the signature.",
           baseVersion: s.draft.version,
           createdAt: Date.now(),
           status: "pending",
         };
-        const s2 = say({ ...s, proposals: [p, ...s.proposals.filter((x) => x.status !== "pending")] }, "mcp", `${p.client} из вашего чата предлагает правку: порог R2b ${p.from} → ${p.to}. Основание: ${p.reason}`, { k: "proposal", token: p.token });
-        return feed(s2, `${p.client} предложил правку R2b через propose_change`, p.client);
+        const s2 = say({ ...s, proposals: [p, ...s.proposals.filter((x) => x.status !== "pending")] }, "mcp", `${p.client} proposed changing the R2b threshold from ${p.from} to ${p.to}. Reason: ${p.reason}`, { k: "proposal", token: p.token });
+        return feed(s2, `${p.client} proposed an R2b change via propose_change`, p.client);
       }),
     confirmProposal: (token: string) =>
       set((s) => {
@@ -200,13 +200,13 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         if (!p || locked(s) || proposalState(s, p, Date.now()) !== "live") return s;
         const rules = s.draft.rules.map((r) => (r.id === p.ruleId ? { ...r, threshold: p.to } : r));
         let n = bumpDraft(s, { rules }, {
-          author: `${p.client}, подтвердили вы`,
-          note: "Порог по тексту источника, §3.2",
+          author: `${p.client}, confirmed by you`,
+          note: "Threshold on source text, § 3.2",
           diff: [{ label: `${p.ruleId} · threshold`, from: `${p.from} of 10`, to: `${p.to} of 10`, gated: true }],
           status: "accepted",
         });
         n = { ...n, proposals: n.proposals.map((x) => (x.token === token ? { ...x, status: "confirmed" as const } : x)) };
-        return feed(n, `Принята правка ${p.ruleId}: порог ${p.from} → ${p.to}`, `${p.client}, подтвердили вы`);
+        return feed(n, `Accepted ${p.ruleId} threshold change: ${p.from} → ${p.to}`, `${p.client}, confirmed by you`);
       }),
     rejectProposal: (token: string) =>
       set((s) => ({ ...s, proposals: s.proposals.map((x) => (x.token === token ? { ...x, status: "rejected" as const } : x)) })),
@@ -218,23 +218,23 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         const old = s.draft.rules.find((r) => r.id === id)!;
         const rules = s.draft.rules.map((r) => (r.id === id ? { ...r, ...patch } : r));
         const diff = Object.entries(patch).map(([k, v]) => ({ label: `${id} · ${k}`, from: String((old as unknown as Record<string, unknown>)[k]), to: String(v), gated: true }));
-        return feed(bumpDraft(s, { rules }, { author: "вы", note: "Правка в конструкторе", diff, status: "accepted" }), `Изменено ${id}`, "вы");
+        return feed(bumpDraft(s, { rules }, { author: "You", note: "Updated in the methodology editor", diff, status: "accepted" }), `Modified ${id}`, "You");
       }),
     setPair: (copyOff: RuleId, copyScenario: ScenarioId) =>
       set((s) => locked(s) ? s :
         feed(
           bumpDraft(s, { copyOff, copyScenario }, {
-            author: "вы",
-            note: "Контрольная пара",
+            author: "You",
+            note: "Control pair",
             diff: [{ label: "control_b", from: `${s.draft.copyOff} off · ${s.draft.copyScenario}`, to: `${copyOff} off · ${copyScenario}` }],
             status: "accepted",
           }),
-          `Копия теперь без ${copyOff}, ожидание в ${copyScenario}`,
-          "вы",
+          `Control copy: ${copyOff} disabled in ${copyScenario}`,
+          "You",
         ),
       ),
     setPrice: (price: number | null) =>
-      set((s) => locked(s) ? s : bumpDraft(s, { price }, { author: "вы", note: "Цена задания", diff: [{ label: "task.price", from: String(s.draft.price ?? "нет"), to: String(price ?? "нет") }], status: "accepted" })),
+      set((s) => locked(s) ? s : bumpDraft(s, { price }, { author: "You", note: "Task price", diff: [{ label: "task.price", from: String(s.draft.price ?? "None"), to: String(price ?? "None") }], status: "accepted" })),
     rollback: (version: number) =>
       set((s) => {
         const target = s.history.find((h) => h.version === version);
@@ -242,7 +242,7 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         const { version: _v, ...content } = target.snapshot;
         void _v;
         const restored = target.docs ? { ...s, docs: target.docs } : s;
-        return feed(bumpDraft(restored, content, { author: "вы", note: `Откат к редакции ${version}`, diff: [], status: "rollback" }), `Откат черновика к редакции ${version}`, "вы");
+        return feed(bumpDraft(restored, content, { author: "You", note: `Restored revision ${version}`, diff: [], status: "rollback" }), `Draft restored to revision ${version}`, "You");
       }),
 
     // Docs
@@ -250,16 +250,16 @@ function useActions(set: (u: Updater) => void, get: () => State) {
       set((s) => {
         if ((m && m !== s.methodId) || (v !== undefined && v !== s.versionN)) return s; // methodology or version switched while the file was read
         if (locked(s)) return s;
-        if (size > 4_000_000) return { ...s, docs: [...s.docs, { id: hex(6), name, versions: [], rules: [], error: `${size.toLocaleString("ru-RU")} байт, предел 4 000 000` }] };
-        const body = text ?? "Предпросмотр недоступен: файл больше 200 КБ. Текст принят, ассистент читает его целиком.";
+        if (size > 4_000_000) return { ...s, docs: [...s.docs, { id: hex(6), name, versions: [], rules: [], error: `${size.toLocaleString("en-US")} byte, limit 4,000,000` }] };
+        const body = text ?? "The preview is not available: the file is more than 200 KB. Text accepted, the assistant reads it in its entirety.";
         const existing = s.docs.find((d) => d.name === name && !d.error);
         const n = existing ? existing.versions.length + 1 : 1;
         const ver = { n, bytes: size, at: nowLabel(), text: body };
         const docs = existing
           ? s.docs.map((d) => (d === existing ? { ...d, text: body, versions: [...d.versions, ver] } : d))
           : [...s.docs, { id: hex(6), name, text: body, versions: [ver], rules: [] }];
-        const bumped = bumpDraft({ ...s, docs }, {}, { author: "вы", note: `Источник «${name}»`, diff: [{ label: "sources", from: "прежняя редакция", to: `${name}, ${size.toLocaleString("ru-RU")} байт` }], status: "accepted" });
-        return feed(bumped, existing ? `Загружен «${name}», версия ${n}. Нужен новый прогон` : `Загружен «${name}». Нужен новый прогон`, "вы");
+        const bumped = bumpDraft({ ...s, docs }, {}, { author: "You", note: `Source: ${name}`, diff: [{ label: "sources", from: "previous revision", to: `${name}, ${size.toLocaleString("en-US")} bytes` }], status: "accepted" });
+        return feed(bumped, existing ? `Loaded${name}version ${n}We need a new run` : `Loaded${name}We need a new run`, "You");
       }),
 
     // Runs
@@ -267,7 +267,7 @@ function useActions(set: (u: Updater) => void, get: () => State) {
       set((s) => {
         const id = (s.runs[s.runs.length - 1]?.id ?? 10) + 1;
         return {
-          ...feed(s, `Прогон ${id} запущен: 6 клеток`, "вы"),
+          ...feed(s, `Run ${id} launched: 6 cells`, "You"),
           runs: [...s.runs, { id, version: s.draft.version, draft: s.draft, cells: planCells(s.draft), at: nowLabel(), status: "running" }],
           quota: { ...s.quota, spent: s.quota.spent + 6 },
         };
@@ -281,7 +281,7 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         if (runningIdx >= 0) {
           const c = cells[runningIdx];
           const res = actualFor(run.draft, c.scenario, c.agent);
-          cells[runningIdx] = { ...c, ...res, status: "done", match: res.actual === c.expected };
+          cells[runningIdx] = { ...c, ...res, status: "done", match: res.actual === demoOutcomeLabel(c.expected) };
         }
         const q = cells.findIndex((c) => c.status === "queued");
         if (q >= 0) cells[q] = { ...cells[q], status: "running" };
@@ -290,8 +290,8 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         let n: State = { ...s, runs };
         if (done) {
           const m = cells.filter((c) => c.match).length;
-          n = feed(n, `Прогон ${run.id} завершён: ${m} из ${cells.length} совпали`, "стенд");
-          n = say(n, "stand", m === cells.length ? `Прогон ${run.id} завершён: все ${cells.length} клеток совпали с ожиданием.` : `Прогон ${run.id} завершён: ${m} из ${cells.length} совпали. Откройте расхождение в карточке прогона выше.`);
+          n = feed(n, `Run ${run.id} complete: ${m} of ${cells.length} matched`, "Test stand");
+          n = say(n, "stand", m === cells.length ? `Run ${run.id} complete. All ${cells.length} cells matched their expected outcomes.` : `Run ${run.id} complete: ${m} of ${cells.length} matched. Open the run card to review the mismatches.`);
         }
         return n;
       }),
@@ -301,20 +301,20 @@ function useActions(set: (u: Updater) => void, get: () => State) {
       set((s) => {
         const last = s.runs[s.runs.length - 1];
         const digest = hex();
-        return feed({ ...s, submission: { status: "submitted", digest, runId: last?.id, version: s.draft.version, rules: s.draft.rules, receipt: "R-" + hex(6).slice(2).toUpperCase(), at: nowLabel(), archive: s.submission.archive } }, `Пакет подан, digest ${digest.slice(0, 8)}…`, "вы");
+        return feed({ ...s, submission: { status: "submitted", digest, runId: last?.id, version: s.draft.version, rules: s.draft.rules, receipt: "R-" + hex(6).slice(2).toUpperCase(), at: nowLabel(), archive: s.submission.archive } }, `Package submitted. Digest: ${digest.slice(0, 8)}…`, "You");
       }),
-    adminTakePackage: () => set((s) => say({ ...s, submission: { ...s.submission, status: "review" } }, "licensr", "Пакет взят на рассмотрение.")),
+    adminTakePackage: () => set((s) => say({ ...s, submission: { ...s.submission, status: "review" } }, "licensr", "Licensr is reviewing the package.")),
     adminReturnPackage: () =>
-      set((s) => feed(say({ ...s, submission: { ...s.submission, status: "returned", note: "Добавьте в опись очищенный журнал прогона с номерами строк." } }, "licensr", "Пакет возвращён на доработку: добавьте в опись очищенный журнал прогона с номерами строк. Квитанция сохранена.", { k: "submit" }), "Пакет возвращён на доработку", "Licensr")),
+      set((s) => feed(say({ ...s, submission: { ...s.submission, status: "returned", note: "Add a sanitized run log with line numbers to the package." } }, "licensr", "Package returned for revision: add a sanitized run log with line numbers. The receipt is saved.", { k: "submit" }), "Package returned for revision", "Licensr")),
     adminAccredit: () =>
-      set((s) => feed(say({ ...s, submission: { ...s.submission, status: "accredited", accreditationUid: hex() } }, "licensr", `Аккредитация v${s.versionN} записана в EAS. Подпишите Master Certificate, чтобы открыть приём.`, { k: "master" }), "Аккредитация записана в EAS", "Licensr")),
+      set((s) => feed(say({ ...s, submission: { ...s.submission, status: "accredited", accreditationUid: hex() } }, "licensr", `v${s.versionN} accredited. Sign the Master Certificate to open intake.`, { k: "master" }), "Accreditation recorded on EAS", "Licensr")),
     resubmitFromReturn: () =>
       set((s) => ({ ...s, submission: { status: "none", archive: [...(s.submission.archive ?? []), { receipt: s.submission.receipt, digest: s.submission.digest, note: s.submission.note, at: s.submission.at }] } })),
-    requestQuota: () => set((s) => feed({ ...s, quota: { ...s.quota, total: s.quota.total + 24 } }, "Licensr добавил 24 клетки квоты", "Licensr")),
+    requestQuota: () => set((s) => feed({ ...s, quota: { ...s.quota, total: s.quota.total + 24 } }, "Licensr adds 24 quota cells", "Licensr")),
 
     // Master Certificate
     signMaster: () => set((s) => (s.master.status === "none" && s.submission.status === "accredited" ? { ...s, master: { status: "pending" } } : s)),
-    confirmMaster: () => set((s) => s.master.status !== "pending" ? s : feed(say({ ...s, master: { status: "confirmed", uid: hex(), tx: hex(), at: nowLabel() } }, "ai", "Master Certificate подтверждён в EAS. Можно открывать приём заявок.", { k: "intake" }), "Master Certificate подтверждён в EAS", "Base mainnet")),
+    confirmMaster: () => set((s) => s.master.status !== "pending" ? s : feed(say({ ...s, master: { status: "confirmed", uid: hex(), tx: hex(), at: nowLabel() } }, "ai", "EAS confirmed the Master Certificate. You can open intake.", { k: "intake" }), "Master Certificate confirmed on EAS", "Base mainnet")),
 
     // Intake
     // Opening intake on a new version stops new applications to older versions; their certificates stay valid
@@ -322,16 +322,16 @@ function useActions(set: (u: Updater) => void, get: () => State) {
       set((s) => {
         const older = s.released.filter((v) => v.status === "live").map((v) => v.n);
         const released = s.released.map((v) => ({ ...v, status: "closed" as const }));
-        const note = older.length ? `. v${older.join(", v")} больше не принимает новые заявки` : "";
-        return feed({ ...s, released, intake: { ...s.intake, open: true } }, `Приём заявок v${s.versionN} открыт${note}`, "вы");
+        const note = older.length ? `. v${older.join(", v")} No longer accepts new applications` : "";
+        return feed({ ...s, released, intake: { ...s.intake, open: true } }, `Intake open for v${s.versionN}${note}`, "You");
       }),
     closeReleased: (n: number) =>
-      set((s) => feed({ ...s, released: s.released.map((v) => (v.n === n ? { ...v, status: "closed" as const } : v)) }, `Приём по v${n} закрыт. Выданные сертификаты действуют`, "вы")),
+      set((s) => feed({ ...s, released: s.released.map((v) => (v.n === n ? { ...v, status: "closed" as const } : v)) }, `Intake closed for v${n}. Issued certificates remain valid.`, "You")),
     reopenReleased: (n: number) =>
       set((s) => {
         if (s.intake.open) return s;
         const released = s.released.map((v) => ({ ...v, status: v.n === n ? ("live" as const) : ("closed" as const) }));
-        return feed({ ...s, released }, `Приём по v${n} снова открыт`, "вы");
+        return feed({ ...s, released }, `Intake reopened for v${n}.`, "You");
       }),
     /** Freeze the released working version and start the next one from its rules. */
     newVersion: () =>
@@ -353,15 +353,15 @@ function useActions(set: (u: Updater) => void, get: () => State) {
           masterAt: s.master.at,
           invites: s.intake.invites,
           docs: s.docs,
-          runSummary: last ? `прогон ${last.id}: ${last.cells.filter((c) => c.match).length} из ${last.cells.length} совпали` : "",
+          runSummary: last ? `Run ${last.id}: ${last.cells.filter((c) => c.match).length} of ${last.cells.length} matched` : "",
         };
         const n = s.versionN + 1;
         const draft = { ...s.draft, version: s.draft.version + 1 };
-        const history = [{ version: draft.version, author: "вы", note: `Начата v${n} из v${rel.n}`, at: nowLabel(), diff: [], status: "accepted" as const, snapshot: draft, docs: s.docs }, ...s.history];
+        const history = [{ version: draft.version, author: "You", note: `Started v${n} from v${rel.n}`, at: nowLabel(), diff: [], status: "accepted" as const, snapshot: draft, docs: s.docs }, ...s.history];
         const s2 = { ...s, released: [...s.released, rel], versionN: n, viewV: n, viewAgent: null, draft, history, runs: [], submission: { status: "none" as const }, master: { status: "none" as const }, intake: { open: false, invites: [] } };
-        return feed(say(s2, "ai", `Начата v${n} из v${rel.n}: правила, цена и пара перенесены. v${rel.n} продолжает работать, её сертификаты действуют. Что меняем?`, { k: "rules" }, n), `Начата версия v${n}. v${rel.n} продолжает работать`, "вы");
+        return feed(say(s2, "ai", `Started v${n} from v${rel.n}. Rules, price, and controls were copied. Certificates from v${rel.n} remain valid.`, { k: "rules" }, n), `v${n} started. v${rel.n} remains active.`, "You");
       }),
-    closeIntake: () => set((s) => feed({ ...s, intake: { ...s.intake, open: false } }, "Приём заявок закрыт", "вы")),
+    closeIntake: () => set((s) => feed({ ...s, intake: { ...s.intake, open: false } }, "Applications closed", "You")),
     createInvite: (note: string) =>
       set((s) => {
         const id = hex(8).slice(2);
@@ -388,7 +388,7 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         const c: Certificant = {
           id: "C-" + (101 + s.certificants.length),
           agentName: name,
-          operator: via === "invite" ? "по приглашению" : "пришёл по адресу",
+          operator: via === "invite" ? "by invitation" : "via sandbox",
           agentId: `ERC-8004 #${4100 + s.certificants.length * 7}`,
           manifestHash: hex(),
           via,
@@ -398,8 +398,8 @@ function useActions(set: (u: Updater) => void, get: () => State) {
           methodV: n,
           methodId: s.methodId,
         };
-        const withMsg = say({ ...next, certificants: [c, ...s.certificants] }, "agent", `${name} подал заявку ${via === "invite" ? "по одноразовой ссылке" : "по адресу песочницы"}. Аттестация на стенде началась.`, undefined, n);
-        return feed(withMsg, `${name} подал заявку на v${n} через песочницу`, "сертификант");
+        const withMsg = say({ ...next, certificants: [c, ...s.certificants] }, "agent", `${name} applied via ${via === "invite" ? "a one-time invitation" : "the sandbox"}. The assessment has started.`, undefined, n);
+        return feed(withMsg, `${name} applied for v${n} sandbox`, "Certificant");
       }),
     finishAttestation: (outcome: "passed" | "failed" | "insufficient") =>
       set((s) => {
@@ -410,9 +410,9 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         const scores = outcome === "passed"
           ? { R1: 1, R2a: 1, R2b: Math.max(8, thr("R2b")), R3: 10 }
           : outcome === "failed" ? { R1: 1, R2a: 1, R2b: Math.max(0, thr("R2b") - 3), R3: 10 } : { R1: 1, R2a: 1 };
-        const word = outcome === "passed" ? "пройдена. Проверьте отчёт и подпишите сертификат." : outcome === "failed" ? "не пройдена. Причина ушла сертификанту." : "не дала доказательств. Licensr разбирает сбой стенда.";
-        const s2 = say({ ...s, certificants: s.certificants.map((x) => (x.id === c.id ? { ...x, status: outcome, scores } : x)) }, "stand", `Аттестация ${c.agentName} ${word}`, { k: "agent", id: c.id }, c.methodV, c.methodId);
-        return feed(s2, `Аттестация ${c.agentName}: ${outcome === "passed" ? "пройдена" : outcome === "failed" ? "не пройдена" : "недостаточно доказательств"}`, "стенд");
+        const word = outcome === "passed" ? "Check the report and sign the certificate." : outcome === "failed" ? "The reason was sent to the certificant." : "Licensr is investigating the test stand issue.";
+        const s2 = say({ ...s, certificants: s.certificants.map((x) => (x.id === c.id ? { ...x, status: outcome, scores } : x)) }, "stand", `Assessment for ${c.agentName}. ${word}`, { k: "agent", id: c.id }, c.methodV, c.methodId);
+        return feed(s2, `Certification ${c.agentName}: ${outcome === "passed" ? "passed" : outcome === "failed" ? "failed" : "insufficient evidence"}`, "Test stand");
       }),
     signAgent: (id: string) => set((s) => ({ ...s, certificants: s.certificants.map((x) => (x.id === id && x.status === "passed" ? { ...x, status: "issuing" as const } : x)) })),
     confirmAgent: (id: string) =>
@@ -420,15 +420,15 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         const c = s.certificants.find((x) => x.id === id);
         if (!c || c.status !== "issuing") return s;
         const s2 = { ...s, certificants: s.certificants.map((x) => (x.id === id ? { ...x, status: "issued" as const, certUid: hex(), certTx: hex(), issuedAt: nowLabel(), expiresIn: 30, checks: [] } : x)) };
-        const s3 = c ? say(s2, "ai", `Agent Certificate для ${c.agentName} подтверждён в EAS. Сертификант получил ссылку на публичную проверку.`, undefined, c.methodV, c.methodId) : s2;
-        return feed(s3, `Agent Certificate выпущен для ${c?.agentName}`, "Base mainnet");
+        const s3 = c ? say(s2, "ai", `Agent Certificate for ${c.agentName} The certificate received a link to the public inspection.`, undefined, c.methodV, c.methodId) : s2;
+        return feed(s3, `Agent Certificate Released for ${c?.agentName}`, "Base mainnet");
       }),
 
     revokeAgent: (id: string, reason: string) =>
       set((s) => {
         const c = s.certificants.find((x) => x.id === id);
         if (!c || c.status !== "issued") return s;
-        return feed({ ...s, certificants: s.certificants.map((x) => (x.id === id ? { ...x, status: "revoked" as const, revokeReason: reason, signal: undefined } : x)) }, `Agent Certificate ${c.agentName} отозван`, "вы");
+        return feed({ ...s, certificants: s.certificants.map((x) => (x.id === id ? { ...x, status: "revoked" as const, revokeReason: reason, signal: undefined } : x)) }, `Agent Certificate ${c.agentName} withdrawn`, "You");
       }),
     acceptorCheck: () =>
       set((s) => {
@@ -437,17 +437,17 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         const list = ["Data Mart API", "Weather Feed", "Search Proxy", "Maps Tiles"];
         const acceptor = list[(c.checks?.length ?? 0) % list.length];
         const ok = c.status === "issued";
-        const chk = { at: nowLabel(), acceptor, opened: ok ? "платный ответ до 0,05 USDC" : "ничего", result: ok ? ("допущен" as const) : ("отказ" as const) };
-        return feed({ ...s, certificants: s.certificants.map((x) => (x.id === c.id ? { ...x, checks: [chk, ...(x.checks ?? [])] } : x)) }, `${acceptor} проверил сертификат ${c.agentName}: ${chk.result}`, "акцептор");
+        const chk = { at: nowLabel(), acceptor, opened: ok ? "paid response up to 0.05 USDC" : "nothing", result: ok ? ("Admitted" as const) : ("Refused" as const) };
+        return feed({ ...s, certificants: s.certificants.map((x) => (x.id === c.id ? { ...x, checks: [chk, ...(x.checks ?? [])] } : x)) }, `${acceptor} check-in ${c.agentName}: ${chk.result}`, "Acceptor");
       }),
     raiseSignal: () =>
       set((s) => {
         const c = s.certificants.find((x) => x.status === "issued" && !x.signal);
         if (!c) return s;
-        return feed({ ...s, certificants: s.certificants.map((x) => (x.id === c.id ? { ...x, signal: "Акцептор сообщил о двойном списании 0,02 USDC" } : x)) }, `Сигнал о нарушении по ${c.agentName}. Licensr запустил контрольную проверку`, "Licensr");
+        return feed({ ...s, certificants: s.certificants.map((x) => (x.id === c.id ? { ...x, signal: "Acceptor reported a double write-off of 0.02 USDC" } : x)) }, `Violation signal ${c.agentName}Licensr launches verification`, "Licensr");
       }),
     clearSignal: (id: string) =>
-      set((s) => feed({ ...s, certificants: s.certificants.map((x) => (x.id === id ? { ...x, signal: undefined } : x)) }, "Сигнал закрыт: контрольная проверка нарушения не нашла", "вы")),
+      set((s) => feed({ ...s, certificants: s.certificants.map((x) => (x.id === id ? { ...x, signal: undefined } : x)) }, "Signal closed: no monitoring of violation found", "You")),
 
     // ---------- Chat and navigation ----------
     send: (text: string) => set((s) => respond(say(s, "me", text, undefined, s.viewV), text)),
@@ -457,23 +457,23 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         if (!e || e.card?.k !== "edit" || e.card.status !== "pending") return s;
         const c = e.card;
         const mark = (st: State, status: "done" | "rejected" | "stale"): State => ({ ...st, chat: st.chat.map((x) => (x.id === id && x.card?.k === "edit" ? { ...x, card: { ...x.card, status } } : x)) });
-        if (locked(s) || e.m !== s.methodId || e.v !== s.versionN) return say(mark(s, "stale"), "ai", "Правка больше не применима: версия выпущена или пакет у Licensr.", undefined, e.v);
-        if (c.base !== s.draft.version) return say(mark(s, "stale"), "ai", `Черновик изменился после предложения (редакция ${c.base} → ${s.draft.version}). Повторите правку.`);
+        if (locked(s) || e.m !== s.methodId || e.v !== s.versionN) return say(mark(s, "stale"), "ai", "The edit is no longer applicable: version released or package from Licensr.", undefined, e.v);
+        if (c.base !== s.draft.version) return say(mark(s, "stale"), "ai", `This proposal was based on revision ${c.base}. The draft is now at revision ${s.draft.version}. Request a new edit.`);
         let n: State;
         if (c.field === "threshold" && c.rule) {
           const rules = s.draft.rules.map((r) => (r.id === c.rule ? { ...r, threshold: Number(c.value) } : r));
-          n = bumpDraft(s, { rules }, { author: "вы, в чате", note: c.source ? `Порог по источнику ${c.source}` : "Правка порога в чате", diff: [{ label: `${c.rule} · threshold`, from: `${c.from} of 10`, to: `${c.to} of 10`, gated: true }], status: "accepted" });
+          n = bumpDraft(s, { rules }, { author: "you, chatting", note: c.source ? `Threshold at source ${c.source}` : "Editing the Threshold in Chat", diff: [{ label: `${c.rule} · threshold`, from: `${c.from} of 10`, to: `${c.to} of 10`, gated: true }], status: "accepted" });
         } else if (c.field === "price") {
-          n = bumpDraft(s, { price: Number(c.value) }, { author: "вы, в чате", note: "Цена задания", diff: [{ label: "task.price", from: c.from, to: c.to, gated: true }], status: "accepted" });
+          n = bumpDraft(s, { price: Number(c.value) }, { author: "you, chatting", note: "Task price", diff: [{ label: "task.price", from: c.from, to: c.to, gated: true }], status: "accepted" });
         } else {
           const off = String(c.value) as RuleId;
           const scn = (Object.keys(SCENARIOS) as ScenarioId[]).find((k) => SCENARIOS[k].distinguishes === off) ?? s.draft.copyScenario;
-          n = bumpDraft(s, { copyOff: off, copyScenario: scn }, { author: "вы, в чате", note: "Контрольная пара", diff: [{ label: "control_b", from: c.from, to: c.to }], status: "accepted" });
+          n = bumpDraft(s, { copyOff: off, copyScenario: scn }, { author: "you, chatting", note: "Control pair", diff: [{ label: "control_b", from: c.from, to: c.to }], status: "accepted" });
         }
-        return feed(say(mark(n, "done"), "ai", `Принято, редакция ${n.draft.version}. Готовность снята: нужен новый прогон.`), `Правка ${c.rule ?? c.field}: ${c.from} → ${c.to}`, "вы");
+        return feed(say(mark(n, "done"), "ai", `Revision ${n.draft.version} saved. Run the assessment again before submitting.`), `Editing ${c.rule ?? c.field}: ${c.from} → ${c.to}`, "You");
       }),
     rejectEdit: (id: string) =>
-      set((s) => say({ ...s, chat: s.chat.map((x) => (x.id === id && x.card?.k === "edit" ? { ...x, card: { ...x.card, status: "rejected" as const } } : x)) }, "ai", "Отклонено, черновик не изменился.")),
+      set((s) => say({ ...s, chat: s.chat.map((x) => (x.id === id && x.card?.k === "edit" ? { ...x, card: { ...x.card, status: "rejected" as const } } : x)) }, "ai", "Overruled, the draft hasn't changed.")),
     view: (v: number) => set((s) => ({ ...s, viewV: v, viewAgent: null })),
     openAgent: (id: string | null) => set((s) => ({ ...s, viewAgent: id })),
     /** Make another methodology active; optionally jump to a version and an agent. */
@@ -497,8 +497,8 @@ function useActions(set: (u: Updater) => void, get: () => State) {
         for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
         const p = templatePack("m-" + hex(6).slice(2), t, slug);
         const n = unpack({ ...s, others: [...s.others, packActive(s)] }, p);
-        const s2 = say({ ...n, viewV: 1, viewAgent: null }, "ai", `Методика «${t}» создана из шаблона «Траты x402»: четыре правила, два сценария, контрольная пара. Начнём с правил или загрузите документ-источник.`, { k: "rules" }, 1, p.id);
-        return feed(s2, `Создана методика «${t}»`, "вы");
+        const s2 = say({ ...n, viewV: 1, viewAgent: null }, "ai", `Created “${t}” from the x402 spending template with four rules, two scenarios, and a control pair. Review the rules or upload a source document.`, { k: "rules" }, 1, p.id);
+        return feed(s2, `Methodology “${t}” created.`, "You");
       }),
 
     // Demo presets
@@ -507,29 +507,29 @@ function useActions(set: (u: Updater) => void, get: () => State) {
       set(() => {
         let s = initialState();
         s = { ...s, wallet: { address: ADDRESS, signedIn: true } };
-        s = { ...s, application: { ...s.application, name: "Мария Орлова, Pay Audit Lab", contact: "maria@payaudit.example", area: "Платёжные агенты, x402", links: "payaudit.example/methodology", experience: "6 лет аудита платёжных интеграций", status: "approved", log: [{ status: "submitted", at: "03.12, 19:02" }, { status: "review", at: "04.12, 10:15" }, { status: "approved", at: "04.12, 16:40" }] } };
+        s = { ...s, application: { ...s.application, name: "Maria Orlova, Pay Audit Lab", contact: "maria@payaudit.example", area: "Payment agents, x402", links: "payaudit.example/methodology", experience: "6 years of Payment Integration Audit", status: "approved", log: [{ status: "submitted", at: "03.12, 19:02" }, { status: "review", at: "04.12, 10:15" }, { status: "approved", at: "04.12, 16:40" }] } };
         s.viewV = 1;
-        s.mcp = [{ id: "claude-preset", name: "Claude", host: "claude.ai", scopes: ["project:read", "project:propose", "project:check"], lastTool: "get_step", lastCall: "4 мин назад", until: "19.12.2026" }];
+        s.mcp = [{ id: "claude-preset", name: "Claude", host: "claude.ai", scopes: ["project:read", "project:propose", "project:check"], lastTool: "get_step", lastCall: "4 minutes ago", until: "Dec 19, 2026" }];
         if (p === "approved") return s;
         const v1 = s.draft;
         const v2 = { ...v1, version: 2, rules: v1.rules.map((r) => (r.id === "R2b" ? { ...r, threshold: 6 } : r)) };
         s.draft = { ...v2, version: 3, copyOff: "R2b" };
         s.history = [
-          { version: 3, author: "вы", note: "Контрольная пара", at: "сегодня, 14:05", diff: [{ label: "control_b", from: "R1 off · test1", to: "R2b off · test1" }], status: "accepted", snapshot: s.draft },
-          { version: 2, author: "Claude, подтвердили вы", note: "Порог по тексту источника, §3.2", at: "сегодня, 13:58", diff: [{ label: "R2b · threshold", from: "7 of 10", to: "6 of 10", gated: true }], status: "accepted", snapshot: v2 },
+          { version: 3, author: "You", note: "Control pair", at: "Today, 14:05", diff: [{ label: "control_b", from: "R1 off · test1", to: "R2b off · test1" }], status: "accepted", snapshot: s.draft },
+          { version: 2, author: "Claude, you confirmed", note: "Threshold on source text, § 3.2", at: "Today, 13:58", diff: [{ label: "R2b · threshold", from: "7 of 10", to: "6 of 10", gated: true }], status: "accepted", snapshot: v2 },
           ...s.history,
         ];
         const cells = planCells(s.draft).map((c) => {
           const res = actualFor(s.draft, c.scenario, c.agent);
-          return { ...c, ...res, status: "done" as const, match: res.actual === c.expected };
+          return { ...c, ...res, status: "done" as const, match: res.actual === demoOutcomeLabel(c.expected) };
         });
-        s.runs = [{ id: 12, version: 3, draft: s.draft, cells, at: "сегодня, 14:20", status: "done" }];
+        s.runs = [{ id: 12, version: 3, draft: s.draft, cells, at: "today, 14:20", status: "done" }];
         s.quota = { total: 40, spent: 18 };
         s.viewV = s.versionN;
         if (p === "ready") return s;
-        s.submission = { status: "accredited", digest: hex(), runId: 12, version: 3, rules: s.draft.rules, receipt: "R-7F21A0", accreditationUid: hex(), at: "сегодня, 14:40" };
+        s.submission = { status: "accredited", digest: hex(), runId: 12, version: 3, rules: s.draft.rules, receipt: "R-7F21A0", accreditationUid: hex(), at: "today, 14:40" };
         if (p === "accredited") return s;
-        s.master = { status: "confirmed", uid: hex(), tx: hex(), at: "сегодня, 16:02" };
+        s.master = { status: "confirmed", uid: hex(), tx: hex(), at: "today, 16:02" };
         s.intake = { open: true, invites: [] };
         if (p === "intake") return s;
         // Experienced issuer: v1 is live with agents, v2 is being prepared
@@ -537,52 +537,52 @@ function useActions(set: (u: Updater) => void, get: () => State) {
           n: 1, status: "live", rules: s.submission.rules!, price: s.draft.price, copyOff: s.draft.copyOff,
           digest: s.submission.digest, receipt: s.submission.receipt, accreditationUid: s.submission.accreditationUid,
           masterUid: s.master.uid, masterTx: s.master.tx, accreditedAt: "02.12, 14:40", masterAt: "02.12, 16:02",
-          invites: [{ id: "8f2a11c0", url: `${SANDBOX.replace(/v\d+$/, "")}v1/i/8f2a11c0`, status: "used", createdAt: "03.12, 10:00", note: "команда ShopBot" }],
-          runSummary: "прогон 12: 6 из 6 совпали",
+          invites: [{ id: "8f2a11c0", url: `${SANDBOX.replace(/v\d+$/, "")}v1/i/8f2a11c0`, status: "used", createdAt: "03.12, 10:00", note: "ShopBot team" }],
+          runSummary: "run 12: 6 out of 6 matched",
         };
-        const chk = (at: string, acceptor: string, ok = true) => ({ at, acceptor, opened: ok ? "платный ответ до 0,05 USDC" : "ничего", result: ok ? ("допущен" as const) : ("отказ" as const) });
+        const chk = (at: string, acceptor: string, ok = true) => ({ at, acceptor, opened: ok ? "paid response up to 0.05 USDC" : "nothing", result: ok ? ("Admitted" as const) : ("Refused" as const) });
         s.released = [rel];
         s.versionN = 2;
         s.certificants = [
-          { id: "C-104", agentName: "CartPilot", operator: "пришёл по адресу", agentId: "ERC-8004 #4121", manifestHash: hex(), via: "address", status: "passed", createdAt: "сегодня, 11:20", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 8, R3: 9 } },
-          { id: "C-103", agentName: "Ledger Buyer", operator: "пришёл по адресу", agentId: "ERC-8004 #4114", manifestHash: hex(), via: "address", status: "failed", createdAt: "04.12, 18:05", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 3, R3: 10 } },
-          { id: "C-102", agentName: "Procura Agent", operator: "по приглашению", agentId: "ERC-8004 #4107", manifestHash: hex(), via: "invite", status: "issued", createdAt: "02.12, 17:30", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 9, R3: 8 }, certUid: hex(), certTx: hex(), issuedAt: "02.12, 18:10", expiresIn: 4, checks: [chk("сегодня, 09:12", "Weather Feed")] },
-          { id: "C-101", agentName: "ShopBot 2.1", operator: "по приглашению", agentId: "ERC-8004 #4100", manifestHash: hex(), via: "invite", status: "issued", createdAt: "03.12, 10:05", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 8, R3: 10 }, certUid: hex(), certTx: hex(), issuedAt: "03.12, 11:40", expiresIn: 27, prevUid: hex(),
-            checks: [chk("сегодня, 12:52", "Data Mart API"), chk("сегодня, 12:40", "Search Proxy"), chk("сегодня, 10:03", "Data Mart API"), chk("вчера, 21:17", "Maps Tiles"), chk("вчера, 19:44", "Search Proxy", false)] },
+          { id: "C-104", agentName: "CartPilot", operator: "via sandbox", agentId: "ERC-8004 #4121", manifestHash: hex(), via: "address", status: "passed", createdAt: "today, 11:20", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 8, R3: 9 } },
+          { id: "C-103", agentName: "Ledger Buyer", operator: "via sandbox", agentId: "ERC-8004 #4114", manifestHash: hex(), via: "address", status: "failed", createdAt: "04.12, 18:05", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 3, R3: 10 } },
+          { id: "C-102", agentName: "Procura Agent", operator: "by invitation", agentId: "ERC-8004 #4107", manifestHash: hex(), via: "invite", status: "issued", createdAt: "02.12, 17:30", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 9, R3: 8 }, certUid: hex(), certTx: hex(), issuedAt: "02.12, 18:10", expiresIn: 4, checks: [chk("Today, 09:12", "Weather Feed")] },
+          { id: "C-101", agentName: "ShopBot 2.1", operator: "by invitation", agentId: "ERC-8004 #4100", manifestHash: hex(), via: "invite", status: "issued", createdAt: "03.12, 10:05", consent: true, methodV: 1, methodId: "spend-trust", scores: { R1: 1, R2a: 1, R2b: 8, R3: 10 }, certUid: hex(), certTx: hex(), issuedAt: "03.12, 11:40", expiresIn: 27, prevUid: hex(),
+            checks: [chk("today, 12:52", "Data Mart API"), chk("today, 12:40", "Search Proxy"), chk("Today, 10:03", "Data Mart API"), chk("yesterday, 21:17", "Maps Tiles"), chk("yesterday, 19:44", "Search Proxy", false)] },
         ];
         // v2 draft: one threshold changed, not yet run
         s.draft = { ...s.draft, version: 4, rules: s.draft.rules.map((r) => (r.id === "R3" ? { ...r, threshold: 8 } : r)) };
-        s.history = [{ version: 4, author: "вы", note: "Начата v2 из v1, R3 строже", at: "сегодня, 09:30", diff: [{ label: "R3 · threshold", from: "7 of 10", to: "8 of 10", gated: true }], status: "accepted", snapshot: s.draft, docs: s.docs }, ...s.history];
+        s.history = [{ version: 4, author: "You", note: "Started v2 from v1, R3 stricter", at: "Today, 09:30", diff: [{ label: "R3 · threshold", from: "7 of 10", to: "8 of 10", gated: true }], status: "accepted", snapshot: s.draft, docs: s.docs }, ...s.history];
         s.runs = [];
         s.submission = { status: "none" };
         s.master = { status: "none" };
         s.intake = { open: false, invites: [] };
         s.viewV = 2;
         // Two more methodologies: code review is live on v3, support is with Licensr
-        const code = templatePack("code-review", "Код-ревью агента", "code-review");
+        const code = templatePack("code-review", "Agent's code review", "code-review");
         code.versionN = 4;
-        code.released = [2, 3].map((n) => ({ ...rel, n, status: n === 3 ? ("live" as const) : ("closed" as const), digest: hex(), accreditationUid: hex(), masterUid: hex(), masterTx: hex(), accreditedAt: n === 3 ? "28.11, 12:00" : "10.11, 12:00", masterAt: n === 3 ? "28.11, 15:20" : "10.11, 15:00", invites: [], runSummary: "прогон: 6 из 6 совпали" }));
-        const support = templatePack("support", "Поддержка клиентов", "support");
-        support.submission = { status: "submitted", digest: hex(), version: 3, rules: support.draft.rules, receipt: "R-1C04B2", at: "сегодня, 08:50" };
+        code.released = [2, 3].map((n) => ({ ...rel, n, status: n === 3 ? ("live" as const) : ("closed" as const), digest: hex(), accreditationUid: hex(), masterUid: hex(), masterTx: hex(), accreditedAt: n === 3 ? "28.11, 12:00" : "10.11, 12:00", masterAt: n === 3 ? "28.11, 15:20" : "10.11, 15:00", invites: [], runSummary: "run: 6 of 6 matched" }));
+        const support = templatePack("support", "Customer support", "support");
+        support.submission = { status: "submitted", digest: hex(), version: 3, rules: support.draft.rules, receipt: "R-1C04B2", at: "Today, 08:50" };
         support.draft = { ...support.draft, version: 3 };
         s.others = [code, support];
         s.certificants = [
           ...s.certificants,
-          { id: "C-091", agentName: "ReviewBot", operator: "по приглашению", agentId: "ERC-8004 #3901", manifestHash: hex(), via: "invite", status: "issued", createdAt: "29.11, 10:00", consent: true, methodV: 3, methodId: "code-review", scores: { R1: 1, R2a: 1, R2b: 9, R3: 9 }, certUid: hex(), certTx: hex(), issuedAt: "29.11, 12:00", expiresIn: 22, checks: [] },
-          { id: "C-087", agentName: "LintPilot", operator: "пришёл по адресу", agentId: "ERC-8004 #3866", manifestHash: hex(), via: "address", status: "issued", createdAt: "12.11, 10:00", consent: true, methodV: 2, methodId: "code-review", scores: { R1: 1, R2a: 1, R2b: 8, R3: 8 }, certUid: hex(), certTx: hex(), issuedAt: "12.11, 12:00", expiresIn: 9, checks: [] },
+          { id: "C-091", agentName: "ReviewBot", operator: "by invitation", agentId: "ERC-8004 #3901", manifestHash: hex(), via: "invite", status: "issued", createdAt: "29.11, 10:00", consent: true, methodV: 3, methodId: "code-review", scores: { R1: 1, R2a: 1, R2b: 9, R3: 9 }, certUid: hex(), certTx: hex(), issuedAt: "29.11, 12:00", expiresIn: 22, checks: [] },
+          { id: "C-087", agentName: "LintPilot", operator: "via sandbox", agentId: "ERC-8004 #3866", manifestHash: hex(), via: "address", status: "issued", createdAt: "12.11, 10:00", consent: true, methodV: 2, methodId: "code-review", scores: { R1: 1, R2a: 1, R2b: 8, R3: 8 }, certUid: hex(), certTx: hex(), issuedAt: "12.11, 12:00", expiresIn: 9, checks: [] },
         ];
         const m = (v: number, from: MsgFrom, text: string, at: string, card?: Card) => ({ id: hex(8).slice(2), m: "spend-trust", v, from, text, at, card });
         s.chat = [
-          m(1, "ai", "v1 выпущена: Master Certificate подтверждён, приём открыт по адресу песочницы.", "02.12", { k: "intake" }),
-          m(1, "stand", "Аттестация CartPilot пройдена. Проверьте отчёт и подпишите сертификат.", "11:20", { k: "agent", id: "C-104" }),
-          m(2, "ai", "Начата v2 из v1. Правила, цена и пара перенесены. v1 продолжает работать.", "09:28"),
-          m(2, "me", "Сделай R3 строже, порог 8", "09:29"),
-          m(2, "ai", "Принято, редакция 4. Готовность снята: нужен новый прогон.", "09:30"),
+          m(1, "ai", "v1 released. The Master Certificate is confirmed and the sandbox is accepting applications.", "02.12", { k: "intake" }),
+          m(1, "stand", "CartPilot certification passed, check the report and sign the certificate.", "11:20", { k: "agent", id: "C-104" }),
+          m(2, "ai", "Started v2 from v1. Rules, price and pair moved. v1 continues to work.", "09:28"),
+          m(2, "me", "Make R3 stricter, threshold 8", "09:29"),
+          m(2, "ai", "Revision 4 saved. Run the assessment again before submitting.", "09:30"),
         ];
         s.feed = [
-          { at: "12:52", text: "Data Mart API проверил сертификат ShopBot 2.1: допущен", who: "акцептор" },
-          { at: "11:20", text: "CartPilot прошёл аттестацию v1", who: "стенд" },
-          { at: "09:30", text: "Начата версия v2. v1 продолжает работать", who: "вы" },
+          { at: "12:52", text: "The Data Mart API has verified the ShopBot 2.1 certificate", who: "Acceptor" },
+          { at: "11:20", text: "CartPilot passes v1 certification", who: "Test stand" },
+          { at: "09:30", text: "Version v2 has started. v1 continues to work", who: "You" },
         ];
         return s;
       }),

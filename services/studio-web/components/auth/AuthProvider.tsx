@@ -24,9 +24,9 @@ export function kindOf(w: Pick<ConnectedWallet, "connectorType" | "walletClientT
 
 export function labelOf(w: Pick<ConnectedWallet, "connectorType" | "walletClientType" | "meta">): string {
   const k = kindOf(w);
-  if (k === "embedded") return "кошелёк Privy";
-  if (k === "phone") return `${w.meta?.name || "MetaMask"} на телефоне`;
-  return w.meta?.name || "кошелёк браузера";
+  if (k === "embedded") return "Privy wallet";
+  if (k === "phone") return `${w.meta?.name || "MetaMask"} on your phone`;
+  return w.meta?.name || "Browser wallet";
 }
 
 /** Theme of the Studio (saved choice or system), so the Privy window matches it. */
@@ -90,7 +90,7 @@ function Eip6963Bridge() {
       if (!d?.provider || d.info?.rdns !== rdns) return;
       const provider = d.provider;
       void (provider.request({ method: "eth_accounts" }) as Promise<string[]>).then((acc) => {
-        if (acc?.[0]) setWallets([{ address: acc[0], provider, kind: "injected", label: d.info?.name ?? "кошелёк браузера" }]);
+        if (acc?.[0]) setWallets([{ address: acc[0], provider, kind: "injected", label: d.info?.name ?? "Browser wallet" }]);
       }).catch(() => undefined);
     };
     window.addEventListener("eip6963:announceProvider", onAnnounce);
@@ -112,8 +112,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           theme: dark ? "dark" : "light",
           accentColor: dark ? "#FF650F" : "#D83E00",
           logo: `${BASE}/brand/${dark ? "logo-dark" : "logo"}.svg`,
-          landingHeader: "Вход в Licensr Studio",
-          loginMessage: "Кошелёк эмитента, почта или Google",
+          landingHeader: "Sign in to Licensr Studio",
+          loginMessage: "Use your wallet, Google, or email",
           showWalletLoginFirst: true,
           // Brief order. Rabby shows when installed, otherwise Privy fills the slot from its WalletConnect list (e.g. 1inch);
           // wallet_connect gives the phone QR; other installed extensions follow through detection

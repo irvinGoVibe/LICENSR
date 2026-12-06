@@ -151,30 +151,19 @@ export function loginPage() {
 <h1>Licensr issuer workspace</h1>
 <div id="signin" hidden><button id="signin-button">Sign in with wallet</button>
 <p class="muted">You sign a message for Base (chain ID 8453). It does not send a transaction or authorize issuance.</p></div>
-<div id="signed" hidden><p>Signed in as <code id="address"></code></p><p id="status"></p>
-<p id="admin-link" hidden><a href="/admin">Issuer applications (admin)</a> · <a href="/admin/accreditation">Package accreditation (admin)</a></p>
-<p><a href="/master">Master Certificate</a></p><button id="logout">Sign out</button></div>
 <p id="error" class="error"></p>`, `
 async function load() {
   const session = await currentSession();
-  $("signin").hidden = !!session;
-  $("signed").hidden = !session;
-  if (!session) return;
+  if (!session) { $("signin").hidden = false; return; }
   const next = new URLSearchParams(location.search).get("next");
   if (next) {
     let target = null;
     try { target = new URL(next, location.origin); } catch { target = null; }
     if (target && target.origin === location.origin) return location.assign(target.href);
   }
-  $("address").textContent = session.address;
-  $("admin-link").hidden = !session.admin;
-  try {
-    const issuer = await api("/issuer");
-    $("status").textContent = "Application status: " + issuer.status;
-  } catch (error) { fail(error); }
+  location.assign("/studio");
 }
 $("signin-button").onclick = () => signIn().then(load, fail);
-$("logout").onclick = () => api("/auth/logout", "POST", {}).then(load, fail);
 load();`);
 }
 

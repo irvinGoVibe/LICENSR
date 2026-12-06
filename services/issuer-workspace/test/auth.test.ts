@@ -123,17 +123,72 @@ describe("wallet sign-in", () => {
   });
 });
 
+describe("Studio password sign-in", () => {
+  test("the wallet binds its existing issuer, recovery rotates credentials and revokes password sessions", async () => {
+    const owner = newAccount();
+    const t = setupService({ admins: [owner.address] });
+    const walletCookie = await login(t, owner);
+    const address = owner.address.toLowerCase();
+    const project = t.workspace.createProject(address, "Owner workflow");
+    const password = crypto.randomUUID();
+    const data = { username: "Studio.Owner", password };
+    const bind = (cookie: string, password: string) => t.call("/auth/password", { method: "PUT", cookie, data: { ...data, password } });
+    expect((await bind("", password)).status).toBe(403);
+    expect((await bind(walletCookie, password)).status).toBe(200);
+    const outsider = await login(t, newAccount());
+    expect((await bind(outsider, crypto.randomUUID())).status).toBe(409);
+    const attempt = (username: string, password: string) => t.call("/auth/password", { data: { username, password } });
+    for (const [name, pw] of [["unknown.name", password], [data.username, "wrong password"]]) {
+      const failure = await attempt(name, pw);
+      expect(failure.status).toBe(401);
+      expect(await errorCode(failure)).toBe("invalid_credentials");
+    }
+    const signedIn = await attempt("studio.owner", password);
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.json()).toMatchObject({ address, method: "password", admin: false });
+    const cookie = signedIn.headers.get("set-cookie")!.split(";")[0];
+    expect(await (await t.call("/studio/projects", { cookie })).json()).toMatchObject([{ id: project.id }]);
+    expect((await t.call("/admin/applications", { cookie })).status).toBe(401);
+    expect((await bind(cookie, crypto.randomUUID())).status).toBe(403);
+    const replacement = crypto.randomUUID();
+    expect((await bind(walletCookie, replacement)).status).toBe(200);
+    expect((await t.call("/auth/session", { cookie })).status).toBe(401);
+    expect((await attempt(data.username, password)).status).toBe(401);
+    expect((await attempt(data.username, replacement)).status).toBe(200);
+    expect((await t.call("/auth/session", { cookie: walletCookie })).status).toBe(200);
+  });
+
+  test("password attempts from one client have a bounded rate", async () => {
+    const t = setupService();
+    for (let i = 0; i < 10; i++)
+      expect((await t.call("/auth/password", { data: { username: "tester", password: "wrong" } })).status).toBe(401);
+    const blocked = await t.call("/auth/password", { data: { username: "tester", password: "wrong" } });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBeTruthy();
+  });
+});
+
 describe("issuer application and admin review", () => {
-  test("before approval the issuer sees only profile and status; projects stay closed", async () => {
+  test("a fresh wallet can work on a project before applying, with paid runs and package submission locked", async () => {
     const t = setupService();
     const cookie = await login(t, newAccount());
+    expect(await (await t.call("/studio/projects", { cookie })).json()).toEqual([]);
+    const created = await t.call("/studio/projects", { data: { name: "First methodology" }, cookie });
+    expect(created.status).toBe(201);
+    const { id } = await created.json() as { id: string };
+    const path = `/studio/projects/${id}`;
+    expect((await t.call(path, { cookie })).status).toBe(200);
+    expect(await (await t.call("/issuer", { cookie })).json()).toMatchObject({ status: "draft", application: null });
     expect((await t.call("/issuer", { method: "PUT", data: profile, cookie })).status).toBe(200);
     const submitted = await t.call("/issuer/submit", { data: {}, cookie });
     expect(await submitted.json()).toMatchObject({ status: "submitted", id: expect.any(String), submittedAt: expect.any(String) });
-    const projects = await t.call("/studio/projects", { cookie });
-    expect(projects.status).toBe(403);
-    expect(await errorCode(projects)).toBe("issuer_not_approved");
-    expect((await t.call("/studio/projects", { data: { name: "Early" }, cookie })).status).toBe(403);
+    expect(await (await t.call("/studio/projects", { cookie })).json()).toMatchObject([{ id, name: "First methodology" }]);
+    const run = await t.call(`${path}/runs`, { data: { revision: 1 }, cookie, headers: { "Idempotency-Key": "test" } });
+    expect(run.status).toBe(403);
+    expect(await errorCode(run)).toBe("issuer_not_approved");
+    const submit = await t.call(`${path}/packages/submit`, { data: { digest: "a".repeat(64) }, cookie });
+    expect(submit.status).toBe(403);
+    expect(await errorCode(submit)).toBe("issuer_not_approved");
   });
 
   test("a non-admin cannot list or decide applications; an admin wallet can", async () => {
@@ -219,5 +274,6 @@ describe("review fixes: sign-in", () => {
     expect(page).toContain("wallet_switchEthereumChain");
     expect(page).toContain("new URL(next, location.origin)");
     expect(page).toContain("target.origin === location.origin");
+    expect(page).toContain('location.assign("/studio")');
   });
 });

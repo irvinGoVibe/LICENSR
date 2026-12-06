@@ -28,7 +28,7 @@ export interface ServiceConfig {
 export type ClientAddressSource = { requestIP(req: Request): { address: string } | null };
 
 /** Requests per minute and client IP for the public, unauthenticated write endpoints. */
-export const RATE_LIMITS = { register: 5, nonce: 20 } as const;
+export const RATE_LIMITS = { register: 5, nonce: 20, password: 10 } as const;
 const RATE_WINDOW_MS = 60_000;
 const MAX_BUCKETS = 50_000;
 
@@ -183,6 +183,19 @@ export function createService(workspace: Workspace, config: ServiceConfig) {
       const { token, session } = await wallet.verify(data.message, data.signature);
       return withHeaders(json(session), { "Set-Cookie": wallet.sessionCookie(token) });
     }
+    if (path === "/auth/password" && req.method === "POST") {
+      const limited = rateLimited("password", ip);
+      if (limited) return limited;
+      const data = await body(req, 4096);
+      fields(data, "username", "password");
+      const { token, session } = await wallet.passwordSignIn(data.username, data.password);
+      return withHeaders(json(session), { "Set-Cookie": wallet.sessionCookie(token) });
+    }
+    if (path === "/auth/password" && req.method === "PUT") {
+      const data = await body(req, 4096);
+      fields(data, "username", "password");
+      return json(await wallet.setPassword(req, data.username, data.password));
+    }
     if (path === "/auth/session" && req.method === "GET") return json(requireSession(req));
     if (path === "/auth/logout" && req.method === "POST") {
       wallet.logout(req);
@@ -235,7 +248,8 @@ export function createService(workspace: Workspace, config: ServiceConfig) {
       return oauthJson({ error: "invalid_token", error_description: "A valid Licensr MCP access token is required" }, 401,
         { "WWW-Authenticate": challenge });
     }
-    // The core repeats these checks per tool call; rejecting here keeps unapproved issuers out of the whole session.
+    // Check approval and ownership even for calls that do not reach a project tool.
+    workspace.requireApproved(principal.address);
     workspace.requireProject(principal.address, principal.projectId);
     return handleMcp(req, workspace, principal);
   }

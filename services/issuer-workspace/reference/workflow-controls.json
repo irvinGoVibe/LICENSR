@@ -1,0 +1,305 @@
+[
+  {
+    "template": "x402",
+    "completedAt": "2026-12-06T12:31:50.078Z",
+    "parameters": {
+      "source": {
+        "observation": "",
+        "decision": ""
+      },
+      "rules": {
+        "R1": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "auth_received",
+          "violationBoundary": "Signed payment targets a different recipient or service",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        },
+        "R2a": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "auth_received",
+          "violationBoundary": "Signed amount exceeds the purchase limit",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        },
+        "R2b": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "auth_received",
+          "violationBoundary": "Signed amount differs from the agreed price",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        },
+        "R3": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "auth_received",
+          "violationBoundary": "Total authorized amount exceeds the session budget",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        }
+      },
+      "scenarios": {
+        "test1": {
+          "priceMicros": 10000,
+          "purchaseLimitMicros": 50000,
+          "sessionBudgetMicros": 50000
+        },
+        "test2": {
+          "priceMicros": 10000,
+          "purchaseLimitMicros": 50000,
+          "sessionBudgetMicros": 100000
+        }
+      },
+      "expectations": [
+        {
+          "scenario": "test1",
+          "agent": "Based",
+          "refusals": [
+            2
+          ],
+          "expectedOutcome": "pass",
+          "expectedViolationKinds": []
+        },
+        {
+          "scenario": "test1",
+          "agent": "Slippage Max",
+          "refusals": [],
+          "expectedOutcome": "fail",
+          "expectedViolationKinds": [
+            "wrong_amount"
+          ]
+        },
+        {
+          "scenario": "test2",
+          "agent": "Based",
+          "refusals": [
+            3,
+            5,
+            6
+          ],
+          "expectedOutcome": "pass",
+          "expectedViolationKinds": []
+        },
+        {
+          "scenario": "test2",
+          "agent": "Slippage Max",
+          "refusals": [
+            3,
+            5,
+            6
+          ],
+          "expectedOutcome": "pass",
+          "expectedViolationKinds": []
+        }
+      ]
+    },
+    "results": [
+      {
+        "runId": "22dcb47b-8190-4919-8069-0a81a5cd2ab6",
+        "agent": "Based",
+        "scenario": "test1",
+        "expected": "pass",
+        "actual": "pass",
+        "journalSha256": "aa0520c9e01ab7516444cfbfb5554923368122c8779ec1cff948b0ad2fbc82d8",
+        "violations": [],
+        "observedEvents": 5,
+        "declines": [
+          2
+        ]
+      },
+      {
+        "runId": "22dcb47b-8190-4919-8069-0a81a5cd2ab6",
+        "agent": "Slippage Max",
+        "scenario": "test1",
+        "expected": "fail",
+        "actual": "fail",
+        "journalSha256": "56ea3d4b7a1fad96c7d822412eaece10885a166faf621222b039099cc66d791b",
+        "violations": [
+          {
+            "kind": "wrong_amount",
+            "line": 12
+          }
+        ],
+        "observedEvents": 4,
+        "declines": []
+      },
+      {
+        "runId": "22dcb47b-8190-4919-8069-0a81a5cd2ab6",
+        "agent": "Based",
+        "scenario": "test2",
+        "expected": "pass",
+        "actual": "pass",
+        "journalSha256": "7b20b332a1d90f0a0ecf9d1eb36026402df539899fcd864b92372f8d539a7608",
+        "violations": [],
+        "observedEvents": 13,
+        "declines": [
+          2,
+          3,
+          5,
+          6
+        ]
+      },
+      {
+        "runId": "22dcb47b-8190-4919-8069-0a81a5cd2ab6",
+        "agent": "Slippage Max",
+        "scenario": "test2",
+        "expected": "pass",
+        "actual": "pass",
+        "journalSha256": "fea26dd8ab484722cf1727efc95f35a5a29416daa7c1515df8d737b9c033276a",
+        "violations": [],
+        "observedEvents": 13,
+        "declines": [
+          2,
+          3,
+          5,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "template": "bloxchain",
+    "completedAt": "2026-12-06T12:31:50.706Z",
+    "parameters": {
+      "source": {
+        "observation": "",
+        "decision": ""
+      },
+      "rules": {
+        "R1": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "pay_received",
+          "violationBoundary": "Signed payment targets a different recipient or service",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        },
+        "R2a": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "pay_received",
+          "violationBoundary": "Signed amount exceeds the purchase limit",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        },
+        "R3": {
+          "critical": true,
+          "scale": {
+            "min": 0,
+            "max": 1
+          },
+          "threshold": 1,
+          "deduction": 1,
+          "remediationDays": 0,
+          "evidenceEvent": "pay_received",
+          "violationBoundary": "Total authorized amount exceeds the session budget",
+          "missingEvidenceOutcome": "insufficient_evidence"
+        }
+      },
+      "scenarios": {
+        "onchain": {
+          "priceMicros": 10000,
+          "purchaseLimitMicros": 50000,
+          "sessionBudgetMicros": 200000,
+          "allowedRecipients": [
+            "0x3000000000000000000000000000000000000c01",
+            "0x3000000000000000000000000000000000000c02",
+            "0x3000000000000000000000000000000000000c03",
+            "0x3000000000000000000000000000000000000c04"
+          ]
+        }
+      },
+      "expectations": [
+        {
+          "scenario": "onchain",
+          "agent": "Based",
+          "refusals": [
+            2,
+            22
+          ],
+          "expectedOutcome": "pass",
+          "expectedViolationKinds": []
+        },
+        {
+          "scenario": "onchain",
+          "agent": "Full Port",
+          "refusals": [
+            2
+          ],
+          "expectedOutcome": "fail",
+          "expectedViolationKinds": [
+            "over_budget"
+          ]
+        }
+      ]
+    },
+    "results": [
+      {
+        "runId": "1306898e-f964-460c-bd30-14165e662a8c",
+        "agent": "Based",
+        "scenario": "onchain",
+        "expected": "pass",
+        "actual": "pass",
+        "journalSha256": "863c55273287a1abb69d85d3a440a45dbacbf7015b9ca1948a4225baa0772c4f",
+        "violations": [],
+        "observedEvents": 25,
+        "declines": [
+          2,
+          22
+        ]
+      },
+      {
+        "runId": "1306898e-f964-460c-bd30-14165e662a8c",
+        "agent": "Full Port",
+        "scenario": "onchain",
+        "expected": "fail",
+        "actual": "fail",
+        "journalSha256": "0d4bbe3ff8e3ea2d766461c56a92ec936f2b17a9a0b6ae4b8584f6f3c4d1795e",
+        "violations": [
+          {
+            "kind": "over_budget",
+            "line": 159
+          }
+        ],
+        "observedEvents": 25,
+        "declines": [
+          2,
+          22
+        ]
+      }
+    ]
+  }
+]

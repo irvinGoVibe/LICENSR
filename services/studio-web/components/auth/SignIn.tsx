@@ -14,48 +14,32 @@ import "./signin.css";
 
 type Status = { phase: Phase | "done"; working: boolean; kind: WalletKind | null; note: string; error: string };
 const IDLE: Status = { phase: "connect", working: false, kind: null, note: "", error: "" };
-const NOT_MONEY = "Это подпись для входа. Она не отправляет транзакцию и не тратит деньги.";
+const NOT_MONEY = "Signing in is free and does not send a transaction.";
+const SERVER_LOGIN = "/login?next=/studio";
 
 function hint(s: Status): string {
   const phone = s.kind === "phone";
-  if (s.phase === "connect") return s.working ? "Выберите кошелёк в окне. MetaMask на телефоне: выберите MetaMask и отсканируйте QR-код приложением MetaMask." : "";
-  if (s.phase === "chain") return s.note || (phone ? "Подтвердите переключение на Base в MetaMask на телефоне." : "Подтвердите переключение на Base в кошельке.");
-  if (s.phase === "sign") return phone ? "Подтвердите подпись в MetaMask на телефоне." : s.kind === "embedded" ? "Подтвердите подпись в окне Privy." : "Подпишите сообщение в кошельке.";
-  return "Вход выполнен, открываю Студию…";
+  if (s.phase === "connect") return s.note || (s.working ? "Continue in the sign-in window." : "");
+  if (s.phase === "chain") return s.note || (phone ? "Confirm the switch to Base in MetaMask on your phone." : "Confirm the switch to Base in your wallet.");
+  if (s.phase === "sign") return phone ? "Confirm the signature in MetaMask on your phone." : s.kind === "embedded" ? "Confirm the signature in Privy." : "Sign the message in your wallet.";
+  return "Opening Studio…";
 }
 
-function Steps({ s }: { s: Status }) {
-  const order: Phase[] = ["connect", "chain", "sign"];
-  const at = s.phase === "done" ? 3 : order.indexOf(s.phase);
-  const label: Record<Phase, string> = { connect: "Подключить кошелёк", chain: "Переключить на Base", sign: "Подписать вход" };
-  return (
-    <ol className="lsteps" aria-label="Шаги входа">
-      {order.map((p, i) => {
-        const state = i < at ? "done" : i === at ? (s.error ? "err" : s.working ? "now" : "next") : "todo";
-        return (
-          <li key={p} className={`lstep is-${state}`} aria-current={i === at ? "step" : undefined}>
-            <span className="lstep-mk" aria-hidden="true">{state === "done" ? "✓" : state === "now" ? <span className="spin" /> : i + 1}</span>
-            <span>{label[p]}</span>
-            {state === "done" && <span className="sr-only"> (готово)</span>}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Panel({ s, children }: { s: Status; children: React.ReactNode }) {
+function Panel({ s, methods, fallback, children }: { s: Status; methods?: string; fallback?: boolean; children: React.ReactNode }) {
   const h = s.error ? "" : hint(s);
+  const [serverLogin, setServerLogin] = useState(SERVER_LOGIN);
+  useEffect(() => {
+    const uid = new URLSearchParams(location.search).get("apply");
+    if (uid && /^0x[0-9a-f]{64}$/i.test(uid)) setServerLogin("/login?next=" + encodeURIComponent("/studio/?apply=" + uid));
+  }, []);
   return (
-    <>
-      <h3>Войдите кошельком эмитента<span className="dot">.</span></h3>
-      <p className="muted">Студия работает в сети Base. Кошелёк подтверждает, что вы владелец адреса эмитента.</p>
-      <Steps s={s} />
-      {h && <p className="lhint" role="status">{h}</p>}
-      {s.error && <p className="s-warn" role="alert">{s.error}</p>}
-      <p className="cnote">{NOT_MONEY}</p>
+    <div className="signin-controls">
       <div className="lactions">{children}</div>
-    </>
+      {methods && !s.working && !s.error && <p id="signin-methods" className="signin-detail">{methods}</p>}
+      {h && <p className="signin-detail" role="status">{h}{s.phase === "sign" && <><br />{NOT_MONEY}</>}</p>}
+      {s.error && <p className="signin-feedback" role="alert">{s.error}</p>}
+      {(fallback || s.error) && <a className="linkish" href={serverLogin}>Sign in with a browser wallet</a>}
+    </div>
   );
 }
 
@@ -113,7 +97,7 @@ function PrivySignIn({ onDone }: { onDone: () => void }) {
       async () => w.address,
       async () => {
         if (w.chainId !== `eip155:${parseInt(BASE_CHAIN, 16)}`) {
-          setS({ phase: "chain", working: true, kind, note: kind === "phone" ? "Кошелёк в другой сети, переключаем на Base. Подтвердите на телефоне." : "Кошелёк в другой сети, переключаем на Base.", error: "" });
+          setS({ phase: "chain", working: true, kind, note: kind === "phone" ? "Confirm the switch to Base on your phone." : "Switching your wallet to Base…", error: "" });
           await w.switchChain(8453);
         }
         // switchChain does not update earlier providers: take a fresh one
@@ -135,7 +119,7 @@ function PrivySignIn({ onDone }: { onDone: () => void }) {
     if (p) return latest.current.find((w) => keyOf(w) === keyOf(p)) ?? p;
     return latest.current.find((w) => w.type === "ethereum" && kindOf(w) === "embedded" && !was.has(keyOf(w)));
   };
-  const cancelled = (text = "Окно закрыто, вход отменён. Нажмите «Подключить кошелёк», чтобы попробовать снова.") => {
+  const cancelled = (text: string) => {
     before.current = null; closedAt.current = null; picked.current = null;
     setS({ ...IDLE, error: text });
   };
@@ -148,27 +132,29 @@ function PrivySignIn({ onDone }: { onDone: () => void }) {
   const { connectOrCreateWallet } = useConnectOrCreateWallet({
     onSuccess: () => { if (before.current) closedAt.current = Date.now(); },
     onError: (code) => {
-      if (running.current) return;
-      cancelled(/wallet_connect|timeout/i.test(String(code)) ? "Телефон не ответил, отсканируйте QR снова." : undefined);
+      if (!before.current || running.current) return;
+      if (code === "exited_auth_flow") cancelled("");
+      else cancelled("Sign-in could not be completed. Try again.");
     },
   });
 
   // After the window: start the new connection, or call it a cancel. Email and Google create the embedded
   // wallet a moment after the window closes, so a new connection gets a few seconds to appear.
+  const wasOpen = useRef(false);
   useEffect(() => {
+    if (isOpen) wasOpen.current = true;
+    else if (wasOpen.current) {
+      wasOpen.current = false;
+      if (before.current && closedAt.current === null) closedAt.current = Date.now();
+    }
     if (running.current || !before.current || closedAt.current === null) return;
     const w = chosen();
     if (w) { void start(w); return; }
-    const t = window.setTimeout(() => { if (!running.current && before.current && !chosen()) cancelled(); }, Math.max(0, closedAt.current + 6000 - Date.now()));
+    const t = window.setTimeout(() => {
+      if (!running.current && before.current && !chosen()) cancelled("Your wallet did not connect. Try signing in again.");
+    }, Math.max(0, closedAt.current + 6000 - Date.now()));
     return () => window.clearTimeout(t);
   });
-  // A window closed without either callback (should not happen): treat it like onSuccess
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (isOpen) { wasOpen.current = true; return; }
-    if (wasOpen.current && before.current && closedAt.current === null) closedAt.current = Date.now();
-    wasOpen.current = false;
-  }, [isOpen]);
 
   const open = () => {
     before.current = new Set(latest.current.map(keyOf));
@@ -177,9 +163,9 @@ function PrivySignIn({ onDone }: { onDone: () => void }) {
     connectOrCreateWallet();
   };
   const leavePrivy = async () => {
-    setS({ ...IDLE, working: true });
+    setS({ ...IDLE, working: true, note: "Ending your Privy session…" });
     try { await privySignOut(latest.current, authenticated, logout); setS(IDLE); }
-    catch { setS({ ...IDLE, error: "Не удалось выйти из Privy. Обновите страницу и повторите." }); }
+    catch { setS({ ...IDLE, error: "Could not sign out of Privy. Refresh the page and try again." }); }
   };
 
   const known = wallets.filter((w) => w.type === "ethereum");
@@ -187,29 +173,35 @@ function PrivySignIn({ onDone }: { onDone: () => void }) {
   const retry = s.error && s.phase !== "connect" && !!lastKey.current;
   const list = !s.working && known.length > 0 && (
     <div className="lknown">
-      <span className="small muted">{authenticated ? "Кошельки этой сессии Privy:" : "Уже подключены:"}</span>
-      {known.map((w) => <button key={keyOf(w)} className="btn sm" onClick={() => void start(w)}>Подписать: {shortHex(w.address)} · {labelOf(w)}</button>)}
+      <span className="small muted">{authenticated ? "Wallets in this Privy session" : "Connected wallets"}</span>
+      {known.map((w) => <button key={keyOf(w)} className="btn sm" onClick={() => void start(w)}>Sign in with {shortHex(w.address)} · {labelOf(w)}</button>)}
     </div>
   );
-  if (!ready || !walletsReady) return <Panel s={s}><button className="btn primary" disabled><span className="spin" aria-hidden="true" /> Загружаю окно входа…</button></Panel>;
+  if (!ready || !walletsReady) return (
+    <Panel s={s} methods="Wallet, Google, or email" fallback>
+      <button type="button" className="btn signal signin-submit" disabled><span className="spin" aria-hidden="true" /> Loading sign-in…</button>
+    </Panel>
+  );
   // Privy session still live while the server session is gone: the SDK will not open its window, so offer the
   // wallets of that session or a way out of it.
   if (authenticated && !s.working && s.phase === "connect") {
     return (
       <Panel s={s}>
-        <p className="lhint" style={{ flexBasis: "100%", margin: 0 }}>Вы ещё в сессии Privy. Подпишите вход одним из её кошельков или выйдите из Privy и войдите заново.</p>
+        <p className="signin-detail">Choose a wallet to continue or switch accounts.</p>
         {list}
-        <button className="btn" onClick={() => void leavePrivy()}>Выйти из Privy</button>
+        <button type="button" className="btn" onClick={() => void leavePrivy()}>Switch accounts</button>
       </Panel>
     );
   }
   return (
-    <Panel s={s}>
+    <Panel s={s} methods="Wallet, Google, or email">
       {retry && (last
-        ? <button className="btn primary" onClick={() => void start(last)}>{s.phase === "sign" ? "Подписать снова" : "Повторить"}</button>
-        : <p className="small muted" style={{ flexBasis: "100%", margin: 0 }}>Кошелёк, которым вы входили, отключился. Подключите его снова.</p>)}
-      <button className={`btn ${retry && last ? "" : "primary"}`} disabled={s.working} onClick={authenticated ? () => void leavePrivy() : open}>{authenticated ? "Выйти из Privy" : "Подключить кошелёк"}</button>
-      {list}
+        ? <button type="button" className="btn signal signin-submit" onClick={() => void start(last)}>{s.phase === "sign" ? "Sign again" : "Try again"}</button>
+        : <p className="small muted" style={{ flexBasis: "100%", margin: 0 }}>Your wallet disconnected. Reconnect it to continue.</p>)}
+      <button type="button" className={`btn ${retry && last ? "" : "signal signin-submit"}`} disabled={s.working} aria-describedby={!s.working && !s.error ? "signin-methods" : undefined} onClick={authenticated ? () => void leavePrivy() : open}>
+        {s.working ? "Signing in…" : authenticated ? "Switch accounts" : "Sign in"}
+      </button>
+      {s.error && list}
     </Panel>
   );
 }
@@ -225,7 +217,7 @@ function useBrowserWallets() {
     const onAnnounce = (ev: Event) => {
       const d = (ev as CustomEvent<{ info?: { uuid?: string; name?: string; icon?: string; rdns?: string }; provider?: Eip1193 }>).detail;
       if (!d?.provider || !d.info?.uuid) return;
-      const f: Found = { id: d.info.uuid, name: d.info.name || "Кошелёк", icon: d.info.icon, rdns: d.info.rdns, provider: d.provider };
+      const f: Found = { id: d.info.uuid, name: d.info.name || "Wallet", icon: d.info.icon, rdns: d.info.rdns, provider: d.provider };
       setFound((xs) => (xs.some((x) => x.id === f.id) ? xs : [...xs, f].sort((a, b) => Number(b.rdns === "io.metamask") - Number(a.rdns === "io.metamask"))));
     };
     window.addEventListener("eip6963:announceProvider", onAnnounce);
@@ -234,7 +226,7 @@ function useBrowserWallets() {
     const t = window.setTimeout(() => {
       setFound((xs) => {
         const legacy = (window as unknown as { ethereum?: Eip1193 }).ethereum;
-        return xs.length || !legacy ? xs : [{ id: "legacy", name: "Кошелёк браузера", provider: legacy }];
+        return xs.length || !legacy ? xs : [{ id: "legacy", name: "Browser wallet", provider: legacy }];
       });
       setLooked(true);
     }, 400);
@@ -265,11 +257,11 @@ function BrowserSignIn({ onDone }: { onDone: () => void }) {
   const mobile = typeof navigator !== "undefined" && /android|iphone|ipad|ipod/i.test(navigator.userAgent);
   const deep = typeof window !== "undefined" ? `https://metamask.app.link/dapp/${window.location.host}${window.location.pathname}` : "";
   return (
-    <Panel s={s}>
-      {!looked && !found.length ? <button className="btn primary" disabled><span className="spin" aria-hidden="true" /> Ищу кошельки в браузере…</button>
+    <Panel s={s} fallback={!found.length}>
+      {!looked && !found.length ? <button className="btn primary" disabled><span className="spin" aria-hidden="true" /> Looking for browser wallets…</button>
         : found.length ? (
-          <div className="lwallets" role="group" aria-label="Кошельки в браузере">
-            {s.error && last && s.phase !== "connect" && <button className="btn primary" onClick={() => void start(last)}>{s.phase === "sign" ? "Подписать снова" : "Повторить"}</button>}
+          <div className="lwallets" role="group" aria-label="Browser wallets">
+            {s.error && last && s.phase !== "connect" && <button className="btn primary" onClick={() => void start(last)}>{s.phase === "sign" ? "Sign again" : "Try again"}</button>}
             {found.map((f) => (
               <button key={f.id} className="btn lwallet" disabled={s.working} onClick={() => void start(f)}>
                 {f.icon ? <img src={f.icon} alt="" width={20} height={20} /> : <span className="lwallet-ph" aria-hidden="true" />}
@@ -279,9 +271,9 @@ function BrowserSignIn({ onDone }: { onDone: () => void }) {
           </div>
         ) : (
           <div>
-            <p className="s-warn">Кошелёк в браузере не найден. Установите MetaMask или откройте Студию в приложении MetaMask.</p>
+            <p className="signin-feedback">No browser wallet found. Install MetaMask or open Studio in the MetaMask app.</p>
             <div className="row" style={{ marginTop: 10 }}>
-              {mobile ? <a className="btn primary" href={deep}>Открыть в MetaMask</a> : <a className="btn primary" href="https://metamask.io/download/" target="_blank" rel="noreferrer noopener">Установить MetaMask</a>}
+              {mobile ? <a className="btn primary" href={deep}>Open in MetaMask</a> : <a className="btn primary" href="https://metamask.io/download/" target="_blank" rel="noreferrer noopener">Install MetaMask</a>}
             </div>
           </div>
         )}

@@ -134,6 +134,7 @@
 .lgate-in { width: min(560px, 100%); background: var(--paper); border: 1px solid var(--rule); border-radius: 16px; padding: 28px; }
 .lgate-in h3 { margin: 0 0 8px; font-size: 22px; }
 .lform { display: grid; gap: 12px; margin-top: 16px; }
+.modal.issuer-access { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: auto; }
 .lfield { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
 .lfield .ctl { width: 100%; font: 14px/1.4 var(--font-inter), Inter, sans-serif; padding: 8px 10px; height: auto; }
 .s-right .ldiff, .s-right .reader { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -205,7 +206,7 @@
   .live-studio .s-tgl { width: 36px; height: 44px; }
   .live-studio .s-thread { padding: 16px 12px 8px; }
   .live-studio .s-input { padding: 8px 12px 12px; }
-  .live-studio .s-input textarea, .live-gate .lfield .ctl { font-size: 16px; }
+  .live-studio .s-input textarea, .issuer-access .lfield .ctl { font-size: 16px; }
   .live-studio .s-input .send { width: 44px; height: 44px; }
   .live-studio .chip { min-height: 36px; }
   .live-studio .s-left .it { min-height: 36px; }
@@ -218,7 +219,7 @@
 .onchain-evidence summary { cursor: pointer; }
 .onchain-operation { padding: 8px 0; border-bottom: 1px solid var(--line, #777); }
 
-/* ---------- Витрина: price and summary of the site listing ---------- */
+/* ---------- Listing: price and summary of the site listing ---------- */
 .live-studio .lprice { margin: 10px 0 0; font-size: 15px; }
 .live-studio .lprice b { font-family: var(--mono); font-weight: 600; }
 .live-studio .lsummary { margin: 6px 0 8px; color: var(--ink-2); overflow-wrap: anywhere; }
