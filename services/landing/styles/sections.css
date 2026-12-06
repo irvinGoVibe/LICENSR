@@ -444,3 +444,72 @@ main .section.home-hero{padding-top:40px}
 
 /* #live is a ruled table of facts, not a set of cards: no dark-card corners here (owner 06.12). */
 #live .fact-grid.card-grid>.card::before,#live .fact-grid.card-grid>.card::after{content:none}
+
+/* ---------- 20. W24 fixes from the W22 section audit (06.12) ---------- */
+/* Stamp states read at least 4.5:1 in both themes and inside ink bands. Ink bands carry the dark-theme sunk, tint and
+   danger tokens, so a stamp inside one never takes the light-theme values (the old Expired stamp was #F3F3F2 on #E8E7E4).
+   Revoked sits on the surface: #C62A2F on #fff 5.56:1, #F0595E on #171717 5.4:1. */
+.ink-band{--surface-sunk:#262626;--accent-tint:#35261E;--danger:#F0595E}
+.stamp.revoked{background:var(--surface)}
+/* /proof#chain: status and check time on two lines, never three. */
+.registry-status small{display:block;margin-top:2px;white-space:nowrap;color:var(--ink-2)}
+/* Home #live: the value is the source link; no repeated pill. */
+#live .fact-grid strong a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;color:inherit}
+#live .fact-grid strong a>span{font-family:Inter,sans-serif;font-size:.8em;color:var(--accent-text)}
+#live .fact-grid strong a:hover{text-decoration-thickness:2px}
+/* /proof hero: a compact index of what can be checked. */
+.proof-index.num-list--links .num-list__row{padding:14px 0}
+.proof-index .num-list__body{margin-top:2px;font-size:15px}
+@media(min-width:900px){.proof-hero>.proof-index{align-self:end}}
+/* /methodology#situations at phone width: number on the left, the situation as the title, the correct behaviour and the
+   requirement as two short lines under it. No repeated column labels. */
+@media(max-width:560px){
+ .methodology-table.table-wrap tr{display:grid!important;grid-template-columns:28px minmax(0,1fr);column-gap:12px;padding:12px 0!important}
+ .methodology-table.table-wrap td,.methodology-table.table-wrap td:last-child{display:block!important;grid-column:2;padding:0!important;text-align:left;font-size:15px;line-height:1.4}
+ .methodology-table.table-wrap td::before{content:none!important}
+ .methodology-table.table-wrap td:first-child{grid-column:1;grid-row:1/span 3;font:500 13px/1.6 var(--font-mono);color:var(--ink-2)}
+ .methodology-table.table-wrap td:nth-child(2){font-weight:600;font-size:16px}
+ .methodology-table.table-wrap td:nth-child(3){margin-top:4px;color:var(--ink-2)}
+ .methodology-table.table-wrap td:last-child{margin-top:2px;font:400 13px/1.5 var(--font-mono);color:var(--ink-2)}
+ .methodology-table.table-wrap td:last-child::before{content:"Requirement "!important;font-weight:400}
+}
+/* /how-it-works#access at phone width: Refusal and Admission stack in one column (owner: no 2 to 3 word lines). Step 2
+   points down with the ordinary step arrow; the branch connector is not drawn in one column. */
+@media(max-width:560px){
+ .steps-fork,.steps-fork.card-grid{grid-template-columns:minmax(0,1fr)}
+ .steps-fork>.step:nth-child(n){grid-column:1}
+ .steps-fork>.step:nth-child(2) .fork-connector{display:none}
+ .steps-fork>.step:nth-child(2) .step-connector{left:44px;right:auto;top:auto;bottom:-36px;width:14px;height:28px;border:0;border-radius:0;background:linear-gradient(var(--accent),var(--accent)) center top/2px 16px no-repeat}
+ .steps-fork>.step:nth-child(2) .step-connector::before{content:none}
+ .steps-fork>.step:nth-child(2) .step-connector::after{left:auto;right:0;top:auto;bottom:0;transform:none}
+ .steps.steps-fork>.step:nth-child(n+3) h3.card__title{font-size:var(--card-title-fs)}
+ .steps-fork>.step:nth-child(n+3) .step-top{display:flex}
+}
+/* /how-it-works#roles: what the role signs or checks closes each card. */
+.role-signs{margin:auto 0 0;padding-top:12px;border-top:1px solid var(--line);color:var(--card-ink,var(--ink))!important}
+.role .card__text:has(+.role-signs){margin-bottom:16px}
+.role .role-signs+.role-edge{margin-top:16px}
+/* /how-it-works#glossary: a ruled list like the tables. No outer frame, no tiles. */
+.glossary{display:block;margin:0;border:0;background:none;border-bottom:1px solid var(--line)}
+.glossary>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);column-gap:var(--grid-gutter,24px);padding:20px 0;background:none;border-top:1px solid var(--line)}
+.glossary dd{margin:0;max-width:64ch;color:var(--ink-2)}
+@media(max-width:767px){.glossary>div{grid-template-columns:minmax(0,1fr);row-gap:6px;padding:16px 0}}
+/* Section index chips: when the row scrolls, the right edge fades so a cut chip reads as "more", and the last chip can
+   scroll clear of the fade. */
+@media(max-width:1100px){
+ .site-index-track{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent)}
+ .site-index-track::after{content:"";flex:none;width:32px;height:1px}
+}
+/* Home logo band, dark theme (W24): the wordmark is light grey on dark concrete with a soft vignette, built from the
+   light-theme band, so it reads at every width (the old dark file had a black wordmark on dark concrete). */
+[data-theme=dark] .logo-concrete-band{background-image:url('/images/engraved/logo-concrete-band-dark-w24.webp')}
+/* /about text sections: one column; the EvalLens figure and the link list follow the text on axis 1. */
+.section--text>.about-stat,.section--text>.link-list,.section--text>.footer-brand{margin-top:32px}
+.section--text>.about-stat .proof-stat{max-width:40ch}
+/* Orphans (W22 audit "auto"): body copy, leads and intros avoid a lone last word; headings already balance. */
+main :is(p,dd,li,.num-list__body,.num-list__title,.card__text){text-wrap:pretty}
+.stub-hero .actions .button{max-width:100%}
+/* /proof#log: the outcome toggles start on the left axis at every width. */
+.log-tabs.actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0 0 24px}
+.log-tabs .theme-toggle{flex:none;width:auto;margin:0}
+.section-text a{white-space:nowrap}

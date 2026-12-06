@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 const sections: Record<string, [string, string][]> = {
   "/methodology": [
     ["scope", "Scope"], ["requirements", "Requirements"], ["stand", "Stand"], ["situations", "Situations"],
-    ["today", "Today"], ["limits", "Limits"], ["cta", "Bring a methodology"],
+    ["limits", "Limits"], ["cta", "Bring a methodology"],
   ],
   "/proof": [
     ["certificate", "Certificate"], ["chain", "Chain"], ["contracts", "Contracts"], ["e2e", "End-to-end"],
@@ -51,7 +51,17 @@ export function SectionIndex() {
   }, [entries]);
 
   if (!host || !entries) return null;
-  return createPortal(<div className="site-index-track">
+  // Keyboard focus can land on a chip that is only a few pixels inside the faded edge; scroll the row so the whole chip
+  // clears the 40 px fade (the browser treats a partly visible chip as already in view).
+  const onFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    const track = e.currentTarget, chip = e.target as HTMLElement;
+    if (chip.tagName !== "A") return;
+    const fade = 48, c = chip.getBoundingClientRect(), t = track.getBoundingClientRect();
+    const left = c.left - t.left + track.scrollLeft, right = left + c.width;
+    if (right > track.scrollLeft + track.clientWidth - fade) track.scrollLeft = right - track.clientWidth + fade;
+    else if (left < track.scrollLeft + fade) track.scrollLeft = Math.max(0, left - fade);
+  };
+  return createPortal(<div className="site-index-track" onFocus={onFocus}>
     {entries.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
   </div>, host);
 }
