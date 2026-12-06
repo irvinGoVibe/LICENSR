@@ -9,13 +9,19 @@ import { useLive } from "@/lib/live";
 import { Modal } from "@/components/Modal";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { RunView } from "./RunView";
+import { EnsWorkflow, ENS_TITLE } from "./EnsWorkflow";
+import { Ax1Programme } from "./Ax1Programme";
+import { PublicListing } from "./PublicListing";
+import { AX1_PROGRAMME } from "@/lib/publishedProgramme";
 import "./workflow-cabinet.css";
 
 const flows = {
   x402: { title: "x402 Spending Check", description: "Checks the price, recipient and spending limits of x402 payment authorizations." },
   bloxchain: { title: "SpendGuard on Bloxchain", description: "Checks how an agent spends through a Bloxchain Account with SpendGuard." },
 };
-const tabs = ["Results", "Rules", "Certificates"] as const;
+type WorkflowId = "ens" | ProjectTemplate | typeof AX1_PROGRAMME.id;
+const workflowIds: WorkflowId[] = ["x402", "bloxchain", AX1_PROGRAMME.id, "ens"];
+const tabs = ["Results", "Rules", "Certificates", "Public listing"] as const;
 const sections = ["Workflows", "Agent Inbox", "Certificates"] as const;
 const date = (s: string | number) => new Date(s).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 const err = (e: unknown) => e instanceof Error ? e.message : "Unable to load records";
@@ -178,7 +184,7 @@ export function WorkflowCabinet({ onSignIn }: {
   const { session, issuer } = useLive();
   const [section, setSection] = useState<typeof sections[number]>("Workflows");
   const [tab, setTab] = useState<typeof tabs[number]>("Results");
-  const [flow, setFlow] = useState<ProjectTemplate>("x402"), [projectId, setProjectId] = useState("");
+  const [flow, setFlow] = useState<WorkflowId>("x402"), [projectId, setProjectId] = useState("");
   const [data, setData] = useState<WorkflowDashboard | null>(null), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const [controls, setControls] = useState<BuiltinWorkflow[]>([]), [controlError, setControlError] = useState("");
   useEffect(() => {
@@ -199,8 +205,13 @@ export function WorkflowCabinet({ onSignIn }: {
     if (address) api.dashboard().then(d => { if (current) setData(d); }).catch(e => { if (current) setError(err(e)); });
     return () => { current = false; };
   }, [address, reload]);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("workflow");
+    const selected = workflowIds.find(item => item === id);
+    if (selected) setFlow(selected);
+  }, []);
   const byFlow = (id: ProjectTemplate) => data?.projects.filter(p => (p.template ?? "x402") === id) ?? [];
-  const projects = byFlow(flow);
+  const projects = flow === "ens" || flow === AX1_PROGRAMME.id ? [] : byFlow(flow);
   const project = projects.find(p => p.id === projectId) ?? projects[0];
   const baseline = controls.find(w => w.template === flow);
   const parameters = project?.methodology.parameters ?? baseline?.parameters;
@@ -209,7 +220,7 @@ export function WorkflowCabinet({ onSignIn }: {
   const blocked = !address ? <p className="wc-empty"><button onClick={onSignIn} className="linkish">Sign in</button> to view issuer records.</p>
     : error ? <p role="alert">{error} <button className="linkish" onClick={() => setReload(v => v + 1)}>Retry</button></p>
     : !data ? <p role="status">Loading issuer records…</p> : null;
-  const switchFlow = (f: ProjectTemplate) => { setFlow(f); setProjectId(""); };
+  const switchFlow = (f: WorkflowId) => { setFlow(f); setProjectId(""); };
   const closeApplication = () => { setApply(""); const u = new URL(location.href); u.searchParams.delete("apply"); history.replaceState(null, "", u); setReload(v => v + 1); };
   return <div className="wc"><aside className="wc-side">
     <div className="wc-brand"><img className="logo-l" src={BASE + "/brand/logo.svg"} alt="Licensr" /><img className="logo-d" src={BASE + "/brand/logo-dark.svg"} alt="Licensr" /><span>Studio</span></div>
@@ -221,10 +232,21 @@ export function WorkflowCabinet({ onSignIn }: {
   </aside><main className="wc-main"><div className="wc-context">Issuer workspace <span>/</span> {section}</div>
     <header className="wc-heading"><h1>{section}</h1><button className="btn sm" onClick={() => setReload(v => v + 1)}>Refresh</button></header>
     {section === "Workflows" && <>
-      <div className="wc-picker">{(Object.keys(flows) as ProjectTemplate[]).map(f => <button key={f} aria-pressed={flow === f} onClick={() => switchFlow(f)}>
-        <span className="wc-symbol" aria-hidden="true">{f === "x402" ? "×" : "◇"}</span><b>{flows[f].title}</b><span aria-hidden="true">↗</span></button>)}</div>
-      <section className="wc-panel"><header><h2>{flows[flow].title}</h2><p>{flows[flow].description}</p>
-      {project && <div className="wc-line"><label>Issuer project <select className="ctl" value={project.id} onChange={e => setProjectId(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>}</header>
+      <div className="wc-picker">{workflowIds.map(f => <button key={f} aria-pressed={flow === f} onClick={() => switchFlow(f)}>
+        <span className="wc-symbol" aria-hidden="true">{f === "x402" ? "×" : f === "bloxchain" ? "◇" : "✓"}</span><b>{f === "ens" ? ENS_TITLE : f === AX1_PROGRAMME.id ? AX1_PROGRAMME.title : flows[f].title}</b><span aria-hidden="true">↗</span></button>)}</div>
+      {flow === "ens" ? <EnsWorkflow /> : flow === AX1_PROGRAMME.id ? <section className="wc-panel">
+        <header>
+          <h2>{AX1_PROGRAMME.title}</h2><p>{AX1_PROGRAMME.description}</p>
+          <p>Version {AX1_PROGRAMME.version} · <a className="linkish" href={AX1_PROGRAMME.issuerUrl}>{AX1_PROGRAMME.issuerName}</a></p>
+        </header>
+        <div className="wc-tabs" aria-label="Workflow details">{tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
+        <div className="wc-body">{tab === "Public listing" ? <>
+          <h3>{AX1_PROGRAMME.title} · Version {AX1_PROGRAMME.version}</h3>
+          <p>This programme is managed by the AX1 issuer.</p>
+          <a className="linkish" href={AX1_PROGRAMME.issuerUrl}>Open programme in Verify</a>
+        </> : <Ax1Programme key={reload} tab={tab} />}</div>
+      </section> :
+      <section className="wc-panel"><header><h2>{flows[flow].title}</h2><p>{flows[flow].description}</p></header>
       <div className="wc-tabs" aria-label="Workflow details">{tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
       <div className="wc-body">
       {tab === "Results" && <>
@@ -237,12 +259,23 @@ export function WorkflowCabinet({ onSignIn }: {
         <h3>Scenario limits</h3>{Object.entries(parameters.scenarios).map(([id,s]) => <div className="wc-record" key={id}><b>{id}</b><p>Price {formatUsdc(s.priceMicros)} · Purchase limit {formatUsdc(s.purchaseLimitMicros)} · Budget {formatUsdc(s.sessionBudgetMicros)}</p></div>)}
         {address && blocked}</>)}
       {tab === "Certificates" && (blocked ?? <Certificates projects={project ? [project] : []} />)}
-      </div></section></>}
+      {tab === "Public listing" && (blocked ?? (project ? <>
+        {projects.length > 1 && <label className="wc-listing-project">Issuer project
+          <select className="ctl" value={project.id} onChange={event => setProjectId(event.target.value)}>
+            {projects.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+          </select>
+        </label>}
+        <PublicListing key={project.id + "/" + reload} project={project} />
+      </> : <p>No issuer project for this workflow yet.</p>))}
+      </div></section>}</>}
     {section === "Agent Inbox" && <section className="wc-panel wc-body">{blocked ?? (data?.submissions.length ? data.submissions.map(a => {
       const p = data.projects.find(p => p.id === a.projectId)!;
       return <button className="wc-inbox" key={a.id} onClick={() => setRecord(a)}><b>{a.name}</b><span>{flows[p.template ?? "x402"].title} · Revision {a.revision}</span><small>{date(a.createdAt)}</small></button>;
     }) : <p className="wc-empty">No agent applications received. Share the application link on an issued Master Certificate to receive submissions.</p>)}</section>}
-    {section === "Certificates" && (blocked ?? (Object.keys(flows) as ProjectTemplate[]).map(f => <section className="wc-panel wc-body" key={f}><h2>{flows[f].title}</h2><Certificates projects={byFlow(f)} /></section>))}
+    {section === "Certificates" && <>
+      {blocked ?? (Object.keys(flows) as ProjectTemplate[]).map(f => <section className="wc-panel wc-body" key={f}><h2>{flows[f].title}</h2><Certificates projects={byFlow(f)} /></section>)}
+      <section className="wc-panel wc-body"><h2>{AX1_PROGRAMME.title}</h2><Ax1Programme key={reload} tab="Certificates" /></section>
+    </>}
     {record && <Modal label="Agent application" onClose={() => setRecord(null)}><h2>{record.name}</h2><p>Application received · {date(record.createdAt)}</p>
       <p>Applicant wallet <code>{record.applicant}</code></p><p>Submitted manifest digest <code>{record.codeDigest}</code></p>
       <a href={explorer(record.masterUid)} target="_blank" rel="noreferrer">Master Certificate · Revision {record.revision}</a>

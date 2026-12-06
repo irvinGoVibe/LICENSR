@@ -255,6 +255,12 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 При `invalid_chain` поля отсутствующих или чужих звеньев — `null`. `out_of_scope` из-за `?scope=` даёт `failedLink: null`,
 из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
 
+### `GET /master-certificates/:uid/agent-certificates?after=` — публичный
+
+Список для страницы опубликованной версии. Индекс ищет Agent Certificates по схеме, эмитенту и `refUID` указанного Master Certificate. Сервис повторно сверяет ссылки и схемы по Base и возвращает статус всей цепочки через Verify. В выдаче есть действующие, истёкшие и отозванные записи.
+
+Ответ содержит `masterCertificateUid`, `assessmentId`, `assessmentVersion`, `items[]` с полями `uid`, `agentId`, `issuedAt`, `expiresAt`, `status` и курсор `next`. Времена указаны в секундах Unix, `expiresAt: 0` означает отсутствие срока. Страница содержит до 50 записей, `next: null` означает конец списка. Ошибка индекса или сети отличается от пустого списка.
+
 ## Квитанции акцептора
 
 Реализовано в коде [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#api)
