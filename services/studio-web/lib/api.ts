@@ -273,7 +273,7 @@ export function errorText(e: unknown): string {
     stale_revision: "The draft changed. Review the latest revision and try again.",
     sensitive_confirmation_required: "Confirm the changes to the threshold, critical status, or deduction.",
     package_gate_closed: "Run the full matrix for the current revision and verify that every result matches.",
-    issuer_not_approved: "This action requires an approved application. Open Test stand and MCP access in Studio.",
+    issuer_not_approved: "This action requires an approved issuer. Open Issuer application in Studio.",
     origin_mismatch: "Open Studio from its official address and try again.",
     quota_exceeded: "You’ve used all available assessment cells.",
     insufficient_cell_quota: "The issuer quota does not have enough cells for this run.",

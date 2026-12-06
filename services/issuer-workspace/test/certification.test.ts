@@ -447,6 +447,61 @@ describe("methodology listing", () => {
     expect((await t.call(firstUrl)).status).toBe(404);
   });
 
+  test("an accredited successor takes over the programme URL and keeps the previous certificate links", async () => {
+    const t = await setup("https://licensr.site");
+    const detail = `/public/methodologies/${t.projectId}`;
+    const oldDigest = await submitPackage(t);
+    expect((await approve(t, oldDigest)).status).toBe(200);
+    const oldMaster = await prepared(t, oldDigest);
+    const oldIssued = await submitMaster(t, oldDigest, await sign(t.issuer, oldMaster.typedData));
+    expect(oldIssued.status).toBe(200);
+    t.workspace.updateListing(t.projectId, 10_000, "Original description");
+    expect((await t.call(`${project(t)}/listing/publish`, t.issuerCookie, { digest: oldDigest })).status).toBe(200);
+    const original = (await t.call(detail)).body;
+
+    const issuer = newAccount();
+    const issuerCookie = await login({ ...t, call: legacyCall(t.service) } as never, issuer);
+    const issuerAddress = approveIssuer(t.workspace, issuer.address);
+    const successor = { ...t, issuer, issuerCookie, issuerAddress,
+      projectId: t.workspace.createProject(issuerAddress, "Spend checks").id };
+    const successorDigest = await submitPackage(successor);
+    t.workspace.updateListing(successor.projectId, 10_000, "Successor description");
+    const path = `/admin/programmes/${t.projectId}/transfer`;
+    const input = { currentVersionId: original.versionId, successorProjectId: successor.projectId, successorDigest };
+
+    expect((await t.call(path, successor.issuerCookie, input)).status).toBe(401);
+    expect((await t.call(path, t.adminCookie, input)).body.error.code).toBe("accreditation_required");
+    expect((await approve(t, successorDigest)).status).toBe(200);
+    const accreditation = t.certification.projectReviews(successor.projectId)[0].accreditationUid!;
+    const record = t.chain.attestations.get(accreditation)!;
+    t.chain.attestations.set(accreditation, { ...record, revocationTime: BigInt(t.nowSeconds()) });
+    expect((await t.call(path, t.adminCookie, input)).body.error.code).toBe("accreditation_revoked");
+    t.chain.attestations.set(accreditation, record);
+    expect((await t.call(path, t.adminCookie, { ...input, currentVersionId: "stale" })).body.error.code).toBe("programme_version_changed");
+    expect((await t.call(detail)).body).toEqual(original);
+
+    const moved = await t.call(path, t.adminCookie, input);
+    expect(moved.status).toBe(200);
+    expect(moved.body.programmeId).toBe(t.projectId);
+    expect(moved.body.versionId).toMatch(/^[a-f0-9]{32}$/);
+    expect(await t.call(path, t.adminCookie, input)).toEqual(moved);
+    expect((await t.call(`${project(t)}/listing/unpublish`, t.issuerCookie, {})).body.error.code).toBe("programme_transferred");
+    expect((await t.call(`${detail}?version=${original.versionId}`)).body).toEqual(original);
+    expect((await t.call(`/public/methodologies/${successor.projectId}`)).status).toBe(404);
+    expect((await t.call(`${project(successor)}/listing`, issuerCookie)).body.versions[0].publicUrl)
+      .toBe(`https://licensr.site/methodologies/${t.projectId}?version=${moved.body.versionId}`);
+    expect((await t.call(`${project(successor)}/master`, t.issuerCookie)).status).toBe(404);
+
+    const master = await prepared(successor, successorDigest);
+    const issued = await submitMaster(successor, successorDigest, await sign(issuer, master.typedData));
+    expect(issued.status).toBe(200);
+    const current = (await t.call(detail)).body;
+    expect(current).toMatchObject({ id: t.projectId, versionId: moved.body.versionId,
+      masterCertificateUid: issued.body.issue.uid, issuer: { address: issuerAddress } });
+    expect((await t.call(`${detail}?version=${original.versionId}`)).body.masterCertificateUid).toBe(oldIssued.body.issue.uid);
+    expect((await t.call("/public/methodologies")).body.items).toEqual([current]);
+  });
+
   test("public Studio shows both built-in control runs without exposing issuer records", async () => {
     const t = await setup();
     const response = await t.call("/studio/projects/workflows");
