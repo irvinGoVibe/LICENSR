@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T20:38:41Z",
+  "generatedAt": "2026-12-06T04:46:30Z",
   "licensrAddress": "0x05C15EA07dEf6a37C327A5a0C66CaE62FC376Cc0",
   "totals": {
     "events": 49,
@@ -9,7 +9,7 @@
     "accreditations": 19,
     "revocations": 7,
     "sentByLicensr": {
-      "base": 91,
+      "base": 97,
       "ethereum": 7
     }
   },

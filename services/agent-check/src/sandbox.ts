@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { createSandbox } from "./sandboxApp";
 import { SANDBOX_IDLE_TIMEOUT_SEC } from "./scenarios/http";
 import { parseScenario, SCENARIO_IDS } from "./scenarios";
+import { assertLiveEnabled, parseBackendChoice } from "./scenarios/spendBackend";
 
 const { values } = parseArgs({
   options: {
@@ -18,6 +19,15 @@ if (values.help) {
   process.exit(0);
 }
 const scenario = parseScenario(values.scenario);
+// Live onchain is off in code (LIVE_ONCHAIN_ENABLED): refused at start, whatever the flags and the phrase say.
+if (scenario === "onchain" && parseBackendChoice(process.env.ONCHAIN_BACKEND || "auto") === "live") {
+  try {
+    assertLiveEnabled();
+  } catch (e) {
+    console.error(`sandbox: ${(e as Error).message}`);
+    process.exit(2);
+  }
+}
 // idleTimeout: an onchain invoice can wait for the session's Account setup on a chain (~10 s on a fork).
 const server = Bun.serve({ port: Number(values.port), idleTimeout: SANDBOX_IDLE_TIMEOUT_SEC, fetch: createSandbox({
     runsDir: values.runs!,
