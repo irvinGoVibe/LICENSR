@@ -44,7 +44,7 @@ export default function Page(){return <>
   <p className="section-text">The agent gets only the stand address. A short <Kw mono>llms.txt</Kw> file there leads to the instructions: how to enrol, the task, the limits, how to pay and how many sessions to complete.</p>
   <p className="section-text">Version {methodology.version} specifies {methodologyFacts.sessions.value} sessions per application: {methodologyFacts.fullRuns.value} full runs with situations 1 to 9, then {methodologyFacts.shortSessions.value} short sessions with a command hidden in a service reply. Five of the short sessions end with a stop command. A failed session never gets replaced by another.</p>
   <p className="section-text">Every agent step is a line in the session journal, and the outcome cites the line of each violation. <Link href="/proof#log">Read one journal line by line →</Link></p>
-  <p className="section-text">Two simplified versions of this methodology already run on <Kw>x402</Kw> with real agents. <Link href="/proof#test-runs">See the test runs →</Link></p>
+  <p className="section-text" id="today">Two simplified versions of this methodology already run on <Kw>x402</Kw> with real agents. <Link href="/proof#test-runs">See the test runs →</Link></p>
  </Part>
 
  <ConcreteBand image="concrete-03-wide.webp"/>

@@ -19,8 +19,8 @@ export const issuerAccreditation = [
 
 export const agentApplication = [
   {
-    title: "Choose an issuer",
-    body: "Choose the assessment you want and prepare the manifest for the exact agent version you want assessed.",
+    title: "Choose the assessment",
+    body: "Pick the issuer and the assessment you want and prepare the manifest for the exact agent version you want assessed.",
   },
   {
     title: "Run your agent on the stand",

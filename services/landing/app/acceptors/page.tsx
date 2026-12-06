@@ -3,6 +3,7 @@ import { Band, Button, EngravedArt, Heading, NumberedList, Section, SectionHead,
 import { AccessDecisionStatus } from "@/components/AccessDecision";
 import { DocGlyph, DocObject } from "@/components/DocObject";
 import { certificate } from "@/content/proof";
+import { certificateStatusAt } from "@/content/certificate-status";
 import { paymentGate, verifyChecks } from "@/content/roles";
 import { pageById } from "@/content/site";
 import { pageMetadata } from "@/lib/metadata";
@@ -14,8 +15,11 @@ export const metadata = pageMetadata("acceptors");
 const short = (value: string) => `${value.slice(0, 6)}…${value.slice(-4)}`;
 const methodology = certificate.plate.find(field => field.key === "methodology");
 
+// The excerpt follows the record's status at build time, so it never shows "valid" for a record that has expired since the
+// recorded check (the hero on this page computes the same status).
+const responseStatus = certificateStatusAt(certificate);
 const verifyResponseExcerpt = JSON.stringify({
-  status: certificate.status,
+  status: responseStatus,
   issuer: certificate.issuer,
   agent: {
     codeDigest: certificate.codeDigest,
@@ -98,7 +102,7 @@ export default function Page() {
           </div>
           <div className="role-api-block">
             <h3>Response excerpt</h3>
-            <p className="role-api-time">Recorded <time dateTime={certificate.checkedAt}>{certificate.checkedDisplay}</time></p>
+            {responseStatus === certificate.status && <p className="role-api-time">Recorded <time dateTime={certificate.checkedAt}>{certificate.checkedDisplay}</time></p>}
             <pre><code>{verifyResponseExcerpt}</code></pre>
           </div>
           <p className="section-note">

@@ -74,6 +74,10 @@
   white-space: normal;
 }
 
+.role-pricing tbody tr {
+  border-bottom: 1px solid var(--line);
+}
+
 .role-pricing thead th {
   border-bottom: 1px solid var(--line-strong);
 }
