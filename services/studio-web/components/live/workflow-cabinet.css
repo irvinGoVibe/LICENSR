@@ -89,3 +89,15 @@
 .wc-listing-project { display:grid; gap:6px; max-width:30rem; margin-bottom:20px }
 .wc-listing .wc-actions { flex-wrap:wrap }
 @media(max-width:760px) { .wc-listing { grid-template-columns:minmax(0, 1fr) } }
+
+.wc-certificate-project + .wc-certificate-project { margin-top:20px; padding-top:16px; border-top:1px solid var(--rule-soft) }
+.modal.wc-master-issuance { max-width:560px; max-height:calc(100dvh - 32px); overflow-y:auto }
+.wc-master-issuance code { overflow-wrap:anywhere }
+.wc-master-field { display:grid; gap:6px; margin:12px 0 }
+.wc-master-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; margin:14px 0 }
+.wc-master-fields dt { font-weight:600 }
+.wc-master-fields dd { margin:2px 0 0; color:var(--ink-2) }
+.wc-master-criteria { margin:12px 0 }
+.wc-master-criteria summary { cursor:pointer }
+.wc-master-form .btn { justify-self:start }
+@media(max-width:560px) { .wc-master-fields { grid-template-columns:minmax(0,1fr) } }
