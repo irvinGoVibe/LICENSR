@@ -108,7 +108,9 @@ const P = (id: string) => `/studio/projects/${encodeURIComponent(id)}`;
 export const controlRun = (template: ProjectTemplate) => `${P("workflows")}/${template}/control-run`;
 
 export const api = {
-  latestControlRun: (template: ProjectTemplate, signal?: AbortSignal) => call<WorkflowControlReport | null>("GET", controlRun(template), undefined, {}, signal),
+  controlStatus: (template: ProjectTemplate, signal?: AbortSignal) => call<{ report: WorkflowControlReport | null; canRun: boolean }>(
+    "GET", controlRun(template) + "?status=1", undefined, {}, signal,
+  ),
   runControls: (template: ProjectTemplate) => call<WorkflowControlReport>("POST", controlRun(template), {}),
   session: () => call<Session>("GET", "/auth/session"),
   logout: () => call<unknown>("POST", "/auth/logout", {}),

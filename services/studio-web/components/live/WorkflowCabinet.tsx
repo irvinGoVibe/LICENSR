@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { api, controlRun, formatUsdc, shortHex, OUTCOME_LABEL, RULE_TITLE, type AgentAttestation, type AgentSubmission,
   type BuiltinWorkflow, type ProjectTemplate, type RuleId, type Run, type WorkflowControlReport, type WorkflowDashboard,
   type WorkflowMaster, type WorkflowProject } from "@/lib/api";
@@ -121,8 +121,9 @@ function ControlResults({ results }: { results: (BuiltinWorkflow["results"][numb
   </details>)}</div>;
 }
 
-function LiveControls({ template, canRun }: { template: ProjectTemplate; canRun: boolean }) {
+function LiveControls({ template }: { template: ProjectTemplate }) {
   const [report, setReport] = useState<WorkflowControlReport | null>(null);
+  const [canRun, setCanRun] = useState(false);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
@@ -130,7 +131,9 @@ function LiveControls({ template, canRun }: { template: ProjectTemplate; canRun:
 
   useEffect(() => {
     const controller = new AbortController();
-    api.latestControlRun(template, controller.signal).then(setReport).catch(error => {
+    api.controlStatus(template, controller.signal).then(({ report, canRun }) => {
+      setReport(report); setCanRun(canRun);
+    }).catch(error => {
       if (!controller.signal.aborted) setError(err(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
@@ -158,7 +161,7 @@ function LiveControls({ template, canRun }: { template: ProjectTemplate; canRun:
     {error && <p role="alert">{error} <button className="linkish" disabled={loading || running} onClick={() => {
       setError(""); setLoading(true); setReload(n => n + 1);
     }}>Reload report</button></p>}
-    {!report && !error && !loading && !running && <p>{canRun ? "Run the check to generate a report." : "Issuer approval is required to run controls."}</p>}
+    {!report && !error && !loading && !running && <p>{canRun ? "Run the check to generate a report." : "Control runs are unavailable for this account."}</p>}
     {report && <>
       <div className="wc-line">
         <p className="wc-meta">{date(report.completedAt)} · {report.results.filter(cell => cell.match).length} of {report.results.length} outcomes matched</p>
@@ -169,8 +172,8 @@ function LiveControls({ template, canRun }: { template: ProjectTemplate; canRun:
   </div>;
 }
 
-export function WorkflowCabinet({ account, onSignIn, onAccess }: {
-  account: ReactNode; onSignIn: () => void; onAccess: () => void;
+export function WorkflowCabinet({ onSignIn }: {
+  onSignIn: () => void;
 }) {
   const { session, issuer } = useLive();
   const [section, setSection] = useState<typeof sections[number]>("Workflows");
@@ -213,8 +216,7 @@ export function WorkflowCabinet({ account, onSignIn, onAccess }: {
     <nav aria-label="Studio">{sections.map((s, i) => <button key={s} aria-current={section === s ? "page" : undefined} onClick={() => setSection(s)}><span aria-hidden="true" className={"wc-icon i" + i} />{s}</button>)}</nav>
     <div className="wc-account"><b>{issuer?.profile.name || (address ? "Issuer workspace" : "Workflow preview")}</b>
       {address && <span className="mono">{shortHex(address)}</span>}
-      {address && issuer?.status !== "approved" && <button className="linkish" onClick={onAccess}>Issuer access</button>}
-      {address ? account : <button className="btn sm" onClick={onSignIn}>Sign in</button>}
+      {!address && <button className="btn sm" onClick={onSignIn}>Sign in</button>}
       <ThemeSwitch /></div>
   </aside><main className="wc-main"><div className="wc-context">Issuer workspace <span>/</span> {section}</div>
     <header className="wc-heading"><h1>{section}</h1><button className="btn sm" onClick={() => setReload(v => v + 1)}>Refresh</button></header>
@@ -226,7 +228,7 @@ export function WorkflowCabinet({ account, onSignIn, onAccess }: {
       <div className="wc-tabs" aria-label="Workflow details">{tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
       <div className="wc-body">
       {tab === "Results" && <>
-        {address && <LiveControls key={`${address}/${flow}/${reload}`} template={flow} canRun={issuer?.status === "approved"} />}
+        {address && <LiveControls key={`${address}/${flow}/${reload}`} template={flow} />}
         {address && (blocked ?? (project ? <ProjectResults key={project.id + "/" + reload} project={project} /> : <p>No issuer project for this workflow yet.</p>))}
         <h3>Reference control run</h3>{!baseline ? controlStatus : <><p className="wc-meta">{flow === "bloxchain" ? "SpendGuard simulator" : "x402 sandbox"} · {date(baseline.completedAt)}</p>
         <ControlResults results={baseline.results} /></>}</>}
