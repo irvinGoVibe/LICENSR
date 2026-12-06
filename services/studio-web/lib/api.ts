@@ -90,6 +90,8 @@ const P = (id: string) => `/studio/projects/${encodeURIComponent(id)}`;
 export const api = {
   session: () => call<Session>("GET", "/auth/session"),
   logout: () => call<unknown>("POST", "/auth/logout", {}),
+  authNonce: (address: string) => call<{ nonce: string; message: string; expiresAt: string; chainId: number }>("POST", "/auth/nonce", { address }),
+  authVerify: (message: string, signature: string) => call<Session>("POST", "/auth/verify", { message, signature }),
 
   issuer: () => call<Issuer>("GET", "/issuer"),
   saveProfile: (p: Partial<Profile>) => call<Issuer>("PUT", "/issuer", p),

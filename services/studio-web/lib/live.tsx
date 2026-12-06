@@ -9,6 +9,7 @@ import {
   type Counters, type DocMeta, type Grant, type Issuer, type Methodology, type Parameters, type Project, type Proposal,
   type MasterScreen, type RevisionMeta, type Review, type RuleId, type Run, type Session, type StepCheck,
 } from "./api";
+import { onPhone, pickWallet, signOutWallets, wrongWallet } from "./wallet-bridge";
 
 export type Gate = "loading" | "signin" | "application" | "ready" | "offline";
 
@@ -53,7 +54,8 @@ async function loadBundle(id: string): Promise<Bundle> {
 }
 
 type Ethereum = { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> };
-const wallet = (): Ethereum | null => (typeof window !== "undefined" ? ((window as unknown as { ethereum?: Ethereum }).ethereum ?? null) : null);
+/** The sign-in wallet of this address (Privy: extension, phone over QR, embedded; or EIP-6963), else window.ethereum. */
+const wallet = (address?: string): Ethereum | null => (typeof window !== "undefined" ? pickWallet(address, (window as unknown as { ethereum?: Ethereum }).ethereum ?? null) : null);
 
 interface Ctx {
   gate: Gate; session: Session | null; issuer: Issuer | null; projects: Project[]; activeId: string | null;
@@ -162,7 +164,13 @@ function useLiveActions(s: Setters) {
     },
     reloadGrants: () => api.grants().then(s.setGrants).catch(() => undefined),
     revokeGrant: async (id: string) => { await busy(here(), "Отзываю доступ", () => api.revokeGrant(id)); await act.reloadGrants(); },
-    logout: async () => { try { await api.logout(); } catch { /* already gone */ } window.location.assign("/login?next=/studio"); },
+    /** Reload only after the server closed the session (or says there is none); false means the cookie may still be live. */
+    logout: async (): Promise<boolean> => {
+      try { await api.logout(); } catch (e) { if (!(e instanceof ApiError && e.status === 401)) return false; }
+      await signOutWallets();
+      window.location.reload();
+      return true;
+    },
 
     saveProfile: async (p: Partial<Issuer["profile"]>) => {
       const r = await busy(null, "Сохраняю", () => api.saveProfile(p));
@@ -252,8 +260,8 @@ function useLiveActions(s: Setters) {
     issueMaster: async (digest: string, expiresAt: number, expected: { accreditationUid: string; assessmentHash: string; scope: string }) => {
       const { activeId: pid, session } = s.get();
       if (!pid || !session) return;
-      const eth = wallet();
-      if (!eth) { say(pid, "ai", "Кошелёк в браузере не найден. Откройте Студию в браузере с кошельком эмитента."); return; }
+      const eth = wallet(session.address);
+      if (!eth) { say(pid, "ai", wrongWallet(session.address) ? `Подключён не тот кошелёк: подписывать Master должен ${session.address}, которым вы вошли. Подключите его и повторите.` : "Кошелёк в браузере не найден. Откройте Студию в браузере с кошельком эмитента."); return; }
       const done = await busy(pid, "Готовлю подпись Master Certificate", async () => {
         const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
         const account = accounts?.[0];
@@ -274,7 +282,7 @@ function useLiveActions(s: Setters) {
           && lc(prepared.fields?.assessmentHash) === lc(expected.assessmentHash) && prepared.fields?.scope === expected.scope;
         if (!same) throw new ApiError(409, "prepared_mismatch", "prepared fields differ from the screen");
         if (s.get().activeId !== pid) throw new ApiError(409, "project_changed", "project changed");
-        s.setBusy("Подпишите в кошельке");
+        s.setBusy(onPhone(eth) ? "Подтвердите в MetaMask на телефоне" : "Подпишите в кошельке");
         const signature = (await eth.request({ method: "eth_signTypedData_v4", params: [account, JSON.stringify(prepared.typedData)] })) as string;
         // The prepared fields stay bound to this project on the server, so submitting after a switch is safe; keep it.
         s.setBusy("Отправляю в EAS");

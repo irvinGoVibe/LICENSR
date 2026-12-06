@@ -6,6 +6,7 @@ import { LiveProvider, useLive } from "@/lib/live";
 import { reasonRu, STEPS, STEP_LABEL, STEP_QUESTION, shortHex, type Profile } from "@/lib/api";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { CountersView, DocsPanel, LiveCardView, MasterView, RulesView, RunsList, StepView, VersionsPanel } from "@/components/live/LiveCards";
+import { WalletSignIn } from "@/components/auth/SignIn";
 
 const LOGIN = "/login?next=/studio";
 
@@ -20,13 +21,33 @@ function Center({ children }: { children: React.ReactNode }) {
 }
 
 function SignIn() {
+  const { act } = useLive();
   return (
     <Center>
-      <h3>Вход эмитента<span className="dot">.</span></h3>
-      <p className="muted">Войдите кошельком на Base mainnet. Подпись нужна только для входа: она не выпускает сертификаты и не тратит деньги.</p>
-      <a className="btn primary" href={LOGIN}>Войти кошельком</a>
+      <WalletSignIn onDone={() => void act.boot()} />
+      <p className="small muted lalt">Не получается войти? <a className="linkish" href={LOGIN}>Вход на странице сервера</a></p>
     </Center>
   );
+}
+
+/** Sign out; if the server did not confirm it, say so and stay: the session cookie may still be live. */
+function LogoutButton({ style }: { style?: React.CSSProperties }) {
+  const { act } = useLive();
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const out = async () => { setState("busy"); if (!(await act.logout())) setState("failed"); };
+  return (
+    <>
+      <button type="button" className="linkish small" onClick={out} disabled={state === "busy"} style={style}>{state === "busy" ? "Выхожу…" : "Выйти"}</button>
+      {state === "failed" && <span className="s-warn small" role="alert" style={{ flexBasis: "100%" }}>Выход не завершён: сервер не подтвердил его, сессия ещё действует. Проверьте связь и нажмите «Выйти» снова.</span>}
+    </>
+  );
+}
+
+/** Licensr admin pages, as on the server sign-in page. */
+function AdminLinks() {
+  const { session } = useLive();
+  if (!session?.admin) return null;
+  return <span className="small"><a className="linkish" href="/admin">Заявки эмитентов</a> · <a className="linkish" href="/admin/accreditation">Аккредитация пакетов</a></span>;
 }
 
 const STATUS_RU: Record<string, string> = { draft: "черновик", submitted: "на рассмотрении у Licensr", needs_info: "нужны уточнения", approved: "одобрена", rejected: "отклонена" };
@@ -69,7 +90,7 @@ function Application() {
           <button className="btn" disabled={!!busy} onClick={save}>{saved ? "Сохранено" : "Сохранить черновик"}</button>
         </div>
       )}
-      <div className="row" style={{ marginTop: 16 }}><button className="linkish small" onClick={() => act.boot()}>Обновить статус</button><button className="linkish small" onClick={act.logout}>Выйти</button></div>
+      <div className="row" style={{ marginTop: 16 }}><button className="linkish small" onClick={() => act.boot()}>Обновить статус</button><LogoutButton /><AdminLinks /></div>
     </Center>
   );
 }
@@ -123,7 +144,8 @@ function Left({ onPick }: { onPick: () => void }) {
         <span><span className={`mk ${live.length ? "live" : ""}`} /> {live.length ? `Ассистентов по MCP: ${live.length}` : "Ассистент не подключён"}</span>
         <div className="s-theme"><ThemeSwitch /></div>
         <span className="small mono muted">{shortHex(session?.address)} · Base mainnet</span>
-        <button type="button" className="linkish small" onClick={act.logout} style={{ justifySelf: "start" }}>Выйти</button>
+        <AdminLinks />
+        <LogoutButton style={{ justifySelf: "start" }} />
       </div>
     </aside>
   );
