@@ -7,13 +7,13 @@ title: "Схемы EAS и сетевые параметры сертификац
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://docs.attest.org/docs/quick--start/contracts"]
+sources: ["internal/wiki/stories/story-0001-certification-module.md", "https://docs.attest.org/docs/quick--start/contracts", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/schemas.ts", "services/certification/scripts/register-schemas.ts"]
 approved_by: null
 approval_ref: null
-feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006"]
+feature_ids: ["FEAT-0003", "FEAT-0006"]
+related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006", "STORY-0010", "DOC-0016"]
 ---
 
 # Схемы EAS и сетевые параметры сертификации
@@ -50,6 +50,45 @@ related_ids: ["STORY-0001", "DOC-0005", "DOC-0007", "DEC-0001", "STORY-0006"]
 Срок — поле `expirationTime` записи. Изменение строки схемы даёт новый UID схемы:
 это breaking change, нужна Story.
 
+## Схемы квитанций и счётчиков
+
+Целевое поведение [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md):
+строки схем и кодировщики есть в
+[`schemas.ts`](../../../../services/certification/src/schemas.ts) (`676d676`),
+публикация записей реализуется, схемы нигде не зарегистрированы. Как и схемы выше:
+без resolver, `revocable: true`.
+
+| Запись | Строка схемы | Подписант | `recipient` | `refUID` | Частота |
+|---|---|---|---|---|---|
+| Receipt Batch | `bytes32 root,uint64 epochStart,uint64 epochEnd,uint32 count,bytes32 dataHash,string dataUri` | Licensr | `0x000…000` | — | Раз в эпоху, если в ней есть квитанции |
+| Certificate Stats | `uint64 presented,uint64 completed,uint64 failed,uint64 upToEpoch` | Licensr | `0x000…000` | Agent Certificate | Раз в сутки, только для изменившихся сертификатов |
+| Issuer Stats | `uint64 issued,uint64 presented,uint64 completed,uint64 failed` | Licensr | `0x000…000` | Master Certificate | Раз в сутки, только для изменившихся эмитентов |
+
+- **[receipt-batch-data]** `Receipt Batch` описывает одну эпоху: `root` и
+  `dataHash` строятся по [формату эпохи](acceptor-sdk.md#эпоха), `count` — число
+  квитанций, `epochStart` и `epochEnd` — границы эпохи, `dataUri` — постоянный
+  публичный URL файла эпохи.
+- **[stats-latest]** Счётчики в `Certificate Stats` и `Issuer Stats`
+  накопительные: текущее значение — последняя запись этой схемы от доверенного
+  адреса Licensr по данному `refUID`. Значения записей не складываются.
+- Порядок сбора эпохи и суточной публикации одной транзакцией `multiAttest` —
+  `STORY-0010/epoch-batch` и `STORY-0010/daily-stats`.
+
+| Запись | UID схемы (`npm run register-schemas -- --dry-run`) |
+|---|---|
+| Receipt Batch | `0x4291f33a31b4ab253ac42262f1c479d5def8e6f5de9d624a7f035f55e2c76bfe` |
+| Certificate Stats | `0xde3ca3f209352e3f04c9356490ec28815df28abe86d037c4026cb53ccd6cc682` |
+| Issuer Stats | `0x31720d4d02cf6cbc40adcdb02dcb1c92679a0ec46b99766b0d5e845b0ddaad97` |
+
+UID вычисляется из строки схемы, resolver и `revocable` и не зависит от сети.
+**Регистрация в Base mainnet не выполнена**; транзакций нет. По
+[STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#выпуск-и-откат)
+схемы регистрируются только в Base mainnet. Скрипт
+[`register-schemas.ts`](../../../../services/certification/scripts/register-schemas.ts)
+работает только с Base mainnet (RPC должен отвечать chain ID `8453`), проверяет
+контракт по адресу реестра и регистрирует отсутствующие схемы, подтверждая каждую
+событием `Registered`.
+
 ## Сети
 
 | Параметр | Base mainnet |
@@ -73,8 +112,21 @@ UID схем и адрес Licensr вносятся после регистра�
 С 05.12.2026 Master Certificate и Agent Certificate получили поля `criteria` и `results`.
 Прежние схемы (`0xb7e99f3b…`, `0x526f1f9b…`) остались в сети, сервис их не читает.
 
+С 06.12.2026 (STORY-0010, `676d676`) в коде добавлены схемы Receipt Batch,
+Certificate Stats и Issuer Stats; в Base mainnet они не зарегистрированы. Прежние три
+схемы не менялись. Предложенные ранее `Access Granted` и `Work Outcome`
+не регистрировались и [заменены квитанциями](acceptor-sdk.md#замены-требований).
+
 ## Основания и ограничения
 Адреса EAS и SchemaRegistry взяты из [списка развёртываний EAS](https://docs.attest.org/docs/quick--start/contracts),
 те же адреса у Base mainnet. Сверено 05.12.2026 запросами к `https://mainnet.base.org`: chain ID `8453`,
 оба контракта отвечают, EIP-712 домен EAS — версия `1.3.0` (SDK определяет её сам).
 С 05.12.2026 MVP работает на Base mainnet вместо Base Sepolia ([deployment](../deployment.md#среды)).
+
+Сервис и скрипты работают только с Base mainnet: RPC с другим chain ID
+отклоняется до подписи транзакции. Скрипт эмитента (`npm run issuer`, `scripts/common.ts`)
+тоже проверяет chain ID RPC до чтения EIP-712 домена EAS и nonce, поэтому не подписывает
+делегацию с доменом другой сети. Исключение — ENS: имена читаются и публикуются в
+Ethereum mainnet (chain ID `1`, `ETH_RPC_URL`), но в записях хранятся адрес и UID из
+Base mainnet. Тестовая сеть не используется
+([решение владельца от 06.12.2026](../../stories/story-0010-acceptor-receipts/index.md#изменения-после-согласования)).

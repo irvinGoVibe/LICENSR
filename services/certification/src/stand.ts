@@ -52,7 +52,7 @@ export function mountStand(app: Hono, { config, chain, issuerKey, holderKey }: S
       issuer: issuerAddress,
       deadline: Math.floor(Date.now() / 1000) + 3600,
     });
-    return { ...f, report: { ...f.report, codeDigest: f.report?.codeDigest ?? codeDigest }, ...consent };
+    return { ...f, report: { ...f.report, codeDigest: f.report?.codeDigest ?? codeDigest, results: f.report?.results ?? f.results }, ...consent };
   }
 
   app.get('/stand', (c) => c.html(STAND_PAGE));

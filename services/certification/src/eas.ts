@@ -1,6 +1,7 @@
 import type { Delegated, Signature } from '@ethereum-attestation-service/eas-sdk';
 import { EAS, ZERO_BYTES32 } from './sdk.js';
 import { JsonRpcProvider, Transaction, Wallet, type TransactionReceipt } from 'ethers';
+import { BASE } from './config.js';
 
 /** On-chain attestation as read from EAS (only the fields the service uses). */
 export interface Attestation {
@@ -28,6 +29,18 @@ export interface WriteResult {
   txHash: string;
 }
 
+/** One schema group of an EAS multiAttest. Every item's `schema` must equal the group's. */
+export interface MultiAttestRequest {
+  schema: string;
+  items: AttestParams[];
+}
+
+export interface MultiWriteResult {
+  /** UIDs in the order of the requests and their items. */
+  uids: string[];
+  txHash: string;
+}
+
 export interface PreparedAttestation {
   raw: string;
   txHash: string;
@@ -47,6 +60,8 @@ export interface Chain {
   attest(p: AttestParams): Promise<WriteResult>;
   /** Revoke signed by the Licensr key. */
   revoke(schema: string, uid: string): Promise<WriteResult>;
+  /** One EAS multiAttest transaction signed by the Licensr key. */
+  multiAttest(requests: MultiAttestRequest[]): Promise<MultiWriteResult>;
   attestByDelegation(p: AttestParams, attester: string, signature: Signature, deadline: bigint): Promise<WriteResult>;
   prepareAttestation(p: AttestParams, attester: string, signature: Signature, deadline: bigint): Promise<PreparedAttestation>;
   advanceAttestation(tx: PreparedAttestation, deadline: number, wait: boolean): Promise<AttestationProgress>;
@@ -55,6 +70,16 @@ export interface Chain {
 
 /** RPC / EAS failure → HTTP 502 chain_unavailable. */
 export class ChainError extends Error {}
+
+/** Rejects a multiAttest the EAS contract would revert (empty groups) or a mislabeled item, before any RPC call. */
+export function assertMultiAttest(requests: MultiAttestRequest[]): void {
+  if (requests.length === 0) throw new Error('multiAttest needs at least one request');
+  for (const { schema, items } of requests) {
+    if (items.length === 0) throw new Error(`multiAttest request for schema ${schema} has no items`);
+    if (items.some((p) => p.schema.toLowerCase() !== schema.toLowerCase()))
+      throw new Error(`multiAttest item schema differs from its request schema ${schema}`);
+  }
+}
 
 async function wrap<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -70,8 +95,9 @@ async function wrap<T>(fn: () => Promise<T>): Promise<T> {
  */
 const CONFIRMATIONS = 3;
 
+/** EAS on Base mainnet. The provider expects chain 8453 and refuses to read or sign on an RPC of another chain. */
 export function createEasChain(opts: { rpcUrl: string; easAddress: string; privateKey: string }): Chain {
-  const provider = new JsonRpcProvider(opts.rpcUrl);
+  const provider = new JsonRpcProvider(opts.rpcUrl, Number(BASE.chainId));
   const wallet = new Wallet(opts.privateKey, provider);
   const eas = new EAS(opts.easAddress);
   eas.connect(wallet);
@@ -121,6 +147,20 @@ export function createEasChain(opts: { rpcUrl: string; easAddress: string; priva
         await tx.wait(CONFIRMATIONS);
         return { uid, txHash: tx.receipt!.hash };
       }),
+    multiAttest: async (requests) => {
+      assertMultiAttest(requests);
+      return wrap(async () => {
+        const tx = await eas.multiAttest(requests.map(({ schema, items }) => ({
+          schema,
+          data: items.map((p) => ({ ...p, revocable: true, value: 0n })),
+        })));
+        // The SDK reads the UIDs from the EAS `Attested` logs, in log order = the order of requests and items.
+        const uids = await tx.wait(CONFIRMATIONS);
+        const expected = requests.reduce((n, r) => n + r.items.length, 0);
+        if (uids.length !== expected) throw new Error(`multiAttest produced ${uids.length} EAS UIDs, expected ${expected}`);
+        return { uids, txHash: tx.receipt!.hash };
+      });
+    },
     attestByDelegation: (p, attester, signature, deadline) =>
       wrap(async () => {
         const tx = await delegatedTransaction(p, attester, signature, deadline);

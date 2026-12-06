@@ -6,6 +6,10 @@ export const SCHEMAS = {
   accreditation: 'string methodologyId,string scope',
   master: 'string assessmentId,string assessmentVersion,bytes32 assessmentHash,string scope,string criteria',
   agent: 'string agentId,bytes32 codeDigest,bytes32 reportHash,string results',
+  // STORY-0010 receipts and counters; attester — Licensr, recipient 0x0.
+  receiptBatch: 'bytes32 root,uint64 epochStart,uint64 epochEnd,uint32 count,bytes32 dataHash,string dataUri',
+  certificateStats: 'uint64 presented,uint64 completed,uint64 failed,uint64 upToEpoch',
+  issuerStats: 'uint64 issued,uint64 presented,uint64 completed,uint64 failed',
 } as const;
 
 export type SchemaKind = keyof typeof SCHEMAS;
@@ -29,6 +33,29 @@ export interface AgentData {
   /** Canonical JSON of Results. */
   results: string;
 }
+/** `Receipt Batch`: Merkle root of one receipt epoch and its public file. Integers decode as bigint. */
+export interface ReceiptBatchData {
+  root: string;
+  epochStart: bigint;
+  epochEnd: bigint;
+  count: bigint;
+  dataHash: string;
+  dataUri: string;
+}
+/** `Certificate Stats` (refUID = Agent Certificate): cumulative counters up to `upToEpoch`. */
+export interface CertificateStatsData {
+  presented: bigint;
+  completed: bigint;
+  failed: bigint;
+  upToEpoch: bigint;
+}
+/** `Issuer Stats` (refUID = Master Certificate): issued Agent Certificates and summed counters. */
+export interface IssuerStatsData {
+  issued: bigint;
+  presented: bigint;
+  completed: bigint;
+  failed: bigint;
+}
 
 /** A field the issuer defines in a Master Certificate; agent certificates carry a score for each. */
 export interface Criterion {
@@ -44,9 +71,12 @@ const encoders = {
   accreditation: new SchemaEncoder(SCHEMAS.accreditation),
   master: new SchemaEncoder(SCHEMAS.master),
   agent: new SchemaEncoder(SCHEMAS.agent),
+  receiptBatch: new SchemaEncoder(SCHEMAS.receiptBatch),
+  certificateStats: new SchemaEncoder(SCHEMAS.certificateStats),
+  issuerStats: new SchemaEncoder(SCHEMAS.issuerStats),
 };
 
-function encode(kind: SchemaKind, values: Record<string, string>): string {
+function encode(kind: SchemaKind, values: Record<string, string | bigint>): string {
   const items = encoders[kind].schema.map((s) => ({ name: s.name, type: s.type, value: values[s.name] }));
   return encoders[kind].encodeData(items);
 }
@@ -66,6 +96,12 @@ export const encodeAgent = (d: AgentData) => encode('agent', { ...d });
 export const decodeAccreditation = (data: string) => decode<AccreditationData>('accreditation', data);
 export const decodeMaster = (data: string) => decode<MasterData>('master', data);
 export const decodeAgent = (data: string) => decode<AgentData>('agent', data);
+export const encodeReceiptBatch = (d: ReceiptBatchData) => encode('receiptBatch', { ...d });
+export const encodeCertificateStats = (d: CertificateStatsData) => encode('certificateStats', { ...d });
+export const encodeIssuerStats = (d: IssuerStatsData) => encode('issuerStats', { ...d });
+export const decodeReceiptBatch = (data: string) => decode<ReceiptBatchData>('receiptBatch', data);
+export const decodeCertificateStats = (data: string) => decode<CertificateStatsData>('certificateStats', data);
+export const decodeIssuerStats = (data: string) => decode<IssuerStatsData>('issuerStats', data);
 
 /** Canonical JSON: keys sorted recursively, no whitespace. */
 export function canonicalJson(value: unknown): string {

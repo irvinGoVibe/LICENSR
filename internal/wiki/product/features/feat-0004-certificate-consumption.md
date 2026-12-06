@@ -6,7 +6,7 @@ authored_by: "agent"
 owner: "IrvinJang"
 updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md"]
+sources: ["internal/notes/research/licensr-product-sources.md", "internal/wiki/product/glossary.md", "internal/wiki/stories/story-0010-acceptor-receipts/index.md"]
 lifecycle: "proposed"
 availability: "unknown"
 environment: null
@@ -15,7 +15,7 @@ id: "FEAT-0004"
 kind: "feature"
 title: "Проверка сертификата и допуск акцептором"
 aliases: ["Интеграционный API", "Применение сертификата"]
-related_ids: ["FEAT-0003","FEAT-0005","FEAT-0006","DOC-0008"]
+related_ids: ["FEAT-0003", "FEAT-0005", "FEAT-0006", "DOC-0008", "STORY-0011", "STORY-0010", "DOC-0016"]
 ---
 
 # Проверка сертификата и допуск акцептором
@@ -34,6 +34,7 @@ related_ids: ["FEAT-0003","FEAT-0005","FEAT-0006","DOC-0008"]
 - **[certificate-choice]** Если у сертификанта несколько сертификатов, он предъявляет тот, который отвечает требованиям акцептора. В одном запросе предъявляется один сертификат.
 - **[certified-benefits]** Акцептор может связать с сертификатом условия доступа: лимиты, цену, приоритет, размер залога. Условия задаёт его политика.
 - **[service-controls-access]** Итоговое решение о доступе и его условиях принимает акцептор по своей политике.
+- **[signs-receipts]** Акцептор, участвующий в публичной истории работы, подписывает квитанцию о фактическом допуске агента и квитанцию о финальном итоге той же задачи (`STORY-0010/receipt-signing`). Он не публикует записи по задаче в Base и не платит за это газ (`DOC-0016/licensr-pays-gas`). Целевое поведение, не выпущено.
 
 ## Acceptance
 
@@ -42,12 +43,14 @@ related_ids: ["FEAT-0003","FEAT-0005","FEAT-0006","DOC-0008"]
 - **[ac-replayed-request]** Дано, что подписанный запрос уже был принят. Когда тот же запрос приходит повторно, акцептор отклоняет его. Проверяет `FEAT-0004/signed-presentation`.
 - **[ac-requirements-in-response]** Дано, что агент пришёл без подходящего сертификата. Когда акцептор отказывает в допуске, ответ содержит требования к сертификату. Проверяет `FEAT-0004/published-requirements`.
 - **[ac-choose-matching]** Дано, что у агента два сертификата и требованиям акцептора отвечает один. Когда агент получает требования, он повторяет запрос с подходящим сертификатом и получает допуск. Проверяет `FEAT-0004/certificate-choice`.
+- **[ac-admission-receipt]** Дано, что акцептор пилота допустил агента по действительному предъявлению. Когда он затем выносит итог, подписаны две квитанции об одной задаче по `STORY-0010/ac-receipt-signed`. Проверяет `FEAT-0004/signs-receipts`.
 - **[ac-different-service-policies]** Дано, что у двух акцепторов разные политики. Когда сертификант предъявляет им один и тот же сертификат, каждый может принять собственное решение. Проверяет `FEAT-0004/service-controls-access`.
 
 ## Реализация и открытые вопросы
 
 Протокол подписи запроса и порядок проверки — [контракт предъявления](../../architecture/contracts/presentation-signatures.md) (RFC 9421). Проверка у акцептора реализована локально в пилоте [`services/acceptor-gate`](../../../../services/acceptor-gate/README.md), не выкачена; акцептор с политикой отклоняет запрос без сертификата, с отозванным сертификатом и с чужим UID до ответа `402`.
-Подтверждения допуска и выполнения работы описаны в [техническом предложении](../../architecture/technical-context.md).
+Квитанции о допуске и итоге работы описаны в [контракте SDK](../../architecture/contracts/acceptor-sdk.md#квитанция).
+Подпись, отправка и приём квитанций в Licensr реализованы в [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md) и проверены локальным прогоном на Base mainnet.
 Доступность подключения не подтверждена.
 
 Предстоящая отдельная страница `/verify` из [STORY-0004](../../stories/story-0004-ens-names.md) принимает ENS-имя или адрес кошелька и показывает сертификат с оценками и ссылками на подтверждения в Base. Она использует проверку цепочки EAS и возвращает сведения для политики акцептора. Доказательство владения ключом в конкретном запросе описано в контракте подписанного предъявления.
@@ -69,6 +72,10 @@ related_ids: ["FEAT-0003","FEAT-0005","FEAT-0006","DOC-0008"]
 | Для людей | Ссылка на страницу проверки сертификата | [Контракт API](../../architecture/contracts/certification-api.md) |
 
 Уровни интеграции у акцептора: ручная проверка по ссылке → вызов `GET /certificates/:uid/verify` → SDK-middleware (подпись, цепочка, политика) → плагин шлюза (Cloudflare, API-gateway, фасилитатор x402). В MVP — `/verify` и middleware. Middleware пилота проверяет подпись, цепочку и политику; сигналы надзора он пока не отправляет. Целевой middleware также отправляет сигналы надзора ([FEAT-0006](feat-0006-post-issuance-monitoring.md)).
+
+Проверку рабочего запроса пилотным SDK и сигнал эмитенту предлагает
+[STORY-0011](../../stories/story-0011-acceptor-sdk/index.md); подписание квитанций
+и публичные счётчики — [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md).
 
 Not decided: [requirements-format] Каков точный формат требований акцептора в ответах `401`/`402` и нужен ли файл `/.well-known/licensr-policy`?
 

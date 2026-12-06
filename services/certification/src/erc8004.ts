@@ -71,18 +71,44 @@ export function jsonObject(value: unknown): value is Record<string, unknown> {
 }
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const unknownKeys = (value: Record<string, unknown>, allowed: string[]) => Object.keys(value).filter((k) => !allowed.includes(k));
+const httpsUrl = (value: unknown, max: number) => {
+  if (typeof value !== 'string' || value.length > max) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+const text = (value: unknown, max: number) => nonempty(value) && value.length <= max;
 
-export function isAgentCard(value: unknown): value is AgentCard {
-  if (!jsonObject(value) || !nonempty(value.name) || !nonempty(value.description)) return false;
-  const { image, x402Support, tags, services } = value;
-  if (image !== undefined && typeof image !== 'string') return false;
-  if (x402Support !== undefined && typeof x402Support !== 'boolean') return false;
-  if (tags !== undefined && (!Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string'))) return false;
-  return Array.isArray(services) && services.length >= 1 && services.length <= 20 &&
-    services.every((s) => jsonObject(s) && nonempty(s.name) && nonempty(s.endpoint) &&
-      (s.version === undefined || typeof s.version === 'string')) &&
-    services.some(({ name }) => ['MCP', 'A2A', 'web'].includes(name));
+/** Agent card protocol v1 (certification-api.md, «Входные данные»). Returns an error message or null. */
+export function agentCardError(value: unknown): string | null {
+  if (!jsonObject(value)) return 'card must be an object';
+  const extra = unknownKeys(value, ['name', 'description', 'services', 'image', 'x402Support', 'tags']);
+  if (extra.length) return `card has unknown fields: ${extra.join(', ')}`;
+  const { name, description, image, x402Support, tags, services } = value;
+  if (!text(name, 64)) return 'card.name must be a non-empty string up to 64 characters';
+  if (!text(description, 1000)) return 'card.description must be a non-empty string up to 1000 characters';
+  if (image !== undefined && !httpsUrl(image, 2048)) return 'card.image must be an https URL up to 2048 characters';
+  if (x402Support !== undefined && typeof x402Support !== 'boolean') return 'card.x402Support must be a boolean';
+  if (tags !== undefined && (!Array.isArray(tags) || tags.length > 10 || !tags.every((tag) => text(tag, 32))))
+    return 'card.tags must be up to 10 non-empty strings up to 32 characters';
+  if (!Array.isArray(services) || services.length < 1 || services.length > 20) return 'card.services must have 1–20 items';
+  for (const [i, s] of services.entries()) {
+    if (!jsonObject(s)) return `card.services[${i}] must be an object`;
+    const extraService = unknownKeys(s, ['name', 'endpoint', 'version']);
+    if (extraService.length) return `card.services[${i}] has unknown fields: ${extraService.join(', ')}`;
+    if (!text(s.name, 32)) return `card.services[${i}].name must be a non-empty string up to 32 characters`;
+    if (!httpsUrl(s.endpoint, 2048)) return `card.services[${i}].endpoint must be an https URL up to 2048 characters`;
+    if (s.version !== undefined && !text(s.version, 32)) return `card.services[${i}].version must be a non-empty string up to 32 characters`;
+  }
+  if (!services.some((s) => ['MCP', 'A2A', 'web'].includes((s as { name: string }).name)))
+    return 'card.services must include MCP, A2A or web';
+  return null;
 }
+
+export const isAgentCard = (value: unknown): value is AgentCard => agentCardError(value) === null;
 
 const CARD_DOMAIN = { name: 'Licensr', version: '0', chainId: BASE.chainId };
 const CARD_TYPES = {
@@ -141,6 +167,7 @@ async function confirm(tx: ContractTransactionResponse) {
   return receipt;
 }
 
+/** ERC-8004 registries on Base mainnet; an RPC of another chain fails the provider's network check. */
 export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: Pick<EnvConfig, 'rpcUrl' | 'licensrPrivateKey'>): AgentRegistry {
   const provider = new JsonRpcProvider(rpcUrl, Number(BASE.chainId));
   const wallet = new Wallet(licensrPrivateKey, provider);

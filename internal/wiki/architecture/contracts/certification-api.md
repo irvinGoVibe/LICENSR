@@ -7,13 +7,13 @@ title: "Контракт API сервиса сертификации"
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
-sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md"]
+sources: ["internal/wiki/stories/story-0001-certification-module.md", "internal/wiki/stories/story-0002-agent-binding.md", "internal/wiki/product/features/feat-0003-certificate-lifecycle.md", "internal/wiki/stories/story-0010-acceptor-receipts/index.md", "services/certification/src/acceptor-receipts.ts", "services/certification/src/receipt-service.ts", "services/certification/src/receipt-store.ts", "services/certification/src/api.ts"]
 approved_by: null
 approval_ref: null
-feature_ids: ["FEAT-0003"]
-related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "DOC-0006", "DOC-0007"]
+feature_ids: ["FEAT-0003", "FEAT-0006"]
+related_ids: ["STORY-0001", "STORY-0002", "STORY-0005", "STORY-0006", "STORY-0007", "STORY-0009", "DOC-0006", "DOC-0007", "STORY-0010", "DOC-0016"]
 ---
 
 # Контракт API сервиса сертификации
@@ -43,7 +43,8 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 |---|---|---|
 | 400 | `invalid_request` | Нет поля или неверный формат |
 | 400 | `manifest_invalid` | Манифест агента не проходит проверку формы |
-| 400 | `card_invalid` | Описание или сервисы карточки ERC-8004 не проходят проверку формы |
+| 400 | `card_invalid` | Карточка ERC-8004 не соответствует [протоколу v1](#входные-данные): лишнее поле, неверный тип, лимит или endpoint не `https` |
+| 400 | `report_invalid` | Отчёт ассессмента не соответствует [протоколу v1](#входные-данные): лишнее поле, нет `results`, неверный `outcome` или хеш |
 | 401 | `unauthorized` | Нет или неверный admin-токен |
 | 403 | `invalid_signature` | Подпись не сходится с данными или адресом подписанта либо истекла |
 | 403 | `holder_consent_invalid` | Нет согласия держателя, оно просрочено, подписано не `presentationKey` или на другие данные |
@@ -53,7 +54,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 | 404 | `agent_not_found` | Запись ERC-8004 отсутствует или сеть не Base mainnet |
 | 409 | `card_exists` | Адрес уже владеет записью в Identity Registry |
 | 422 | `report_not_passed` | Исход отчёта не `passed` |
-| 422 | `report_mismatch` | Данные отчёта не совпадают с данными сертификата |
+| 422 | `report_mismatch` | Данные отчёта не совпадают с данными сертификата, в том числе `results` ≠ `report.results` |
 | 422 | `results_invalid` | Оценки не совпадают с полями Master Certificate или вне `min`/`max` |
 | 422 | `parent_invalid` | Родительская запись отозвана, истекла или вне области |
 | 502 | `chain_unavailable` | Ошибка RPC, EAS или реестра ERC-8004 |
@@ -104,8 +105,8 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 Тип EIP-712 `AgentCardRequest { address agent, bytes32 cardHash, uint64 deadline }` использует
 домен `{ name: "Licensr", version: "0", chainId: 8453 }`. Поле `cardHash` равно
 `keccak256` UTF-8 канонического JSON карточки. Помощник подписи — `signAgentCard` в
-`src/erc8004.ts`. Карточка имеет от 1 до 20 сервисов с именем и endpoint. Среди имён
-должно быть `MCP`, `A2A` или `web`. Необязательные поля карточки — `image`, `x402Support` и `tags`.
+`src/erc8004.ts`. Поля карточки и лимиты — [протокол карточки v1](#карточка-агента-v1);
+другие поля дают `400 card_invalid` до любой транзакции.
 
 После подтверждения регистрации, записи `tokenURI` и передачи записи агенту сервис возвращает
 `201 { agentId, tokenId, txHashes }`. `tokenId` — десятичная строка, `txHashes` содержит
@@ -147,7 +148,7 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 ```json
 {
   "masterCertificateUid": "0x…",
-  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed" },
+  "report": { "assessmentId": "…", "assessmentVersion": "…", "agentId": "…", "codeDigest": "0x…", "outcome": "passed", "results": { "security": 8 } },
   "agentId": "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432:123", "presentationKey": "0x…", "expiresAt": 0,
   "manifest": {
     "model": { "provider": "anthropic", "snapshot": "claude-sonnet-5-5-20261101" },
@@ -177,12 +178,13 @@ Consumers: Licensr (admin), эмитенты, акцепторы. Записи �
 иначе `403 holder_consent_invalid`. Помощник подписи — `signHolderConsent` в `src/consent.ts`.
 Согласие проверяется до отправки транзакции и нигде не хранится.
 
-Сервис проверяет: форма манифеста; `report.outcome = passed`; `agentId`, `codeDigest` из манифеста и версия аттестации
+Сервис проверяет: отчёт по [протоколу отчёта v1](#отчёт-ассессмента-v1) (иначе `400 report_invalid`); форма манифеста; `report.outcome = passed`; `agentId`, `codeDigest` из манифеста и версия аттестации
 совпадают с отчётом и Master Certificate (иначе `422 report_mismatch`); Master Certificate действителен и подписан `issuer`;
 `results` содержит число по каждому `key` из `criteria` Master Certificate, без лишних ключей,
-в пределах `min`/`max`, иначе `422 results_invalid`; согласие держателя. В EAS пишется канонический JSON оценок.
+в пределах `min`/`max`, иначе `422 results_invalid`; `results` побайтно (канонический JSON) равен
+`report.results`, иначе `422 report_mismatch`; согласие держателя. В EAS пишется канонический JSON оценок.
 `reportHash` = `keccak256` канонического JSON отчёта (ключи по алфавиту, без пробелов).
-Отчёт в MVP — тестовый JSON; сервис его не хранит.
+Сервис отчёт не хранит.
 В локальной реализации [STORY-0006](../../stories/story-0006-erc8004-agent-card.md) `agentId`
 должен быть ID в Identity Registry на Base, а владелец записи — совпадать с `presentationKey`.
 Когда EAS подтверждает выпуск, включая возобновление после `202`, Licensr публикует запись
@@ -253,6 +255,154 @@ JSON-объект из `tokenURI` (`data:application/json` или публичн
 При `invalid_chain` поля отсутствующих или чужих звеньев — `null`. `out_of_scope` из-за `?scope=` даёт `failedLink: null`,
 из-за расхождения области Master Certificate и аккредитации — `failedLink: master`.
 
+## Квитанции акцептора
+
+Реализовано в коде [STORY-0010](../../stories/story-0010-acceptor-receipts/index.md#api)
+([`receipt-service.ts`](../../../../services/certification/src/receipt-service.ts)),
+проверено без сети. **Не выпущено: в Base mainnet функция квитанций
+не развёрнута, её схемы EAS [не зарегистрированы](eas-schemas.md#схемы-квитанций-и-счётчиков).**
+
+Формат квитанции, дерева, файла эпохи и поведение повторов — в
+[DOC-0016](acceptor-sdk.md#квитанция), записи EAS — в
+[DOC-0006](eas-schemas.md#схемы-квитанций-и-счётчиков). Из общих правил выше к
+`POST /receipts` не относится ожидание транзакции: приём квитанций в сеть не пишет.
+
+Маршруты квитанций работают, когда заданы `SCHEMA_UID_RECEIPT_BATCH` и оба токена
+хранилищ ([deployment](../deployment.md#квитанции-акцептора-в-story-0010)). Иначе все
+пять маршрутов ниже отвечают `503 receipts_unavailable` (cron — после проверки токена).
+
+| HTTP | `code` | Когда |
+|---|---|---|
+| 400 | `invalid_request` | `POST /receipts`: тело не JSON, `receipts` не массив или в нём больше 100 элементов. `GET /certificates/:uid/receipts`: `uid` не `bytes32` или неверный формат `epoch` |
+| 401 | `unauthorized` | Cron: нет или неверный `CRON_SECRET` |
+| 404 | `receipt_not_found` | Неизвестный или неверно записанный `receiptId`; эпохи нет или в ней нет квитанций сертификата |
+| 413 | `payload_too_large` | Тело `POST /receipts` больше 128 КиБ (131 072 байта) |
+| 503 | `receipts_unavailable` | Квитанции не настроены; сбой хранилища квитанций или в нём нет нужной записи; для cron Stats не заданы схемы Stats |
+
+Cron-маршруты также возвращают общие `502 chain_unavailable` (RPC, EAS) и, для
+Stats, `502 indexer_unavailable`.
+
+### `POST /receipts` — акцептор
+
+Полномочие даёт подпись каждой квитанции и allowlist акцепторов (`RECEIPT_ACCEPTORS`).
+
+```json
+{ "receipts": [ { "certificateUid": "0x…", "acceptor": "0x…", "kind": 1,
+  "jobIdHash": "0x…", "requestHash": "0x…", "agentSigHash": "0x…",
+  "receiptId": "0x…", "timestamp": 1796562000, "acceptorSig": "0x…" } ] }
+```
+
+`200`:
+
+```json
+{ "results": [ { "receiptId": "0x…", "status": "accepted" },
+  { "receiptId": "0x…", "status": "invalid", "reason": "bad_signature" } ] }
+```
+
+- **[receipts-post]** Тело — до 100 [подписанных квитанций](acceptor-sdk.md#квитанция);
+  пустой массив даёт пустой `results`. Результаты идут в порядке квитанций запроса.
+  `status` — `accepted`, `duplicate` или `invalid`; `reason` есть только у `invalid`.
+  Негодная квитанция не отклоняет остальные. `presented` и итоги одного предъявления
+  внутри пакета обрабатываются в порядке массива, поэтому `presented` должна идти
+  раньше итога. Лимита частоты запросов в сервисе нет.
+- Проверки идут в порядке таблицы, возвращается первая причина:
+
+| `reason` | Когда |
+|---|---|
+| `malformed` | Нарушен [`[receipt-json]`](acceptor-sdk.md#eip-712) или [`[receipt-id]`](acceptor-sdk.md#eip-712). `receiptId` в ответе — из запроса в нижнем регистре, а если он не `bytes32`, то нулевой |
+| `bad_signature` | Подпись не восстанавливается в `acceptor` |
+| `acceptor_not_allowed` | Акцептора нет в allowlist |
+| `stale_timestamp` | `timestamp` старше времени сервиса более чем на 24 часа |
+| `future_timestamp` | `timestamp` впереди времени сервиса более чем на 5 минут |
+| `outcome_without_presented` | Для итога не принята `presented` этого акцептора с тем же `requestHash` |
+| `outcome_mismatch` | `certificateUid`, `jobIdHash` или `agentSigHash` итога расходятся с `presented` |
+| `conflicting_receipt` | Под этим `receiptId` уже принята другая `presented` |
+| `conflicting_outcome` | Уже принят другой итог этого предъявления |
+
+Точный повтор принятой квитанции (все поля и подпись) даёт `duplicate`; он проверяется
+после подписи и allowlist и до окна времени, поэтому не устаревает. Существование и
+действительность сертификата при приёме не проверяются.
+
+### `GET /certificates/:uid/receipts?epoch=` — публичный
+
+Без `epoch`: `200 { "epochs": ["2026-12-06T13"] }` — ID опубликованных эпох с
+квитанциями сертификата по возрастанию; для неизвестного UID список пуст.
+
+`epoch` — [ID эпохи](acceptor-sdk.md#эпоха): `YYYY-MM-DDTHH`, возможно с суффиксом
+`-` и 16 цифрами.
+
+- **[receipts-by-epoch]** С `epoch` возвращает
+  `200 { epochId, batchUid, root, dataUri, receipts }`; каждый элемент `receipts` —
+  подписанная квитанция с добавленными `leaf` и `proof` (массив `bytes32`).
+
+### `GET /receipts/:receiptId/proof` — публичный
+
+- **[proof-query]** После публикации эпохи:
+  `200 { "status": "published", epochId, batchUid, root, leaf, proof, dataUri }`.
+  Принятая, но ещё не опубликованная квитанция: `200 { "status": "pending" }`.
+
+### `GET /internal/receipts/epoch`, `GET /internal/receipts/stats` — cron
+
+- **[receipts-cron]** Требуют `Authorization: Bearer <CRON_SECRET>`; в отличие от
+  `/internal/manifest-publication/retry`, admin-токен не принимается. Без заданного
+  `CRON_SECRET` отвечают `401`.
+
+| Маршрут | `200`, опубликовано | `200`, публиковать нечего |
+|---|---|---|
+| `epoch` | `{ "published": true, epochId, batchUid, count }` | `{ "published": false }` |
+| `stats` | `{ "published": true, upToEpoch, txHashes }` | `{ "published": false }` |
+
+Действия — `STORY-0010/epoch-batch` и `STORY-0010/daily-stats`, повторы после
+сбоя — [DOC-0016](acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr), расписание —
+[deployment](../deployment.md#квитанции-акцептора-в-story-0010).
+
+## Входные данные
+
+Два входа заполняют записи о агенте: карточку присылает сам агент, отчёт присылает эмитент по итогам
+ассессмента. Принимаются только поля ниже. Лишнее поле, неверный тип или превышение лимита дают
+`400` до любой транзакции. Сервис не отбрасывает лишнее молча, а отклоняет запрос: подписанные данные
+остаются ровно такими, какими их подписали. Манифест агента описан в
+[разделе `POST /agent-certificates`](#post-agent-certificates--эмитент) и тоже не принимает лишних полей.
+
+### Карточка агента v1
+
+Источник — агент, `POST /agent-cards`. Сервис записывает её в `tokenURI` ERC-8004 и добавляет только
+служебные поля `type`, `active`, `supportedTrust`, `registrations` и сервис `Licensr`.
+Проверка — `agentCardError` в [`src/erc8004.ts`](../../../../services/certification/src/erc8004.ts).
+
+| Поле | Обязательно | Формат |
+|---|---|---|
+| `name` | да | Непустая строка, до 64 символов. Из неё строится ENS-метка агента |
+| `description` | да | Непустая строка, до 1000 символов |
+| `services` | да | 1–20 объектов `{ name, endpoint, version? }`; хотя бы один `name` из `MCP`, `A2A`, `web` |
+| `services[].name` | да | Непустая строка, до 32 символов |
+| `services[].endpoint` | да | URL `https://`, до 2048 символов |
+| `services[].version` | нет | Непустая строка, до 32 символов |
+| `image` | нет | URL `https://`, до 2048 символов |
+| `x402Support` | нет | `boolean`, по умолчанию `false` |
+| `tags` | нет | До 10 непустых строк, до 32 символов каждая |
+
+### Отчёт ассессмента v1
+
+Источник — ассессмент эмитента, поле `report` в `POST /agent-certificates`. В EAS попадает
+`reportHash` всего отчёта и `results` из него. Проверка — `reportError` в
+[`src/report.ts`](../../../../services/certification/src/report.ts).
+
+| Поле | Обязательно | Формат |
+|---|---|---|
+| `assessmentId` | да | Строка до 256 символов; равна `assessmentId` Master Certificate |
+| `assessmentVersion` | да | Строка до 256 символов; равна `assessmentVersion` Master Certificate |
+| `agentId` | да | Строка до 256 символов; равна `agentId` запроса |
+| `codeDigest` | да | `bytes32`; равен хешу манифеста запроса |
+| `outcome` | да | `passed`, `failed` или `insufficient_evidence`; выпуск только при `passed` |
+| `results` | да | `{ ключ критерия: число }` по `criteria` Master Certificate; поле `results` запроса должно совпадать |
+| `spend` | нет | Объект доказательств модуля spend-guard; форма — [контракт модуля](spend-module.md) |
+| `reassessmentId`, `previousCertificateUid`, `masterCertificateUid`, `assessmentHash`, `programHash` | нет | `bytes32`; добавляет стенд повторной аттестации |
+| `evidence` | нет | Объект статусов доказательств; добавляет стенд повторной аттестации |
+
+Отчёт повторной аттестации берётся целиком из сохранённого прогона и сверяется с ним
+(`422 reassessment_report_invalid`).
+
 ## Расширение ENS
 
 Контракт [STORY-0004](../../stories/story-0004-ens-names.md) реализован локально. `licensr.eth` зарегистрировано в Ethereum mainnet на кошелёк Licensr. Основной путь выдачи имён — выпуск сертификата (см. «ENS-имена при выпуске» выше); `POST /names` нужен для ручной выдачи и повтора. Проверка по имени использует Ethereum mainnet и принимает записи только под именем, которое принадлежит доверенному кошельку Licensr.
@@ -297,6 +447,25 @@ JSON с `assessmentHash`, а также идентификатор, версию
 ### Данные карточки `/verify`
 
 Поиск по адресу использует `GET /holders/:address/certificates` и проверку по UID. Обе проверки возвращают `chain.agent.issuedAt` из EAS. При `include=transaction` сервис запрашивает `chain.agent.txHash` в индексаторе Base для того же UID. Если индексатор не вернул хеш, поле равно `null`, а карточка показывает ссылку на EAS Explorer по UID и результат проверки цепочки.
+
+С `include=transaction` ответы `/certificates/:uid/verify` и `/names/:name/verify`
+содержат также `workHistory`. В `/names/:name/issuer` поле есть всегда, в каждом
+элементе `masterCertificates`. Stats публикуются в EAS Base mainnet; карточка
+ссылается на `https://base.easscan.org/attestation/view/<statsUid>`.
+`workHistory` принимает одну из форм:
+
+| Значение | Когда |
+|---|---|
+| `{ "stats": { … } }` | Есть опубликованные Stats |
+| `{ "stats": null }` | Записей Stats ещё нет либо квитанции в сервисе не настроены |
+| `{ "unavailable": true }` | Не прочитано хранилище квитанций; остальные данные ответа возвращаются |
+
+`stats` сертификата агента: `{ presented, completed, failed, byAcceptor, upToEpoch, statsUid }`,
+где `byAcceptor` — `{ адрес в нижнем регистре: { presented, completed, failed } }`.
+`stats` Master Certificate: `{ presented, completed, failed, issued, statsUid }`.
+Счётчики — числа. Сервис берёт их из своего хранилища, куда записывает после
+подтверждения `multiAttest`; EAS при этом запросе для Stats не читается. Карточка
+показывает при `stats: null` нули, при `unavailable` — сообщение о временной недоступности.
 
 ## Основания и ограничения
 Контракт выведен из STORY-0001 и STORY-0002; изменения STORY-0002 (манифест, согласие держателя, список по ключу)

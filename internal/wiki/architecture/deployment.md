@@ -7,7 +7,7 @@ title: "Развёртывание и эксплуатация сервиса с
 status: "draft"
 authored_by: "agent"
 owner: "IrvinJang"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
 sources: ["internal/wiki/stories/story-0001-certification-module.md"]
 approved_by: null
@@ -38,7 +38,9 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 
 ## Устройство
 - **Хостинг:** Vercel Functions, приложение Hono на Node.js.
-- **Состояние:** нет. Ни БД, ни диска, ни очередей; источник истины — EAS.
+- **Состояние:** БД, диска и очередей нет; источник истины о сертификатах — EAS. Служебное
+  состояние [манифестов](#хранение-манифестов-в-story-0005) и
+  [квитанций](contracts/acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr) лежит в Vercel Blob.
 - **Зависимости:** RPC Base mainnet и контракт EAS ([параметры](contracts/eas-schemas.md)).
 - **Время запроса:** запись ждёт подтверждения транзакции; лимит длительности функции
   нужно проверить при настройке проекта.
@@ -54,29 +56,41 @@ related_ids: ["STORY-0001", "STORY-0005", "DOC-0005", "DOC-0006"]
 Решение от 05.12.2026: MVP работает на Base mainnet, потому что краны Base Sepolia не выдают
 тестовый ETH. Все среды пишут в одну сеть; записи настоящие, остаются навсегда и различаются
 только UID. Запись стоит меньше цента.
+С 06.12.2026 тестовая сеть не используется и для STORY-0010: регистрация схем, замер газа
+и проверки квитанций идут в Base mainnet, газ оплачивается в ETH
+([решение владельца](../stories/story-0010-acceptor-receipts/index.md#изменения-после-согласования)).
 
 ## Переменные окружения
 
 | Переменная | Секрет | Значение |
 |---|---|---|
-| `RPC_URL` | Нет | RPC Base mainnet |
+| `RPC_URL` | Нет | RPC Base mainnet; должен отвечать chain ID `8453`, иначе сервис не подписывает транзакции |
 | `PUBLIC_URL` | Нет | Внешний адрес в ссылках карточки и записи репутации ERC-8004. По умолчанию `https://licensr-certification.vercel.app` |
 | `EAS_ADDRESS` | Нет | Адрес контракта EAS |
 | `SCHEMA_UID_ACCREDITATION` | Нет | UID схемы |
 | `SCHEMA_UID_MASTER` | Нет | UID схемы |
 | `SCHEMA_UID_AGENT` | Нет | UID схемы |
+| `SCHEMA_UID_RECEIPT_BATCH` | Нет | UID [схемы](contracts/eas-schemas.md#схемы-квитанций-и-счётчиков) Receipt Batch; необязательна, сервис стартует без неё |
+| `SCHEMA_UID_CERTIFICATE_STATS` | Нет | UID схемы Certificate Stats; необязательна |
+| `SCHEMA_UID_ISSUER_STATS` | Нет | UID схемы Issuer Stats; необязательна |
+| `RECEIPT_ACCEPTORS` | Нет | Allowlist адресов акцепторов квитанций через запятую |
+| `RECEIPT_EPOCH_SECONDS` | Нет | Длина первой эпохи квитанций в секундах ([границы эпох](contracts/acceptor-sdk.md#хранение-и-повторы-на-стороне-licensr)), по умолчанию `3600`; расписание не меняет |
 | `LICENSR_PRIVATE_KEY` | **Да** | Ключ Licensr: подписывает аккредитации, платит газ |
 | `ADMIN_TOKEN` | **Да** | Доступ к admin-методам |
 | `STAND_ISSUER_KEY` | **Да** | Демо-ключ эмитента для стенда `/stand`; без него стенд выключен |
 | `STAND_HOLDER_KEY` | **Да** | Демо-ключ сертификанта для стенда; его адрес — ключ предъявления |
 
-`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base mainnet. `PORT` — только для локального
+`RPC_URL` и `EAS_ADDRESS` по умолчанию — значения Base mainnet (`https://mainnet.base.org`, EAS `0x4200…0021`). `PORT` — только для локального
 сервера. `ISSUER_PRIVATE_KEY` и `API_URL` читают только скрипты эмитента и e2e, сервису они не нужны.
 Шаблон — [`services/certification/.env.example`](../../../services/certification/.env.example).
 
 Доверенный адрес Licensr выводится из `LICENSR_PRIVATE_KEY`. Локально значения
 лежат в `.env`, в Vercel — в Environment Variables проекта. В Git — только
 `.env.example` без значений.
+
+`RECEIPT_*` и три новые `SCHEMA_UID_*` читает код
+[STORY-0010](../stories/story-0010-acceptor-receipts/index.md) (`676d676`); их
+настройка в средах Vercel не выполнялась в рамках этой сверки и не подтверждена.
 
 ### Ретранслятор STORY-0003
 
@@ -208,6 +222,22 @@ Vercel, могут одновременно пройти проверку бал
 исходного подписанного запроса. Повтор после подтверждения использует тот же UID.
 При откате сохранять приватное и публичное хранилища. Оба Blob и расписание
 Cron проверены при выпуске [REL-0001](../releases/rel-0001-manifest-publication.md).
+
+### Квитанции акцептора в STORY-0010
+
+Маршруты квитанций включаются, когда заданы `SCHEMA_UID_RECEIPT_BATCH`,
+`PRIVATE_MANIFEST_READ_WRITE_TOKEN` и `BLOB_READ_WRITE_TOKEN`; для суточных Stats нужны
+ещё `SCHEMA_UID_CERTIFICATE_STATS` и `SCHEMA_UID_ISSUER_STATS`. Cron-вызовы требуют
+`CRON_SECRET`. [`vercel.json`](../../../services/certification/vercel.json) задаёт:
+
+| Маршрут | Расписание (UTC) |
+|---|---|
+| `/internal/receipts/epoch` | `0 * * * *` — каждый час |
+| `/internal/receipts/stats` | `30 3 * * *` — ежедневно в 03:30 |
+
+Расписания и хранилище квитанций в Vercel не проверялись, в том числе поддержка
+почасового cron тарифом проекта. Состояние выпуска —
+[контракт API](contracts/certification-api.md#квитанции-акцептора).
 
 ## Основания и ограничения
 Выбор Vercel согласован в сессии 04.12.2026. Лимиты функций, регион и настройки

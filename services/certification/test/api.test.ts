@@ -95,7 +95,7 @@ const MANIFEST = {
   permissions: ['read:web'],
 } satisfies Manifest;
 const DIGEST = manifestDigest(MANIFEST);
-const report = (outcome = 'passed', codeDigest = DIGEST) => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: AGENT_ID, codeDigest, outcome });
+const report = (outcome = 'passed', codeDigest = DIGEST) => ({ assessmentId: 'assess-1', assessmentVersion: '1.0', agentId: AGENT_ID, codeDigest, outcome, results: { security: 8, accuracy: 91 } });
 const agentFields = (masterCertificateUid: string, over: Partial<AgentFields> = {}): AgentFields => ({
   masterCertificateUid, report: report(), agentId: AGENT_ID, manifest: MANIFEST, presentationKey: holder.address, results: { security: 8, accuracy: 91 }, expiresAt: 0, ...over,
 });
@@ -549,6 +549,32 @@ describe('certification API v0', () => {
     }
   });
 
+  it('[spec:STORY-0009/ac-report-strict] report outside protocol v1 → 400 report_invalid, no transaction', async () => {
+    const accUid = await accredit();
+    const masterUid = (await (await issueMaster(accUid)).json()).uid;
+    const { results: _omit, ...withoutResults } = report();
+    for (const bad of [
+      { ...report(), debug: { raw: 'log' } }, { ...report(), outcome: 'ok' }, withoutResults,
+      { ...report(), codeDigest: 'abc' }, { ...report(), spend: 'yes' },
+    ]) {
+      const before = chain.txCount;
+      const res = await issueAgent(masterUid, { report: bad as never });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe('report_invalid');
+      expect(chain.txCount).toBe(before);
+    }
+  });
+
+  it('[spec:STORY-0009/ac-results-from-report] certificate results differ from report.results → 422 report_mismatch', async () => {
+    const accUid = await accredit();
+    const masterUid = (await (await issueMaster(accUid)).json()).uid;
+    const before = chain.txCount;
+    const res = await issueAgent(masterUid, { results: { security: 9, accuracy: 91 } });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe('report_mismatch');
+    expect(chain.txCount).toBe(before);
+  });
+
   it('report data must match the certificate', async () => {
     const accUid = await accredit();
     const masterUid = (await (await issueMaster(accUid)).json()).uid;
@@ -852,6 +878,10 @@ describe('STORY-0006 ERC-8004 API', () => {
       { ...CARD, services: [] }, { ...CARD, services: Array(21).fill(CARD.services[0]) },
       { ...CARD, services: [{ name: 'other', endpoint: 'https://agent.example/' }] },
       { ...CARD, services: [{ name: 'MCP', endpoint: '' }] }, { ...CARD, x402Support: 'yes' },
+      // [spec:STORY-0009/ac-card-strict] only protocol v1 fields, https endpoints, length limits
+      { ...CARD, owner: 'me' }, { ...CARD, services: [{ ...CARD.services[0], auth: 'token' }] },
+      { ...CARD, services: [{ name: 'MCP', endpoint: 'http://agent.example/mcp' }] },
+      { ...CARD, name: 'x'.repeat(65) }, { ...CARD, image: 'javascript:alert(1)' }, { ...CARD, tags: Array(11).fill('t') },
     ]) {
       const r = await post('/agent-cards', { ...signed, card });
       expect(r.status).toBe(400);

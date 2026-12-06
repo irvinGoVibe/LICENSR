@@ -1,9 +1,13 @@
-import { Wallet } from 'ethers';
+import { Wallet, isAddress } from 'ethers';
 
 export interface SchemaUids {
   accreditation: string;
   master: string;
   agent: string;
+  /** STORY-0010 schemas: optional, the service starts without them. */
+  receiptBatch?: string;
+  certificateStats?: string;
+  issuerStats?: string;
 }
 
 /** Runtime settings the API needs (no secrets except adminToken). */
@@ -13,6 +17,10 @@ export interface AppConfig {
   licensrAddress: string;
   schemaUids: SchemaUids;
   publicUrl?: string;
+  /** STORY-0010: acceptor addresses allowed to sign receipts, lowercase. */
+  receiptAcceptors?: string[];
+  /** STORY-0010: receipt epoch length in seconds. */
+  receiptEpochSeconds?: number;
 }
 
 export interface EnvConfig extends AppConfig {
@@ -20,9 +28,11 @@ export interface EnvConfig extends AppConfig {
   rpcUrl: string;
   easAddress: string;
   licensrPrivateKey: string;
+  receiptAcceptors: string[];
+  receiptEpochSeconds: number;
 }
 
-/** Defaults for Base mainnet — see internal/wiki/architecture/contracts/eas-schemas.md */
+/** Base mainnet: the only network of the service — see internal/wiki/architecture/contracts/eas-schemas.md */
 export const BASE = {
   chainId: 8453n,
   rpcUrl: 'https://mainnet.base.org',
@@ -30,6 +40,7 @@ export const BASE = {
   schemaRegistryAddress: '0x4200000000000000000000000000000000000020',
 };
 export const DEFAULT_PUBLIC_URL = 'https://licensr-certification.vercel.app';
+export const DEFAULT_RECEIPT_EPOCH_SECONDS = 3600;
 
 export function requireEnv(name: string, env: NodeJS.ProcessEnv = process.env): string {
   const v = env[name];
@@ -37,8 +48,47 @@ export function requireEnv(name: string, env: NodeJS.ProcessEnv = process.env): 
   return v;
 }
 
+/**
+ * Private key from an env variable: trimmed, 64 hex with or without `0x` (as ethers accepts), a valid secp256k1
+ * scalar; returned with `0x`. Errors name the variable only; ethers would otherwise echo the raw value
+ * (e.g. with a trailing newline).
+ */
+export function requirePrivateKey(name: string, env: NodeJS.ProcessEnv = process.env): string {
+  const raw = requireEnv(name, env).trim();
+  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(raw)) throw new Error(`${name} must be 64 hex characters, optionally prefixed with 0x`);
+  const key = raw.startsWith('0x') ? raw : `0x${raw}`;
+  try {
+    new Wallet(key);
+  } catch {
+    throw new Error(`${name} is not a valid secp256k1 private key`);
+  }
+  return key;
+}
+
+function optionalUid(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  const v = env[name]?.trim();
+  if (!v) return undefined;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(v)) throw new Error(`${name} must be a bytes32 schema UID`);
+  return v.toLowerCase();
+}
+
+function addressList(name: string, env: NodeJS.ProcessEnv): string[] {
+  const items = (env[name] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const bad = items.find((a) => !isAddress(a));
+  if (bad) throw new Error(`${name} has an invalid address: ${bad}`);
+  return [...new Set(items.map((a) => a.toLowerCase()))];
+}
+
+function positiveInteger(name: string, env: NodeJS.ProcessEnv, fallback: number): number {
+  const v = env[name]?.trim();
+  if (!v) return fallback;
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer`);
+  return n;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
-  const licensrPrivateKey = requireEnv('LICENSR_PRIVATE_KEY', env);
+  const licensrPrivateKey = requirePrivateKey('LICENSR_PRIVATE_KEY', env);
   return {
     rpcUrl: env.RPC_URL || BASE.rpcUrl,
     easAddress: env.EAS_ADDRESS || BASE.easAddress,
@@ -50,6 +100,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
       accreditation: requireEnv('SCHEMA_UID_ACCREDITATION', env).toLowerCase(),
       master: requireEnv('SCHEMA_UID_MASTER', env).toLowerCase(),
       agent: requireEnv('SCHEMA_UID_AGENT', env).toLowerCase(),
+      receiptBatch: optionalUid('SCHEMA_UID_RECEIPT_BATCH', env),
+      certificateStats: optionalUid('SCHEMA_UID_CERTIFICATE_STATS', env),
+      issuerStats: optionalUid('SCHEMA_UID_ISSUER_STATS', env),
     },
+    receiptAcceptors: addressList('RECEIPT_ACCEPTORS', env),
+    receiptEpochSeconds: positiveInteger('RECEIPT_EPOCH_SECONDS', env, DEFAULT_RECEIPT_EPOCH_SECONDS),
   };
 }

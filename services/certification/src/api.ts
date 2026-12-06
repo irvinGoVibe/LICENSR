@@ -40,12 +40,14 @@ import {
 } from './manifest-profile.js';
 import { manifestPublication } from './manifest-publication.js';
 import { ManifestStoreError, publishedManifestPath, type ManifestStores } from './manifest-store.js';
+import { mountReceiptRoutes, ReceiptStoreUnavailable, type ReceiptService } from './receipt-service.js';
 import { ensKeys, EnsNameTaken, EnsUnavailable, normalizeSubname, type EnsNames, type NameRecords } from './ens.js';
 import { verifyPage } from './verify-page.js';
 import {
-  agentCardSigner, agentCardURI, formatAgentId, isAgentCard, parseAgentId, parseTokenId, type AgentRegistry,
+  agentCardError, agentCardSigner, agentCardURI, formatAgentId, parseAgentId, parseTokenId, type AgentCard, type AgentRegistry,
 } from './erc8004.js';
 import { readCardMetadata } from './card-metadata.js';
+import { reportError } from './report.js';
 import {
   gradeReassessment, isReassessmentProgram, reassessmentId, reassessmentSignature, reassessmentStore,
 } from './reassessment.js';
@@ -128,6 +130,7 @@ export interface AppDeps {
   holderIndexer?: HolderIndexer;
   issuerIndexer?: IssuerIndexer;
   manifestStores: ManifestStores;
+  receipts?: ReceiptService;
   cronSecret?: string;
   ens?: EnsNames;
   agentRegistry?: AgentRegistry;
@@ -141,6 +144,7 @@ export function createApp({
   holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
   issuerIndexer = easIssuerIndexer([config.schemaUids.master, config.schemaUids.agent]),
   manifestStores,
+  receipts,
   cronSecret,
   ens,
   agentRegistry,
@@ -162,6 +166,7 @@ export function createApp({
     pendingWrite = result.then(() => {}, () => {});
     return result;
   }
+  mountReceiptRoutes(app, uids.receiptBatch ? receipts : undefined, cronSecret, write);
 
   function registry() {
     if (!agentRegistry) throw new ApiError(503, 'registry_unavailable', 'ERC-8004 registry is not configured');
@@ -210,6 +215,8 @@ export function createApp({
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message } }, err.status);
+    if (err instanceof ReceiptStoreUnavailable)
+      return c.json({ error: { code: 'receipts_unavailable', message: err.message } }, 503);
     if (err instanceof ManifestStoreError)
       return c.json({ error: { code: 'manifest_store_unavailable', message: err.message } }, 502);
     if (err instanceof IndexerError)
@@ -486,9 +493,9 @@ export function createApp({
   app.post('/agent-cards', async (c) => {
     const b = await readJson(c);
     const agent = addr(b, 'agent');
-    const card = b.card;
-    if (!isAgentCard(card))
-      throw new ApiError(400, 'card_invalid', 'card needs a name, description and 1–20 services, including MCP, A2A or web');
+    const cardError = agentCardError(b.card);
+    if (cardError) throw new ApiError(400, 'card_invalid', cardError);
+    const card = b.card as AgentCard;
 
     const deadline = time(b, 'deadline');
     const signature = safe(() => sig(b));
@@ -513,8 +520,9 @@ export function createApp({
   // POST /agent-certificates — issuer
   app.post('/agent-certificates', async (c) => {
     const b = await readJson(c);
-    const report = b.report as Report | undefined;
-    if (!report || typeof report !== 'object' || Array.isArray(report)) throw bad('report must be an object');
+    const report = b.report as Report;
+    const reportProblem = reportError(report);
+    if (reportProblem) throw new ApiError(400, 'report_invalid', reportProblem);
     const f: AgentFields = {
       masterCertificateUid: b32(b, 'masterCertificateUid'),
       report,
@@ -546,6 +554,9 @@ export function createApp({
       throw new ApiError(422, 'report_mismatch', 'report agentId, codeDigest or assessment differ from the certificate');
     const re = resultsError(parseJson<Criterion[]>(m.criteria) ?? [], f.results);
     if (re) throw new ApiError(422, 'results_invalid', re);
+    // A reassessment report is matched to its stored run below (reassessment_report_invalid).
+    if (!Object.hasOwn(report, 'reassessmentId') && canonicalJson(report.results) !== canonicalJson(f.results))
+      throw new ApiError(422, 'report_mismatch', 'results must equal report.results');
     const p = agentAttestParams(f, uids);
     const signature = sig(b);
     const deadline = time(b, 'deadline');
@@ -805,8 +816,11 @@ export function createApp({
   async function responseBody(c: Context, certificate: CertificateCheck) {
     const { body } = certificate;
     if (c.req.query('include') !== 'transaction') return body;
-    const txHash = await certificateTransaction(certificate.agent.uid).catch(() => null);
-    return { ...body, chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
+    const [workHistory, txHash] = await Promise.all([
+      uids.receiptBatch && receipts ? receipts.certificateWorkStats(certificate.agent.uid).then(stats => ({ stats })).catch(() => ({ unavailable: true })) : Promise.resolve({ stats: null }),
+      certificateTransaction(certificate.agent.uid).catch(() => null),
+    ]);
+    return { ...body, workHistory, chain: { ...body.chain, agent: { ...body.chain.agent, txHash } } };
   }
 
   // GET /certificates/:uid/verify?scope= — public
@@ -887,14 +901,16 @@ export function createApp({
       throw new ApiError(422, 'issuer_name_mismatch', 'ENS name does not match a trusted issuer accreditation');
 
     const issuer = accreditation.recipient;
+    async function mapBounded<T, R>(values: T[], map: (value: T) => Promise<R>): Promise<R[]> {
+      const results: R[] = [];
+      for (let offset = 0; offset < values.length; offset += 10)
+        results.push(...await Promise.all(values.slice(offset, offset + 10).map(map)));
+      return results;
+    }
     async function readAll(ids: Iterable<string>) {
       const unique = [...new Set([...ids].filter((uid) => BYTES32.test(uid)).map((uid) => uid.toLowerCase()))];
-      const items: Attestation[] = [];
-      for (let offset = 0; offset < unique.length; offset += 10) {
-        const batch = await Promise.all(unique.slice(offset, offset + 10).map((id) => chain.getAttestation(id)));
-        items.push(...batch.filter((item) => item !== null));
-      }
-      return items;
+      const items = await mapBounded(unique, (id) => chain.getAttestation(id));
+      return items.filter((item): item is Attestation => item !== null);
     }
     const issued = (await readAll((await issuerIndexer(issuer)).map(({ uid }) => uid)))
       .filter((item) => eq(item.attester, issuer));
@@ -931,11 +947,12 @@ export function createApp({
     return c.json({
       name, issuer,
       accreditation: { ...history(accreditation), ...decodeAccreditation(accreditation.data), status: accreditationCheck.status },
-      masterCertificates: [...programmes.values()].map(({ master, accreditation, certificates }) => {
+      masterCertificates: await mapBounded([...programmes.values()], async ({ master, accreditation, certificates }) => {
+        const workHistory = await (uids.receiptBatch && receipts ? receipts.issuerWorkStats(master.uid).then(stats => ({ stats })).catch(() => ({ unavailable: true })) : Promise.resolve({ stats: null }));
         const data = decodeMaster(master.data);
         const { assessmentId, assessmentVersion, assessmentHash, scope, criteria } = data;
         return {
-          ...history(master), assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
+          ...history(master), workHistory, assessmentId, assessmentVersion, assessmentHash, scope, accreditationUid: accreditation.uid,
           criteria: parseJson<Criterion[]>(criteria), programme: assessmentProgramme(data),
           status: verifyChain({ accreditation, master }, verify).status, certificates,
         };

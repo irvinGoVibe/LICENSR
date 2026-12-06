@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { createPublicClient, createWalletClient, encodeAbiParameters, encodeFunctionData, erc20Abi, formatUnits, isAddress, keccak256, parseAbi, parseUnits, size, stringToHex, zeroAddress, zeroHash, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { mainnet } from 'viem/chains';
-import { loadConfig, requireEnv } from '../src/config.js';
+import { loadConfig, requireEnv, requirePrivateKey } from '../src/config.js';
 import { createEasChain } from '../src/eas.js';
 import { createEnsNames, ensKeys, ensTransport, normalizeParent, normalizeSubname, resolverAbi } from '../src/ens.js';
 import { verifyChain } from '../src/verify.js';
@@ -58,7 +58,7 @@ async function main() {
     return;
   }
 
-  const privateKey = requireEnv('LICENSR_PRIVATE_KEY') as Hex;
+  const privateKey = requirePrivateKey('LICENSR_PRIVATE_KEY') as Hex;
   const account = privateKeyToAccount(privateKey);
   const ens = createEnsNames({ rpcUrl, parent, owner: account.address, privateKey });
   if (command === 'resolver') {
