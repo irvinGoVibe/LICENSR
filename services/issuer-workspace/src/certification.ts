@@ -947,6 +947,7 @@ export class Certification {
       accreditationState,
       scope: request?.scope ?? null, methodologyId: request?.methodologyId ?? null, expiresAt: request?.expiresAt ?? null,
       masterStatus, masterUid: masterStatus === "issued" ? master!.uid : null,
+      masterRecordState: master ? this.masterRecordState(master) : null,
       issuanceOpen, nextAction,
     };
   }

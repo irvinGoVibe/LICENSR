@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useLive } from "@/lib/live";
 import { formatUsdc, LISTING_MAX_MICROS, LISTING_SUMMARY_MAX, parseUsdcMicros, STEP_LABEL, usdcAmount, type Listing } from "@/lib/api";
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "");
 /** Only http(s) links from the server become clickable. */
 const safeUrl = (u: string | null) => (u && /^https?:\/\//i.test(u) ? u : null);
-const PRICE_ERR = "Цена от 0.01 до 1000 USDC, не больше двух знаков после запятой.";
-const STATUS_RU: Record<NonNullable<Listing["status"]>, string> = { in_review: "на аккредитации", accredited: "аккредитована" };
+const PRICE_ERR = "Enter a price from 0.01 to 1,000 USDC, with up to two decimal places.";
+const STATUS_LABEL: Record<NonNullable<Listing["status"]>, string> = { in_review: "Under review", accredited: "Accredited" };
 
 /** Published state, date, accreditation status and the public link. */
 function ListingState({ L }: { L: Listing }) {
@@ -16,13 +16,13 @@ function ListingState({ L }: { L: Listing }) {
   return (
     <>
       <div className="row">
-        <span className={`badge ${L.published ? "ok" : ""}`}>{L.published ? "на витрине" : "не опубликована"}</span>
-        {L.published && L.publishedAt && <span className="small muted">с {when(L.publishedAt)}</span>}
-        {L.status && <span className={`badge ${L.status === "accredited" ? "ok" : ""}`}>{STATUS_RU[L.status]}</span>}
+        <span className={`badge ${L.published ? "ok" : ""}`}>{L.published ? "Published" : "Unpublished"}</span>
+        {L.published && L.publishedAt && <span className="small muted">Published {when(L.publishedAt)}</span>}
+        {L.status && <span className={`badge ${L.status === "accredited" ? "ok" : ""}`}>{STATUS_LABEL[L.status]}</span>}
       </div>
-      {L.priceMicros != null && <p className="lprice"><b>{formatUsdc(L.priceMicros)}</b> <span className="small muted">за аттестацию агента</span></p>}
+      {L.priceMicros != null && <p className="lprice"><b>{formatUsdc(L.priceMicros)}</b> <span className="small muted">per assessment</span></p>}
       {L.summary && <p className="small lsummary">{L.summary}</p>}
-      {L.published && url && <a className="linkish small" href={url} target="_blank" rel="noopener noreferrer">Открыть на сайте ↗</a>}
+      {L.published && url && <a className="linkish small" href={url} target="_blank" rel="noopener noreferrer">View public listing</a>}
     </>
   );
 }
@@ -31,11 +31,11 @@ function ListingState({ L }: { L: Listing }) {
 export function ListingCard() {
   const { b } = useLive();
   if (!b) return null;
-  if (!b.listing) return <div className="ccard"><p className="cnote" style={{ margin: 0 }}>Витрина сейчас недоступна: сервер не ответил.</p></div>;
-  return <div className="ccard llisting"><ListingState L={b.listing} /><p className="cnote">Цена и описание: вкладка «Витрина» справа.</p></div>;
+  if (!b.listing) return <div className="ccard"><p className="cnote" style={{ margin: 0 }}>The listing is unavailable. Try again in a moment.</p></div>;
+  return <div className="ccard llisting"><ListingState L={b.listing} /><p className="cnote">Edit the price and description in the Listing tab.</p></div>;
 }
 
-/** Right panel tab «Витрина»: price in USDC, short summary, publish or unpublish on the Licensr site. */
+/** Right panel Listing tab: price in USDC, short summary, publish or unpublish on the Licensr site. */
 export function ListingPanel() {
   const { b, act, busy, lastError } = useLive();
   const L = b?.listing ?? null;
@@ -57,17 +57,17 @@ export function ListingPanel() {
   if (!b) return null;
   if (!L) return (
     <div className="ccard">
-      <p className="cnote" style={{ margin: 0 }} role="status">Витрина сейчас недоступна: сервер не ответил.</p>
-      <div className="row" style={{ marginTop: 8 }}><button className="btn sm" disabled={!!busy} onClick={() => act.refresh()}>Повторить</button></div>
+      <p className="cnote" style={{ margin: 0 }} role="status">The listing is unavailable. Try again in a moment.</p>
+      <div className="row" style={{ marginTop: 8 }}><button className="btn sm" disabled={!!busy} onClick={() => act.refresh()}>Try again</button></div>
     </div>
   );
 
   const micros = price.trim() ? parseUsdcMicros(price) : null;
-  const priceErr = !price.trim() ? "Укажите цену."
+  const priceErr = !price.trim() ? "Enter a price."
     : micros === null || micros < 10_000 || micros > LISTING_MAX_MICROS ? PRICE_ERR
     : null;
   const text = summary.trim();
-  const sumErr = !text ? "Напишите короткое описание." : text.length > LISTING_SUMMARY_MAX ? `Не длиннее ${LISTING_SUMMARY_MAX} символов.` : null;
+  const sumErr = !text ? "Write a short description." : text.length > LISTING_SUMMARY_MAX ? `Use ${LISTING_SUMMARY_MAX} characters or fewer.` : null;
   const valid = !priceErr && !sumErr && micros !== null;
   const submitted = b.step.step === "submitted";
   const hasSaved = L.priceMicros != null && !!L.summary;
@@ -94,49 +94,49 @@ export function ListingPanel() {
   };
   const unpublish = async () => { setFailed(false); setSaved(false); if (!(await act.unpublishListing(pid))) setFailed(true); };
 
-  const blocked = !L.published && (!submitted ? `Опубликовать можно после подачи пакета в Licensr. Сейчас шаг «${STEP_LABEL[b.step.step]}».`
-    : dirty ? (valid ? null : "Исправьте цену и описание.")
-    : !hasSaved ? "Сначала укажите цену и описание." : null);
+  const blocked = !L.published && (!submitted ? `Submit the package to Licensr before publishing. Current step: ${STEP_LABEL[b.step.step]}.`
+    : dirty ? (valid ? null : "Enter a valid price and description.")
+    : !hasSaved ? "Set a price and description first." : null);
 
   return (
     <>
       <div className={`next ${L.published ? "" : submitted ? "on" : ""}`}>
-        <b>Витрина на сайте Licensr</b>
-        <p className="small muted" style={{ margin: "4px 0 10px" }}>Карточка методики в каталоге сайта: агенты видят описание, правила и цену аттестации.</p>
+        <b>Public listing</b>
+        <p className="small muted" style={{ margin: "4px 0 10px" }}>Agents can see the methodology’s description, rules, and assessment price in the Licensr catalog.</p>
         <ListingState L={L} />
       </div>
 
       <form className="lform llisting-form" style={{ marginTop: 0 }} onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate>
         <label className="lfield">
-          <span>Цена аттестации, USDC</span>
+          <span>Assessment price</span>
           <span className="lprice-in">
             <input className="ctl mono" inputMode="decimal" autoComplete="off" placeholder="10.00" value={price} aria-invalid={dirty && !!priceErr} aria-describedby="listing-price-hint"
               onChange={(e) => edit(() => setPrice(e.target.value))} />
             <span className="small muted">USDC</span>
           </span>
-          <span id="listing-price-hint" className={`small ${dirty && priceErr ? "lerr" : "muted"}`}>{dirty && priceErr ? priceErr : micros !== null && !priceErr ? `${formatUsdc(micros)} за аттестацию агента` : "за аттестацию агента, от 0.01 до 1000"}</span>
+          <span id="listing-price-hint" className={`small ${dirty && priceErr ? "lerr" : "muted"}`}>{dirty && priceErr ? priceErr : micros !== null && !priceErr ? `${formatUsdc(micros)} per assessment` : "0.01 to 1,000 USDC per assessment"}</span>
         </label>
         <label className="lfield">
-          <span>Короткое описание</span>
-          <textarea className="ctl" rows={4} maxLength={LISTING_SUMMARY_MAX} value={summary} placeholder="Что проверяет методика и каким агентам она нужна." aria-invalid={dirty && !!sumErr} aria-describedby="listing-summary-hint"
+          <span>Short description</span>
+          <textarea className="ctl" rows={4} maxLength={LISTING_SUMMARY_MAX} value={summary} placeholder="What does this methodology assess, and which agents is it for?" aria-invalid={dirty && !!sumErr} aria-describedby="listing-summary-hint"
             onChange={(e) => edit(() => setSummary(e.target.value))} />
-          <span id="listing-summary-hint" className="lcount small"><span className={dirty && sumErr ? "lerr" : "muted"}>{dirty && sumErr ? sumErr : "Видно в каталоге под названием."}</span><span className={summary.length > LISTING_SUMMARY_MAX - 20 ? "" : "muted"} aria-label={`${summary.length} из ${LISTING_SUMMARY_MAX} символов`}>{summary.length} / {LISTING_SUMMARY_MAX}</span></span>
+          <span id="listing-summary-hint" className="lcount small"><span className={dirty && sumErr ? "lerr" : "muted"}>{dirty && sumErr ? sumErr : "Shown in the public catalog."}</span><span className={summary.length > LISTING_SUMMARY_MAX - 20 ? "" : "muted"} aria-label={`${summary.length} of ${LISTING_SUMMARY_MAX} characters`}>{summary.length} / {LISTING_SUMMARY_MAX}</span></span>
         </label>
 
         {failed && lastError && <p className="s-warn" role="alert">{lastError}</p>}
-        {saved && !dirty && <p className="cnote" role="status" style={{ margin: 0 }}>{L.published ? "Сохранено. Сайт показывает новые данные." : "Сохранено."}</p>}
+        {saved && !dirty && <p className="cnote" role="status" style={{ margin: 0 }}>{L.published ? "Saved. The public listing is up to date." : "Saved."}</p>}
 
         <div className="row">
-          <button type="submit" className="btn sm" disabled={!dirty || !valid || !!busy}>Сохранить</button>
+          <button type="submit" className="btn sm" disabled={!dirty || !valid || !!busy}>Save</button>
           {L.published
-            ? <button type="button" className="btn sm" disabled={!!busy} onClick={() => void unpublish()}>Снять с витрины</button>
-            : <button type="button" className="btn sm primary" disabled={!!blocked || !!busy} aria-describedby={blocked ? "listing-blocked" : undefined} onClick={() => void publish()}>Опубликовать на сайте</button>}
+            ? <button type="button" className="btn sm" disabled={!!busy} onClick={() => void unpublish()}>Unpublish</button>
+            : <button type="button" className="btn sm primary" disabled={!!blocked || !!busy} aria-describedby={blocked ? "listing-blocked" : undefined} onClick={() => void publish()}>Publish</button>}
         </div>
         {blocked && <p id="listing-blocked" className="cnote" style={{ margin: 0 }}>{blocked}</p>}
-        {!blocked && !L.published && dirty && <p className="cnote" style={{ margin: 0 }}>Перед публикацией сохраню правки.</p>}
+        {!blocked && !L.published && dirty && <p className="cnote" style={{ margin: 0 }}>Publishing saves your changes first.</p>}
       </form>
 
-      <p className="cnote" style={{ margin: 0 }}>Цена пока только показывается на витрине: оплаты через Licensr нет. Изменить цену и описание можно и после публикации. В чате: «цена витрины 10», «опубликуй», «сними с витрины».</p>
+      <p className="cnote" style={{ margin: 0 }}>Licensr displays this price without collecting payment. You can update the listing after publishing or use “listing price 10”, “publish”, and “unpublish” in chat.</p>
     </>
   );
 }

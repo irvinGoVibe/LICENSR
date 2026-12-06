@@ -11,12 +11,12 @@ const inter = Inter({ subsets: ["latin", "cyrillic"], variable: "--font-inter", 
 
 export const metadata: Metadata = {
   title: "Licensr Studio",
-  description: "Кабинет эмитента Licensr: методология, проверка на стенде, аккредитация, выпуск и приём заявок.",
+  description: "Build and test assessment methodologies in Licensr Studio.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         {/* Apply the saved theme before paint; "system" leaves the attribute off */}
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem("licensr-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}` }} />

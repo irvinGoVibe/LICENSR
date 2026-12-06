@@ -1,7 +1,7 @@
 // Wallet sign-in against the issuer workspace, the same exchange as its server page /login:
 // POST /auth/nonce {address} -> personal_sign(hex(message)) -> POST /auth/verify {message, signature}; the server sets the cookie.
 
-import { api, ApiError, errorText, type Session } from "./api";
+import { api, ApiError, type Session } from "./api";
 import type { Eip1193, WalletKind } from "./wallet-bridge";
 
 export const BASE_CHAIN = "0x2105";
@@ -60,24 +60,25 @@ function rejected(e: unknown) {
 /** Words for the person: what happened and what to do next. */
 export function signInErrorText(e: unknown, phase: Phase, kind: WalletKind | null): string {
   if (e instanceof SignInError) {
-    if (e.code === "phone_timeout") return "Телефон не ответил, отсканируйте QR снова.";
-    if (e.code === "wrong_chain") return "Кошелёк остался в другой сети. Переключите его на Base в самом кошельке и повторите.";
-    return "Кошелёк вернул не подпись. Повторите вход.";
+    if (e.code === "phone_timeout") return "Your phone did not respond. Scan the QR code again.";
+    if (e.code === "wrong_chain") return "Switch your wallet to Base and try again.";
+    return "Your wallet did not return a signature. Try signing in again.";
   }
   if (e instanceof ApiError) {
-    if (e.code === "login_nonce_expired" || e.code === "login_nonce_used" || e.code === "login_message_unknown") return "Срок запроса истёк, попробуйте ещё раз.";
-    if (e.code === "login_signature_invalid") return "Подпись не совпала с адресом кошелька. Смарт-кошельки и мультиподписи пока не поддержаны: войдите обычным кошельком.";
-    if (e.status === 429) return "Слишком много попыток входа. Подождите минуту и повторите.";
-    return errorText(e);
+    if (e.code === "login_nonce_expired" || e.code === "login_nonce_used" || e.code === "login_message_unknown") return "Your sign-in request expired. Try again.";
+    if (e.code === "login_signature_invalid") return "The signature did not match your wallet. Use a standard Ethereum account to sign in.";
+    if (e.code === "origin_mismatch") return "Open Studio from its official address and try again.";
+    if (e.status === 429) return "Too many sign-in attempts. Wait a minute and try again.";
+    return "Could not verify your sign-in. Try again.";
   }
   if (rejected(e)) {
-    if (phase === "sign") return "Вы отклонили подпись. Ничего не изменилось, можно подписать снова.";
-    if (phase === "chain") return "Вы отклонили переключение на Base. Вход идёт только в сети Base.";
-    return "Вы отклонили подключение кошелька.";
+    if (phase === "sign") return "Signature declined. You can try signing again.";
+    if (phase === "chain") return "Switch to Base in your wallet to sign in.";
+    return "Wallet connection declined.";
   }
   const code = (e as { code?: unknown } | null)?.code;
-  if (code === 4902) return "В кошельке нет сети Base. Добавьте Base mainnet и повторите.";
-  if (kind === "phone" && !(e instanceof TypeError)) return "Телефон не ответил, отсканируйте QR снова.";
-  if (typeof code === "number") return "Кошелёк вернул ошибку. Ничего не изменилось, повторите.";
-  return errorText(e);
+  if (code === 4902) return "Add Base mainnet to your wallet and try again.";
+  if (kind === "phone" && !(e instanceof TypeError)) return "Your phone did not respond. Scan the QR code again.";
+  if (typeof code === "number") return "Your wallet returned an error. Try signing in again.";
+  return "Could not reach Licensr. Try again in a moment.";
 }

@@ -385,6 +385,53 @@ describe("methodology listing", () => {
     expect((await t.call(detail)).status).toBe(404);
   });
 
+  test("public Studio shows both built-in control runs without exposing issuer records", async () => {
+    const t = await setup();
+    const response = await t.call("/studio/projects/workflows");
+    expect(response.status).toBe(200);
+    const rows = response.body;
+    expect(rows.map((row: { template: string }) => row.template)).toEqual(["x402", "bloxchain"]);
+    expect(rows.map((row: { results: unknown[] }) => row.results.length)).toEqual([4, 2]);
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual(["completedAt", "parameters", "results", "template"]);
+      for (const cell of row.results) expect(cell.journalSha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect((await t.call("/studio/projects/dashboard")).status).toBe(401);
+  });
+
+  test("workflow inbox binds a repeat submission to one issuer, Master Certificate and revision", async () => {
+    const t = await setup();
+    const digest = await submitPackage(t);
+    await approve(t, digest);
+    const master = await prepared(t, digest);
+    const issued = await submitMaster(t, digest, await sign(t.issuer, master.typedData));
+    const uid = issued.body.issue.uid;
+    const intake = "/studio/projects/intake/" + uid;
+    const board = "/studio/projects/dashboard";
+    expect((await t.call(board)).status).toBe(401);
+    expect((await t.call(intake)).status).toBe(401);
+    const target = (await t.call(intake, t.adminCookie)).body;
+    expect(target).toMatchObject({ template: "x402", uid });
+    const data = { name: "Applicant agent", codeDigest: randomBytes32() };
+    expect((await t.call(intake, t.adminCookie, { ...data, codeDigest: "bad" })).status).toBe(400);
+    const one = await t.call(intake, t.adminCookie, data);
+    const retry = await t.call(intake, t.adminCookie, data);
+    expect(one.status).toBe(200);
+    expect(retry.body).toEqual(one.body);
+    const inbox = (await t.call(board, t.issuerCookie)).body;
+    expect(inbox.projects[0].masters).toEqual([{ uid, revision: target.revision, state: "valid", acceptsApplications: true }]);
+    expect(inbox.submissions).toHaveLength(1);
+    expect(inbox.submissions[0]).toMatchObject({
+      projectId: t.projectId, masterUid: uid, revision: target.revision, applicant: t.admin.address.toLowerCase(), codeDigest: data.codeDigest,
+    });
+    expect((await t.call(board, t.adminCookie)).body).toEqual({ projects: [], submissions: [] });
+    expect((await t.call(project(t) + "/children/" + randomBytes32(), t.issuerCookie)).status).toBe(404);
+    expect((await t.call(project(t) + "/children/" + uid, t.adminCookie)).status).toBe(404);
+    t.clock.now += 500 * DAY * 1000;
+    const renewed = await login({ ...t, call: legacyCall(t.service) } as never, t.admin);
+    expect((await t.call(intake, renewed, data)).status).toBe(409);
+  });
+
   for (const action of ["return", "reject"] as const) {
     for (const publishedFirst of [false, true]) {
       test(`a package closed by ${action} ${publishedFirst ? "disappears from the site" : "cannot be published"}`, async () => {

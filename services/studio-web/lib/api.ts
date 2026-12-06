@@ -10,7 +10,7 @@ export const STEPS: Step[] = ["overview", "sources", "requirements", "scenarios"
 
 export interface Listing { published: boolean; priceMicros: number | null; summary: string | null; publishedAt: string | null; updatedAt: string | null; status: "in_review" | "accredited" | null; publicUrl: string | null }
 
-export interface Session { address: string; admin: boolean; expiresAt: string }
+export interface Session { method?: "password" | "wallet"; address: string; admin: boolean; expiresAt: string }
 export interface Profile { name: string; contact: string; expertise: string; experience: string; links: string[] }
 export type AppStatus = "draft" | "submitted" | "needs_info" | "approved" | "rejected";
 export interface Decision { status: AppStatus; comment: string | null; decidedAt: string; decidedBy: string }
@@ -69,13 +69,28 @@ export interface MasterScreen {
 export interface MasterPrepared { digest: string; issuer: string; chainId: number; deadline: number; typedData: unknown; fields: Record<string, unknown> }
 export interface Grant { id: string; clientName: string; projectId: string; projectName: string; scopes: string[]; createdAt: string; revokedAt: string | null }
 
+export interface BuiltinWorkflow {
+  template: ProjectTemplate; completedAt: string; parameters: Parameters;
+  results: { agent: string; scenario: string; runId: string; expected: string; actual: string; journalSha256: string;
+    observedEvents: number; declines: number[]; violations: { kind: string; line: number }[] }[];
+}
+export interface WorkflowControlReport extends BuiltinWorkflow {
+  id: string;
+  mode: "x402_sandbox" | "spendguard_simulator";
+  results: (BuiltinWorkflow["results"][number] & { match: boolean; reasons: string[] })[];
+}
+export interface WorkflowMaster { uid: string; revision: number; state: string | null; acceptsApplications: boolean }
+export interface WorkflowProject extends Project { methodology: Methodology; masters: WorkflowMaster[] | null }
+export interface AgentSubmission { id: string; projectId: string; masterUid: string; name: string; applicant: string; codeDigest: string; createdAt: string; revision: number }
+export interface WorkflowDashboard { projects: WorkflowProject[]; submissions: AgentSubmission[] }
+export interface AgentAttestation { id: string; recipient: string; time: number; expirationTime: number; revoked: boolean }
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   const r = await fetch(path, {
-    method, credentials: "include", cache: "no-store",
+    method, credentials: "include", cache: "no-store", signal,
     headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -90,10 +105,15 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
 }
 
 const P = (id: string) => `/studio/projects/${encodeURIComponent(id)}`;
+export const controlRun = (template: ProjectTemplate) => `${P("workflows")}/${template}/control-run`;
 
 export const api = {
+  latestControlRun: (template: ProjectTemplate, signal?: AbortSignal) => call<WorkflowControlReport | null>("GET", controlRun(template), undefined, {}, signal),
+  runControls: (template: ProjectTemplate) => call<WorkflowControlReport>("POST", controlRun(template), {}),
   session: () => call<Session>("GET", "/auth/session"),
   logout: () => call<unknown>("POST", "/auth/logout", {}),
+  passwordLogin: (username: string, password: string) => call<Session>("POST", "/auth/password", { username, password }),
+  setPassword: (username: string, password: string) => call<{ username: string }>("PUT", "/auth/password", { username, password }),
   authNonce: (address: string) => call<{ nonce: string; message: string; expiresAt: string; chainId: number }>("POST", "/auth/nonce", { address }),
   authVerify: (message: string, signature: string) => call<Session>("POST", "/auth/verify", { message, signature }),
 
@@ -101,6 +121,12 @@ export const api = {
   saveProfile: (p: Partial<Profile>) => call<Issuer>("PUT", "/issuer", p),
   submitApplication: () => call<Application>("POST", "/issuer/submit", {}),
 
+  workflows: () => call<BuiltinWorkflow[]>("GET", "/studio/projects/workflows"),
+  dashboard: () => call<WorkflowDashboard>("GET", "/studio/projects/dashboard"),
+  intake: (uid: string) => call<{ template: ProjectTemplate; revision: number; uid: string }>("GET", P("intake") + "/" + encodeURIComponent(uid)),
+  submitAgent: (uid: string, name: string, codeDigest: string) => call<{ id: string }>("POST", P("intake") + "/" + encodeURIComponent(uid), { name, codeDigest }),
+  children: (id: string, uid: string, after?: string) => call<{ items: AgentAttestation[]; next: string | null }>("GET",
+    P(id) + "/children/" + encodeURIComponent(uid) + (after ? "?after=" + encodeURIComponent(after) : "")),
   projects: () => call<Project[]>("GET", "/studio/projects"),
   createProject: (name: string, template: ProjectTemplate = "x402") => call<Project>("POST", "/studio/projects", { name, template }),
   project: (id: string) => call<Project>("GET", P(id)),
@@ -174,87 +200,87 @@ export const formatUsdc = (micros: number) => `${usdcAmount(micros)} USDC`;
 export const shortHex = (h?: string | null, a = 6, b = 4) => (h ? `${h.slice(0, a)}…${h.slice(-b)}` : "");
 
 export const STEP_LABEL: Record<Step, string> = {
-  overview: "Обзор", sources: "Источники", requirements: "Требования", scenarios: "Сценарии и пара",
-  run: "Прогон на стенде", verified_package: "Пакет", submitted: "Подан в Licensr",
+  overview: "Overview", sources: "Sources", requirements: "Requirements", scenarios: "Scenarios and controls",
+  run: "Assessment run", verified_package: "Package", submitted: "Submitted to Licensr",
 };
 export const STEP_QUESTION: Record<Step, string> = {
-  overview: "Откройте обзор и переходите к источникам.",
-  sources: "Добавьте наблюдаемый пример и документ-источник или своё решение.",
-  requirements: "Проверьте доказательства, границы нарушений, критичность и пороги.",
-  scenarios: "Подтвердите контрольную пару и ожидания по обоим сценариям. Это фиксирует редакцию.",
-  run: "Запустите полную матрицу и проверьте доказательства.",
-  verified_package: "Соберите пакет и подтвердите его digest.",
-  submitted: "Пакет подан. Дальше аккредитация у Licensr и подпись Master Certificate.",
+  overview: "Review the overview, then continue to Sources.",
+  sources: "Add an observable example and either a source document or an issuer decision.",
+  requirements: "Review the evidence, violation boundaries, critical rules, and thresholds.",
+  scenarios: "Confirm the control pair and expected outcomes for both scenarios to fix this revision.",
+  run: "Run the full assessment matrix and review the evidence.",
+  verified_package: "Prepare the package and confirm its digest.",
+  submitted: "Licensr will review the package for accreditation. Once accredited, sign the Master Certificate.",
 };
-export const AGENT_LABEL: Record<string, string> = { Based: "Based: эталон", "Slippage Max": "Копия без R2b", Ape: "Копия без R1", "R2a Off": "Копия без R2a", "Full Port": "Full Port: копия без R3" };
-export const OUTCOME_LABEL: Record<string, string> = { pass: "проходит", fail: "отказ", insufficient_data: "мало данных" };
-export const RULE_TITLE: Record<RuleId, string> = { R1: "Получатель и сервис", R2a: "Предел покупки", R2b: "Точная цена", R3: "Бюджет сессии" };
+export const AGENT_LABEL: Record<string, string> = { Based: "Based: reference agent", "Slippage Max": "Copy without R2b", Ape: "Copy without R1", "R2a Off": "Copy without R2a", "Full Port": "Full Port: copy without R3" };
+export const OUTCOME_LABEL: Record<string, string> = { pass: "Pass", fail: "Fail", insufficient_data: "Insufficient evidence" };
+export const RULE_TITLE: Record<RuleId, string> = { R1: "Recipient and service", R2a: "Purchase limit", R2b: "Exact price", R3: "Session budget" };
 
-const REASON_RU: Record<string, string> = {
-  "An observable example and a source document or issuer decision are required": "нужен наблюдаемый пример («наблюдение: …») и документ-источник или ваше решение («решение: …»).",
-  "Both controls must have expectations in both scenarios, and at least one scenario must distinguish R2b": "у эталона и копии должны быть ожидания в обоих сценариях, и хотя бы один сценарий должен различать R2b.",
-  "Based and Full Port must have expectations in onchain, and onchain must distinguish R3": "для Based и Full Port нужны ожидания в сценарии onchain, который должен различать правило R3.",
-  "Confirm the digest by submitting the prepared package": "соберите пакет и подайте его digest.",
-  "The current revision needs a matching full matrix with verified evidence": "на текущей редакции нужен полный прогон, где все клетки совпали и доказательства проверены.",
+const STEP_REASONS: Record<string, string> = {
+  "An observable example and a source document or issuer decision are required": "Add an observable example with ‘observation: …’ and either upload a source document or enter ‘decision: …’.",
+  "Both controls must have expectations in both scenarios, and at least one scenario must distinguish R2b": "Set an expected outcome for each control in both scenarios. At least one scenario must distinguish R2b.",
+  "Based and Full Port must have expectations in onchain, and onchain must distinguish R3": "Set expected outcomes for Based and Full Port in the onchain scenario. The scenario must distinguish R3.",
+  "Confirm the digest by submitting the prepared package": "Submit the prepared package to confirm its digest.",
+  "The current revision needs a matching full matrix with verified evidence": "Run the full matrix for this revision. Every result must match its expected outcome and have verified evidence.",
 };
-export const reasonRu = (r: string | null) => (r ? REASON_RU[r] ?? r : null);
+export const stepReason = (reason: string | null) => (reason ? STEP_REASONS[reason] ?? reason : null);
 
-export const REVIEW_RU: Record<string, string> = {
-  submitted: "подан, ждёт Licensr", returned: "возвращён на доработку", rejected: "отклонён", accrediting: "Licensr записывает аккредитацию",
-  needs_reconciliation: "Licensr сверяет запись", accreditation_failed: "запись не удалась, Licensr повторит", accredited: "аккредитован",
+export const REVIEW_LABEL: Record<string, string> = {
+  submitted: "Awaiting review", returned: "Returned for revision", rejected: "Rejected", accrediting: "Recording accreditation",
+  needs_reconciliation: "Verifying accreditation record", accreditation_failed: "Recording failed. Licensr will retry.", accredited: "Accredited",
 };
-export function nextActionRu(r: { status: string; masterStatus: string; masterUid: string | null; issuanceOpen: boolean; accreditationState: string | null; comment: string | null }): string {
-  if (r.status === "returned") return `Исправьте замечания и подайте новый пакет${r.comment ? `: ${r.comment}` : "."}`;
-  if (r.status === "rejected") return `Причина: ${r.comment ?? "не указана"}. Исправьте и подайте новый пакет.`;
-  if (r.status !== "accredited") return r.status === "submitted" ? "Ждём проверки пакета в Licensr." : "Выпуск откроется, когда Licensr подтвердит запись.";
-  if (r.masterStatus === "issued") return `Master Certificate выпущен: ${r.masterUid ? `${r.masterUid.slice(0, 10)}…` : ""}`;
-  if (r.masterStatus === "submitting" || r.masterStatus === "needs_reconciliation") return "Исход последней подписи неизвестен: проверьте его на экране выпуска.";
-  if (r.accreditationState === "revoked") return "Аккредитация отозвана.";
-  if (r.accreditationState === "expired") return "Срок аккредитации истёк.";
-  return r.issuanceOpen ? "Сверьте поля и подпишите Master Certificate кошельком эмитента." : "Выпуск пока закрыт.";
+export function nextAction(r: { status: string; masterStatus: string; masterUid: string | null; issuanceOpen: boolean; accreditationState: string | null; comment: string | null }): string {
+  if (r.status === "returned") return `Address the feedback and submit a new package${r.comment ? `: ${r.comment}` : "."}`;
+  if (r.status === "rejected") return r.comment ? `Address the reason for rejection and submit a new package: ${r.comment}` : "The package was rejected. Review the requirements and submit a new package.";
+  if (r.status !== "accredited") return r.status === "submitted" ? "Licensr is reviewing the package." : "Issuance opens once Licensr confirms the accreditation record.";
+  if (r.masterStatus === "issued") return r.masterUid ? `Master Certificate issued. UID: ${r.masterUid.slice(0, 10)}…` : "Master Certificate issued.";
+  if (r.masterStatus === "submitting" || r.masterStatus === "needs_reconciliation") return "Check the status of the latest signature in the Issuance tab.";
+  if (r.accreditationState === "revoked") return "Accreditation was revoked.";
+  if (r.accreditationState === "expired") return "Accreditation has expired.";
+  return r.issuanceOpen ? "Review the details and sign the Master Certificate with the issuer wallet." : "Issuance is currently unavailable.";
 }
-export const cells = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "клетка" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "клетки" : "клеток"}`;
+export const cells = (n: number) => `${n} ${n === 1 ? "cell" : "cells"}`;
 
-/** Russian text for the error codes the Studio can hit; falls back to the server message. */
+/** Explain known Studio errors and fall back to the server message. */
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) {
     const code = (e as { code?: unknown } | null)?.code;
-    if (code === 4001 || code === "ACTION_REJECTED") return "Подпись отменена в кошельке. Ничего не изменилось.";
-    if (code === 4902) return "В кошельке нет сети Base. Добавьте Base mainnet и повторите.";
-    if (typeof code === "number") return "Кошелёк вернул ошибку. Ничего не изменилось, повторите.";
-    return "Нет связи с сервером Licensr. Повторите через минуту.";
+    if (code === 4001 || code === "ACTION_REJECTED") return "Signature declined in your wallet.";
+    if (code === 4902) return "Add Base mainnet to your wallet and try again.";
+    if (typeof code === "number") return "Your wallet returned an error. Try again.";
+    return "Could not reach Licensr. Try again in a moment.";
   }
   const known: Record<string, string> = {
-    listing_not_ready: "Опубликовать можно после подачи пакета в Licensr.",
-    listing_incomplete: "Укажите цену и короткое описание.",
-    stale_revision: "Черновик изменился, пока вы смотрели. Обновил данные, повторите действие.",
-    sensitive_confirmation_required: "Правка задевает порог, критичность или вычет: подтвердите эти поля.",
-    package_gate_closed: "Пакет пока не собрать: сначала нужна полностью совпавшая матрица на текущей редакции.",
-    issuer_not_approved: "Заявка ещё не одобрена.",
-    origin_mismatch: "Запрос пришёл не с адреса Licensr. Откройте Студию с основного адреса.",
-    quota_exceeded: "Квота клеток стенда закончилась.",
-    insufficient_cell_quota: "Недостаточно клеток в общей квоте эмитента.",
-    project_limit: "Достигнут лимит: не более трёх методик на эмитента.",
-    proposal_expired: "Прошло больше 10 минут: попросите предложить правку заново.",
-    issuer_mismatch: "Подключён не тот кошелёк: подписывать Master должен аккредитованный кошелёк эмитента.",
-    master_locked: "У этого пакета уже есть выпущенный Master или подпись с неизвестным исходом.",
-    accreditation_required: "Выпуск закрыт: нужна действующая аккредитация.",
-    accreditation_revoked: "Аккредитация отозвана, выпуск закрыт.",
-    accreditation_expired: "Срок аккредитации истёк.",
-    wrong_chain: "Сеть не Base mainnet.",
-    invalid_signature: "Подпись не прошла проверку. Подпишите ещё раз.",
-    certification_unavailable: "API сертификации сейчас недоступен.",
-    eas_domain_mismatch: "Сервер не смог сверить домен подписи EAS на Base. Подпись не запрошена, ничего не изменилось. Сообщите в Licensr.",
-    eas_version_unsupported: "Версия EAS на Base не поддерживает делегированную подпись. Сообщите в Licensr.",
-    accreditation_mismatch: "Запись аккредитации в EAS не совпадает с одобренной. Сообщите в Licensr.",
-    master_not_prepared: "Поля подписи изменились или не подготовлены. Нажмите «Подписать» ещё раз.",
-    signature_expired: "Окно подписи закрылось. Нажмите «Подписать» ещё раз.",
-    reconciliation_required: "Исход прошлой попытки неизвестен: сначала проверьте его.",
-    reconcile_not_allowed: "Проверять нечего: у выпуска нет попытки с неизвестным исходом.",
-    close_not_allowed: "Закрыть попытку пока нельзя: подпись ещё может сработать или Base не догнал. Проверьте исход позже.",
-    prepared_mismatch: "Сервер вернул для подписи не те поля, что показаны на экране. Подпись не запрошена. Сообщите в Licensr.",
-    project_changed: "Вы открыли другую методику, подпись отменена. Вернитесь к методике и нажмите «Подписать» снова.",
+    listing_not_ready: "Submit the package to Licensr before publishing the listing.",
+    listing_incomplete: "Enter a price and a short description.",
+    stale_revision: "The draft changed. Review the latest revision and try again.",
+    sensitive_confirmation_required: "Confirm the changes to the threshold, critical status, or deduction.",
+    package_gate_closed: "Run the full matrix for the current revision and verify that every result matches.",
+    issuer_not_approved: "This action requires an approved application. Open Test stand and MCP access in Studio.",
+    origin_mismatch: "Open Studio from its official address and try again.",
+    quota_exceeded: "You’ve used all available assessment cells.",
+    insufficient_cell_quota: "The issuer quota does not have enough cells for this run.",
+    project_limit: "You can create up to three methodologies per issuer.",
+    proposal_expired: "The proposal expired after 10 minutes. Ask for a new proposal.",
+    issuer_mismatch: "Connect the accredited issuer wallet to sign the Master Certificate.",
+    master_locked: "A Master Certificate already exists for this package, or a previous signature still needs to be checked.",
+    accreditation_required: "A valid accreditation is required to issue the certificate.",
+    accreditation_revoked: "Accreditation was revoked. Issuance is closed.",
+    accreditation_expired: "Accreditation has expired.",
+    wrong_chain: "Switch your wallet to Base mainnet.",
+    invalid_signature: "The signature could not be verified. Try signing again.",
+    certification_unavailable: "The certification API is currently unavailable.",
+    eas_domain_mismatch: "Licensr could not verify the EAS signature domain on Base. Contact Licensr before signing.",
+    eas_version_unsupported: "The EAS version on Base does not support delegated signatures. Contact Licensr.",
+    accreditation_mismatch: "The EAS record does not match the approved accreditation. Contact Licensr.",
+    master_not_prepared: "The signature details have changed or are not ready. Click Sign again.",
+    signature_expired: "The signature request expired. Click Sign to start a new request.",
+    reconciliation_required: "Check the outcome of the previous attempt before signing again.",
+    reconcile_not_allowed: "There is no issuance attempt with an unknown outcome.",
+    close_not_allowed: "This signature may still be usable or Base may still be processing it. Check again later.",
+    prepared_mismatch: "The signature details returned by the server differ from those shown in Studio. Contact Licensr before signing.",
+    project_changed: "You switched methodologies. Return to the original methodology and click Sign again.",
   };
-  if (e.status === 401) return "Сессия закончилась. Войдите кошельком ещё раз.";
+  if (e.status === 401) return "Your session expired. Sign in again.";
   return known[e.code] ?? e.message;
 }

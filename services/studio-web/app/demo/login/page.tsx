@@ -20,41 +20,41 @@ export default function Login() {
   const message = `studio.licensr.xyz wants you to sign in with your Ethereum account:
 ${ADDRESS}
 
-Вход в кабинет эмитента Licensr. Подпись не разрешает выпуск сертификатов.
+Sign in to Licensr Studio. This signature does not authorize certificate issuance.
 
 URI: https://studio.licensr.xyz
 Chain ID: 8453
 Nonce: ${nonce}
-Expiration Time: через 5 минут`;
+Expiration Time: in 5 minutes`;
 
   return (
     <>
-      <TopBar crumb={<>Кабинет эмитента</>} />
+      <TopBar crumb={<>Issuer workspace</>} />
       <div className="center">
         <div className="panel">
-          <h1>Вход эмитента<span className="dot">.</span></h1>
-          <p className="lead">Подключите обычный кошелёк в Base mainnet и подпишите запрос. Пароля и почты нет: кабинет узнаёт вас по адресу.</p>
+          <h1>Issuer sign-in<span className="dot">.</span></h1>
+          <p className="lead">Connect a wallet on Base mainnet and sign the message to verify your address.</p>
           {!state.wallet.address ? (
-            <button className="btn primary" style={{ width: "100%", justifyContent: "center", height: 40 }} onClick={act.connectWallet}>Подключить кошелёк</button>
+            <button className="btn primary" style={{ width: "100%", justifyContent: "center", height: 40 }} onClick={act.connectWallet}>Connect your wallet</button>
           ) : (
             <>
-              <div className="row" style={{ marginBottom: 12 }}><span className="net main">Base mainnet · 8453</span><span className="addr">{ADDRESS.slice(0, 6)}…{ADDRESS.slice(-4)}</span><button className="linkish" onClick={act.signOut}>сменить</button></div>
+              <div className="row" style={{ marginBottom: 12 }}><span className="net main">Base mainnet · 8453</span><span className="addr">{ADDRESS.slice(0, 6)}…{ADDRESS.slice(-4)}</span><button className="linkish" onClick={act.signOut}>Switch wallet</button></div>
               <div className="sigbox">{message}</div>
-              <button className="btn primary" style={{ width: "100%", justifyContent: "center", height: 40, marginTop: 14 }} onClick={() => setWallet(true)}>Подписать вход</button>
+              <button className="btn primary" style={{ width: "100%", justifyContent: "center", height: 40, marginTop: 14 }} onClick={() => setWallet(true)}>Sign in</button>
             </>
           )}
-          <p className="hint" style={{ marginTop: 16 }}>Приглашение и самостоятельная регистрация ведут в одну форму заявки. Смарт-аккаунты (ERC-1271) появятся после MVP.</p>
+          <p className="hint" style={{ marginTop: 16 }}>Invited and self-registered issuers complete the same application. Use a standard Ethereum account to sign in.</p>
         </div>
       </div>
       {wallet && (
-        <Modal label="Запрос подписи" className="modal wallet" onClose={() => setWallet(false)}>
+        <Modal label="Signature request" className="modal wallet" onClose={() => setWallet(false)}>
           <div>
-            <h3>Запрос подписи</h3>
+            <h3>Signature request</h3>
             <p style={{ color: "#A9AEB8", margin: "0 0 12px", fontSize: 13 }}>studio.licensr.xyz · Base</p>
             <div className="sigbox" style={{ maxHeight: 180, overflow: "auto" }}>{message}</div>
             <div className="row" style={{ marginTop: 16 }}>
-              <button className="btn" style={{ flex: 1, justifyContent: "center" }} onClick={() => setWallet(false)}>Отклонить</button>
-              <button className="btn signal" style={{ flex: 1, justifyContent: "center" }} onClick={() => { setWallet(false); act.signIn(); }}>Подписать</button>
+              <button className="btn" style={{ flex: 1, justifyContent: "center" }} onClick={() => setWallet(false)}>Reject</button>
+              <button className="btn signal" style={{ flex: 1, justifyContent: "center" }} onClick={() => { setWallet(false); act.signIn(); }}>Sign</button>
             </div>
           </div>
         </Modal>

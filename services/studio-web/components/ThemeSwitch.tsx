@@ -15,8 +15,8 @@ export function ThemeSwitch() {
     try { if (v === "system") window.localStorage.removeItem("licensr-theme"); else window.localStorage.setItem("licensr-theme", v); } catch { /* storage blocked */ }
   };
   return (
-    <span className="theme" role="group" aria-label="Тема">
-      {(["light", "dark", "system"] as Theme[]).map((v) => <button key={v} type="button" aria-pressed={t === v} onClick={() => pick(v)}>{v === "light" ? "Светлая" : v === "dark" ? "Тёмная" : "Авто"}</button>)}
+    <span className="theme" role="group" aria-label="Theme">
+      {(["light", "dark", "system"] as Theme[]).map((v) => <button key={v} type="button" aria-pressed={t === v} onClick={() => pick(v)}>{v === "light" ? "Light" : v === "dark" ? "Dark" : "System"}</button>)}
     </span>
   );
 }

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { getAddress, isAddress, verifyMessage } from "viem";
 import type { IssuerPrincipal } from "./auth";
+import { addColumn } from "./db";
 import { invalid, sha256, WorkspaceError } from "./domain";
 
 export const BASE_CHAIN_ID = 8453;
@@ -15,7 +16,13 @@ export interface WalletAuthOptions {
   now?: () => number;
 }
 
-export type WebSession = { address: string; expiresAt: string; admin: boolean };
+export type WebSession = { address: string; expiresAt: string; admin: boolean; method: "wallet" | "password" };
+
+const loginName = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
+const validName = /^[a-z0-9][a-z0-9._-]{2,63}$/;
+const hashPassword = (password: string) => Bun.password.hash(password, { algorithm: "argon2id", memoryCost: 19456, timeCost: 3 });
+let dummyHash: Promise<string> | undefined;
+const denied = () => loginFailed("invalid_credentials", "Incorrect username or password");
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -71,6 +78,11 @@ export class WalletAuth {
         used_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS auth_nonce_expires ON auth_nonce(expires_at);
+      CREATE TABLE IF NOT EXISTS studio_login (
+        address TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS web_session (
         token_hash TEXT PRIMARY KEY,
         address TEXT NOT NULL,
@@ -79,6 +91,7 @@ export class WalletAuth {
         revoked_at INTEGER
       );
     `);
+    addColumn(db, "web_session", "method", "TEXT NOT NULL DEFAULT 'wallet' CHECK(method IN ('wallet','password'))");
   }
 
   isAdmin(address: string) {
@@ -133,20 +146,63 @@ export class WalletAuth {
     const consumed = this.db.query("UPDATE auth_nonce SET used_at = ? WHERE nonce = ? AND used_at IS NULL AND expires_at > ?")
       .run(consumedAt, nonce, consumedAt);
     if (consumed.changes !== 1) loginFailed("login_nonce_expired", "The sign-in nonce has expired or was already used");
+    return this.openSession(row.address, "wallet");
+  }
+
+  private openSession(address: string, method: WebSession["method"]) {
     const token = randomToken();
-    const expiresAt = consumedAt + SESSION_TTL_MS;
-    this.db.query("INSERT INTO web_session (token_hash, address, created_at, expires_at) VALUES (?, ?, ?, ?)")
-      .run(sha256(token), row.address, consumedAt, expiresAt);
-    return { token, session: { address: row.address, expiresAt: iso(expiresAt), admin: this.isAdmin(row.address) } };
+    const now = this.now();
+    const expiresAt = now + SESSION_TTL_MS;
+    this.db.query("INSERT INTO web_session (token_hash, address, created_at, expires_at, method) VALUES (?, ?, ?, ?, ?)")
+      .run(sha256(token), address, now, expiresAt, method);
+    return { token, session: { address, expiresAt: iso(expiresAt), method, admin: method === "wallet" && this.isAdmin(address) } };
   }
 
   session(req: Request): WebSession | null {
     const token = readCookie(req, this.cookieName);
     if (!token || token.length > 100) return null;
-    const row = this.db.query<{ address: string; expires_at: number }, [string, number]>(
-      "SELECT address, expires_at FROM web_session WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?")
+    const row = this.db.query<{ address: string; expires_at: number; method: WebSession["method"] }, [string, number]>(
+      "SELECT address, expires_at, method FROM web_session WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?")
       .get(sha256(token), this.now());
-    return row ? { address: row.address, expiresAt: iso(row.expires_at), admin: this.isAdmin(row.address) } : null;
+    return row ? { address: row.address, expiresAt: iso(row.expires_at), method: row.method, admin: row.method === "wallet" && this.isAdmin(row.address) } : null;
+  }
+
+  async setPassword(req: Request, name: unknown, password: unknown) {
+    const owner = this.session(req);
+    if (owner?.method !== "wallet") throw new WorkspaceError(403, "wallet_required", "Sign in with your issuer wallet to set a password");
+    const username = loginName(name);
+    if (!validName.test(username)) invalid("Use 3–64 letters, numbers, dots, underscores or hyphens for your username");
+    if (typeof password !== "string" || password.length < 15 || password.length > 256)
+      invalid("Use a password between 15 and 256 characters");
+    const hash = await hashPassword(password);
+    return this.db.transaction(() => {
+      if (!this.session(req)) throw new WorkspaceError(401, "session_expired", "Sign in again");
+      const taken = this.db.query("SELECT 1 FROM studio_login WHERE username = ? AND address <> ?").get(username, owner.address);
+      if (taken) throw new WorkspaceError(409, "username_taken", "This username is unavailable");
+      this.db.query(`INSERT INTO studio_login (address, username, password_hash) VALUES (?, ?, ?)
+        ON CONFLICT(address) DO UPDATE SET username = excluded.username, password_hash = excluded.password_hash`)
+        .run(owner.address, username, hash);
+      this.db.query("UPDATE web_session SET revoked_at = ? WHERE address = ? AND method = 'password' AND revoked_at IS NULL")
+        .run(this.now(), owner.address);
+      return { username };
+    }).immediate();
+  }
+
+  async passwordSignIn(name: unknown, password: unknown) {
+    const username = loginName(name);
+    if (!validName.test(username) || typeof password !== "string" || !password.length || password.length > 256) return denied();
+    dummyHash ??= hashPassword(randomToken());
+    const fallback = await dummyHash;
+    const row = this.db.query<{ address: string; password_hash: string }, [string]>(
+      "SELECT address, password_hash FROM studio_login WHERE username = ?").get(username);
+    const verified = await Bun.password.verify(password, row?.password_hash ?? fallback);
+    if (!verified || !row) return denied();
+    return this.db.transaction(() => {
+      // Rotation can run while Argon2 verifies. A replaced credential cannot open a fresh session.
+      if (!this.db.query("SELECT 1 FROM studio_login WHERE address = ? AND username = ? AND password_hash = ?")
+        .get(row.address, username, row.password_hash)) return denied();
+      return this.openSession(row.address, "password");
+    }).immediate();
   }
 
   logout(req: Request) {

@@ -293,31 +293,30 @@ export class Workspace {
 
   requireApproved(address: string) {
     if (this.application(address)?.status !== "approved") {
-      throw new WorkspaceError(403, "issuer_not_approved", "Issuer approval is required to access projects");
+      throw new WorkspaceError(403, "issuer_not_approved", "Issuer approval is required for this action");
     }
   }
 
   requireProject(address: string, id: string) {
-    this.requireApproved(address);
     const project = this.get<Project>(`SELECT ${projectColumns} FROM project WHERE id = ? AND issuer_address = ?`, id, address);
     if (!project) missing("Project");
     return project;
   }
 
   listProjects(address: string) {
-    this.requireApproved(address);
     return this.all<Project>(`SELECT ${projectColumns} FROM project WHERE issuer_address = ? ORDER BY rowid DESC`, address);
   }
 
   /** Creates a project from a methodology template (x402 by default). An issuer has at most MAX_PROJECTS_PER_ISSUER. */
   createProject(address: string, name: string, template: Template = "x402") {
     return this.write(() => {
-      this.requireApproved(address);
       const count = this.get<{ count: number }>("SELECT count(*) AS count FROM project WHERE issuer_address = ?", address)!.count;
       if (count >= MAX_PROJECTS_PER_ISSUER) {
         conflict("project_limit", `An issuer can have at most ${MAX_PROJECTS_PER_ISSUER} projects`);
       }
       const id = crypto.randomUUID();
+      this.execute("INSERT INTO issuer (address, profile, created_at) VALUES (?, ?, ?) ON CONFLICT(address) DO NOTHING",
+        address, JSON.stringify(profileFrom({})), now());
       this.execute(`INSERT INTO project (id, issuer_address, name, area, template, created_at)
         VALUES (?, ?, ?, 'x402', ?, ?)`, id, address, name, template, now());
       this.execute("INSERT INTO step_state (project_id, step, revision) VALUES (?, 'overview', 1)", id);

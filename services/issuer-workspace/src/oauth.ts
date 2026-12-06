@@ -257,7 +257,7 @@ export class OAuthServer {
     if (!Array.isArray(scopesInput) || !scopesInput.length || scopesInput.some(scope => !request.requestedScopes.includes(scope))) {
       throw new WorkspaceError(400, "invalid_input", `Choose at least one of the requested scopes: ${request.requestedScopes.join(" ")}`);
     }
-    // Throws 403 before approval and 404 for a project the issuer does not own.
+    this.workspace.requireApproved(address);
     this.workspace.requireProject(address, projectId);
     const scopes = OAUTH_SCOPES.filter(scope => scopesInput.includes(scope));
     const grantId = crypto.randomUUID();

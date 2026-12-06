@@ -25,66 +25,66 @@ export function DemoPanel() {
   const canPropose = state.mcp.some((c) => c.scopes.includes("project:propose"));
 
   return (
-    <aside className={`demo ${open ? "" : "closed"}`} aria-label="Демо-панель">
+    <aside className={`demo ${open ? "" : "closed"}`} aria-label="Demo panel">
       <header onClick={() => setOpen(!open)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(!open)}>
-        <span className="dotlive" /> <b>Демо</b> {open && <span style={{ color: "#A9AEB8", fontSize: 12 }}>чужие действия</span>}
-        <span className="k">{open ? "свернуть" : "открыть"}</span>
+        <span className="dotlive" /> <b>Demo</b> {open && <span style={{ color: "#A9AEB8", fontSize: 12 }}>Simulation controls</span>}
+        <span className="k">{open ? "Hide" : "Show"}</span>
       </header>
       {open && (
         <div className="body">
           <div>
-            <h5>Licensr: заявка эмитента</h5>
+            <h5>Licensr: issuer application</h5>
             <div className="row">
-              <button disabled={a !== "submitted"} onClick={act.adminReview}>Взять</button>
-              <button disabled={a !== "review" && a !== "submitted"} onClick={act.adminClarify}>Уточнить</button>
-              <button disabled={a !== "review" && a !== "submitted"} onClick={act.adminApprove}>Одобрить</button>
-              <button disabled={a !== "review" && a !== "submitted"} onClick={act.adminReject}>Отклонить</button>
+              <button disabled={a !== "submitted"} onClick={act.adminReview}>Start review</button>
+              <button disabled={a !== "review" && a !== "submitted"} onClick={act.adminClarify}>Request clarification</button>
+              <button disabled={a !== "review" && a !== "submitted"} onClick={act.adminApprove}>Approve</button>
+              <button disabled={a !== "review" && a !== "submitted"} onClick={act.adminReject}>Reject</button>
             </div>
           </div>
           <div>
-            <h5>Ассистент по MCP</h5>
+            <h5>MCP Assistant</h5>
             <div className="row">
-              <button disabled={a !== "approved" || state.mcp.length > 0} onClick={() => router.push("/demo/authorize?client=Claude")}>Claude подключается</button>
-              <button disabled={a !== "approved" || !canPropose || !!livePending} title={canPropose ? undefined : "Нет клиента с правом project:propose"} onClick={act.mcpPropose}>propose_change</button>
-              {pending && <button onClick={() => router.push(`/confirm/${pending.token}`)}>Открыть ссылку</button>}
+              <button disabled={a !== "approved" || state.mcp.length > 0} onClick={() => router.push("/demo/authorize?client=Claude")}>Connect Claude</button>
+              <button disabled={a !== "approved" || !canPropose || !!livePending} title={canPropose ? undefined : "Connect a client with project:propose permission"} onClick={act.mcpPropose}>propose_change</button>
+              {pending && <button onClick={() => router.push(`/confirm/${pending.token}`)}>Open confirmation link</button>}
             </div>
           </div>
           <div>
-            <h5>Licensr: пакет</h5>
+            <h5>Licensr: package</h5>
             <div className="row">
-              <button disabled={sub !== "submitted"} onClick={act.adminTakePackage}>Взять</button>
-              <button disabled={sub !== "submitted" && sub !== "review"} onClick={act.adminReturnPackage}>Вернуть</button>
-              <button disabled={sub !== "submitted" && sub !== "review"} onClick={act.adminAccredit}>Аккредитовать</button>
+              <button disabled={sub !== "submitted"} onClick={act.adminTakePackage}>Start review</button>
+              <button disabled={sub !== "submitted" && sub !== "review"} onClick={act.adminReturnPackage}>Return for revision</button>
+              <button disabled={sub !== "submitted" && sub !== "review"} onClick={act.adminAccredit}>Accredit</button>
             </div>
           </div>
           <div>
-            <h5>Сертификант и стенд</h5>
+            <h5>Certificant and test stand</h5>
             <div className="row">
-              <button disabled={acc === null} onClick={() => act.agentArrives("address")}>Агент пришёл по адресу</button>
-              <button disabled={acc === null || !freeInvite} onClick={() => act.agentArrives("invite")}>Агент открыл ссылку</button>
+              <button disabled={acc === null} onClick={() => act.agentArrives("address")}>Agent arrives via sandbox</button>
+              <button disabled={acc === null || !freeInvite} onClick={() => act.agentArrives("invite")}>Agent uses invitation</button>
             </div>
             <div className="row" style={{ marginTop: 6 }}>
-              <button disabled={!running} onClick={() => act.finishAttestation("passed")}>Пройдена</button>
-              <button disabled={!running} onClick={() => act.finishAttestation("failed")}>Не пройдена</button>
-              <button disabled={!running} onClick={() => act.finishAttestation("insufficient")}>Мало данных</button>
+              <button disabled={!running} onClick={() => act.finishAttestation("passed")}>Passed</button>
+              <button disabled={!running} onClick={() => act.finishAttestation("failed")}>Failed</button>
+              <button disabled={!running} onClick={() => act.finishAttestation("insufficient")}>Insufficient evidence</button>
             </div>
           </div>
           <div>
-            <h5>Акцептор и надзор</h5>
+            <h5>Acceptor and monitoring</h5>
             <div className="row">
-              <button disabled={!issued} onClick={act.acceptorCheck}>Акцептор проверил</button>
-              <button disabled={!unsignaled} onClick={act.raiseSignal}>Сигнал о нарушении</button>
+              <button disabled={!issued} onClick={act.acceptorCheck}>Run acceptor check</button>
+              <button disabled={!unsignaled} onClick={act.raiseSignal}>Report a violation</button>
             </div>
           </div>
           <div>
-            <h5>Перейти к шагу</h5>
+            <h5>Demo presets</h5>
             <div className="row">
-              <button onClick={() => { act.preset("veteran"); router.push("/demo"); }}>Опытный эмитент</button>
-              <button onClick={() => { act.preset("approved"); router.push("/demo"); }}>Одобрен</button>
-              <button onClick={() => { act.preset("ready"); router.push("/demo"); }}>Готов к подаче</button>
-              <button onClick={() => { act.preset("accredited"); router.push("/demo"); }}>Аккредитован</button>
-              <button onClick={() => { act.preset("intake"); router.push("/demo"); }}>Приём открыт</button>
-              <button onClick={() => { act.reset(); router.push("/demo/login"); }}>Сначала</button>
+              <button onClick={() => { act.preset("veteran"); router.push("/demo"); }}>Experienced issuer</button>
+              <button onClick={() => { act.preset("approved"); router.push("/demo"); }}>Approved</button>
+              <button onClick={() => { act.preset("ready"); router.push("/demo"); }}>Ready to submit</button>
+              <button onClick={() => { act.preset("accredited"); router.push("/demo"); }}>Accredited</button>
+              <button onClick={() => { act.preset("intake"); router.push("/demo"); }}>Intake open</button>
+              <button onClick={() => { act.reset(); router.push("/demo/login"); }}>Start over</button>
             </div>
           </div>
         </div>

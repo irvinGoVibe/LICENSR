@@ -1,0 +1,79 @@
+.wc { min-height:100dvh; display:grid; grid-template-columns:224px minmax(0,1fr); color:var(--ink); background:var(--desk); }
+.wc-side { padding:30px 16px 20px; background:var(--paper); border-right:1px solid var(--rule); display:flex; flex-direction:column; gap:32px; }
+.wc-brand { display:flex; align-items:center; gap:9px; padding-left:10px }
+.wc-brand img { width:88px; height:auto }
+.wc-brand span { font-size:14px; color:var(--ink-2); border-left:1px solid var(--rule); padding-left:10px }
+.wc-side nav { display:grid; gap:4px }
+.wc-side nav button,.wc-tabs button { background:transparent; border:0; color:var(--ink-2); text-align:left; }
+.wc-side nav button { display:flex; align-items:center; gap:12px; padding:11px 12px; border-radius:7px; font-size:14px; font-weight:550 }
+.wc-side nav button[aria-current] { color:var(--signal-text); background:var(--signal-tint) }
+.wc-icon { width:15px; height:15px; border:1.5px solid currentColor; border-radius:3px; display:inline-block; position:relative }
+.wc-icon:before { content:""; position:absolute; left:2px; right:2px; top:5px; border-top:1px solid }
+.wc-icon.i0:after { content:""; position:absolute; top:1px; bottom:1px; left:5px; border-left:1px solid }
+.wc-icon.i1 { height:11px }
+.wc-icon.i2 { border-radius:50% }
+.wc-account { margin-top:auto; padding:16px 10px 0; border-top:1px solid var(--rule); display:grid; gap:10px; justify-items:start; font-size:13px }
+.wc-main { width:100%; max-width:1190px; margin:0 auto; min-width:0; padding:26px clamp(18px,4vw,64px) 60px; }
+.wc-context,.wc-meta,.wc-record p,.wc-rule p,.wc-panel header p,.wc-child p,.wc-empty,.wc-inbox span,.wc-inbox small { color:var(--ink-2); }
+.wc-context { font-size:12px; display:flex; gap:10px; }
+.wc-heading,.wc-line,.wc-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+.wc-heading { margin:32px 0 22px }
+.wc h1,.wc h2,.wc h3,.wc p { margin:0 }
+.wc h1 { font-size:clamp(30px,3vw,42px); letter-spacing:-.05em; line-height:1.1 }
+.wc h2 { font-size:clamp(23px,2.2vw,31px); letter-spacing:-.04em; line-height:1.15 }
+.wc h3 { font-size:17px; letter-spacing:-.02em; margin:5px 0 8px }
+.wc-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-bottom:20px }
+.wc-picker button { display:flex; align-items:center; gap:14px; min-height:74px; text-align:left; border:1px solid var(--rule); border-radius:10px; background:var(--paper); color:var(--ink); padding:14px 18px }
+.wc-picker button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--signal); border-color:var(--signal) }
+.wc-picker button>span:last-child { margin-left:auto; color:var(--ink-2) }
+.wc-symbol { width:34px; height:34px; display:grid; place-items:center; border-radius:8px; background:var(--well); font-size:24px; color:var(--ink) }
+.wc-picker button[aria-pressed=true] .wc-symbol { background:var(--signal-tint); color:var(--signal-text) }
+.wc-panel { background:var(--paper); border:1px solid var(--rule); border-radius:12px; margin-bottom:16px; overflow:hidden }
+.wc-panel>header,.wc-body { padding:clamp(16px,2.3vw,30px) }
+.wc-panel header p { margin-top:7px; font-size:14px }
+.wc-panel header .wc-line { margin-top:18px; justify-content:start }
+.wc-line label { font-size:13px; display:flex; align-items:center; gap:8px }
+.wc-tabs { display:flex; gap:24px; padding:0 clamp(16px,2.3vw,30px); border-bottom:1px solid var(--rule) }
+.wc-tabs button { font-size:14px; padding:12px 0; border-bottom:2px solid transparent; }
+.wc-tabs button[aria-pressed=true] { color:var(--ink); border-color:var(--signal); font-weight:600 }
+.wc-body { font-size:14px; line-height:1.55 }
+.wc-body>p+h3,.wc-body>.ccard+h3,.wc-rule+h3 { margin-top:22px }
+.wc-meta { font-size:12px }
+.wc-results { margin-top:14px; border-top:1px solid var(--rule) }
+.wc-results details,.wc-rule,.wc-inbox,.wc-record { border-bottom:1px solid var(--rule-soft) }
+.wc-results summary { display:grid; grid-template-columns:minmax(110px,1fr) 1fr 80px; cursor:pointer; align-items:center; gap:10px; padding:12px 4px; list-style:none }
+.wc-results summary::-webkit-details-marker { display:none }
+.wc-results summary b:before { content:"›"; color:var(--ink-2); margin-right:10px }
+.wc-results details[open] summary b:before { content:"⌄" }
+.wc-results summary span { color:var(--ink-2) }
+.wc-results strong,.wc-status { justify-self:end; font-size:12px; border-radius:5px; padding:2px 8px; background:var(--well); color:var(--ink) }
+.wc-results strong[data-outcome=fail] { color:var(--signal-text); background:var(--signal-tint) }
+.wc-evidence,.wc-children { padding:12px 16px; background:var(--desk); border-left:2px solid var(--rule); }
+.wc code,.wc-uid { overflow-wrap:anywhere; font-size:12px }
+.wc-evidence p,.wc-form label,.wc-form,.wc .modal>p { margin:7px 0 }
+.wc-uid,.wc-child a,.wc .modal a { color:var(--signal-text); text-decoration:underline }
+.wc-rule { display:flex; gap:16px; padding:12px 0 }
+.wc-rule>span { min-width:36px; font-family:monospace }
+.wc-record { padding:14px 0 }
+.wc-record p,.wc-child p { font-size:13px; margin:4px 0 }
+.wc-actions { justify-content:flex-start; margin:12px 0 }
+.wc-empty { padding:10px 0 }
+.wc-inbox { text-align:left; width:100%; background:none; border:0; border-bottom:1px solid var(--rule); color:var(--ink); display:grid; gap:3px; padding:12px 0 }
+.wc-form { display:grid; gap:8px }
+.wc-form input { display:block; margin-top:4px }
+.wc button:focus-visible,.wc summary:focus-visible,.wc a:focus-visible { outline:2px solid var(--signal); outline-offset:2px }
+@media(max-width:800px) {
+  .wc { display:block }
+  .wc-side { padding:14px 16px; display:grid; grid-template-columns:1fr auto; gap:12px; border-right:0; border-bottom:1px solid var(--rule) }
+  .wc-brand { padding:0 }
+  .wc-side nav { grid-column:1/-1; grid-row:2; display:flex; gap:3px; flex-wrap:wrap }
+  .wc-side nav button { font-size:13px; padding:8px }
+  .wc-account { grid-column:2; grid-row:1; display:flex; align-items:center; margin:0; padding:0; border:0 }
+  .wc-account>b,.wc-account>.theme,.wc-account .mono { display:none }
+  .wc-heading { margin:20px 0 15px }
+  .wc-picker { gap:8px }
+  .wc-picker button { padding:10px; gap:8px; font-size:13px }
+  .wc-picker button>span:last-child { display:none }
+  .wc-line label { flex-wrap:wrap; max-width:100% }
+}
+@media(max-width:500px) { .wc-picker { grid-template-columns:1fr } .wc-picker button { min-height:48px } }

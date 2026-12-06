@@ -35,9 +35,9 @@ The service binds to `127.0.0.1:3001` by default. Set `HOST` and `PORT` to overr
 
 JSON writes require `Content-Type: application/json`. Responses use UTF-8 JSON. Error responses have the shape
 `{ error: { code, message } }`. Routes use opaque IDs and 1-based version numbers.
-Studio project routes require an approved issuer who owns the project.
+Studio project routes require an authenticated issuer who owns the project. Stand runs, MCP and package submission also require approval.
 
-Issuer routes use the wallet session cookie (see Sign-in). Admin routes require a session of an address listed in
+Issuer routes use the Studio session cookie (see Sign-in). Admin routes require a session of an address listed in
 `ADMIN_ADDRESSES`. `DEV_AUTH=1` additionally accepts the `x-issuer-address` header on loopback.
 `AuthOptions.adminToken` remains a test-only credential and is not read from the environment.
 
@@ -50,7 +50,7 @@ Issuer routes use the wallet session cookie (see Sign-in). Admin routes require 
 | `PUT /issuer` | Profile fields `name`, `contact`, `expertise`, `experience`, `links[]`. Omitted fields retain their value. |
 | `POST /issuer/submit` | Send `{}` as JSON to submit the current profile. Resubmission after `needs_info` keeps the ID. A new submission after rejection gets a new ID. |
 | `GET /admin/applications?status=submitted` | Application queue filtered by status. |
-| `POST /admin/applications/:id/approve` | `{ comment }`. Opens access to projects. |
+| `POST /admin/applications/:id/approve` | `{ comment }`. Enables stand runs, MCP and accreditation package submission. |
 | `POST /admin/applications/:id/needs_info` | `{ comment }`. Returns the application for clarification. |
 | `POST /admin/applications/:id/reject` | `{ comment }`. Records the rejected application. |
 | `GET /studio/projects` | Owned projects, each with `template`. |
@@ -272,6 +272,8 @@ more than 20 cells together, its `remaining` is 0: existing projects stay readab
 
 ## Sign-in
 
+A wallet-authenticated issuer can set a username and password in Studio with **Set Studio password**. `PUT /auth/password` accepts only `{username, password}` and binds the credential to the wallet in the session. `POST /auth/password` opens a session for that same issuer. Passwords are stored as salted Argon2id hashes. Changing credentials with the wallet revokes prior password sessions. Platform administration requires wallet sign-in and certificate issuance requires the issuer signature.
+
 The issuer or admin connects an EOA wallet and signs an EIP-4361 style message issued by the server.
 
 1. `POST /auth/nonce` with `{ address }` returns `{ nonce, message, expiresAt, chainId: 8453 }`. The message names the
@@ -280,7 +282,7 @@ The issuer or admin connects an EOA wallet and signs an EIP-4361 style message i
    the server issued this message, that the nonce is unused and unexpired, and verifies the signature with viem
    `verifyMessage`. It then consumes the nonce and sets the session cookie.
 3. The cookie is `licensr_session` (`__Host-licensr_session` on HTTPS): random token, stored hashed, `HttpOnly`,
-   `SameSite=Lax`, `Secure` on HTTPS, 8 hours. `GET /auth/session` returns `{ address, admin, expiresAt }`,
+   `SameSite=Lax`, `Secure` on HTTPS, 8 hours. `GET /auth/session` returns `{ address, admin, expiresAt, method }`,
    `POST /auth/logout` revokes it.
 4. The page checks that the wallet is on Base (`eth_chainId` `0x2105`) before signing and offers to switch.
 
@@ -288,8 +290,7 @@ The issuer or admin connects an EOA wallet and signs an EIP-4361 style message i
 
 A signature from another key, an edited message (for example another chain ID or domain), a replayed or expired nonce
 return HTTP 401 and create no session. The signature authorizes sign-in only, never issuance or a transaction.
-Before approval an issuer reaches only `GET/PUT /issuer` and `POST /issuer/submit`; project routes and MCP return 403
-`issuer_not_approved`. `GET /login` is a minimal sign-in page.
+An authenticated issuer can list, create and edit their own projects before applying. A first project creates an issuer profile record with empty fields. New stand runs, MCP and package submission require approval and return HTTP 403 `issuer_not_approved` before approval. `GET /login` sends the signed-in issuer to `/studio` by default and supports a same-origin `next` destination.
 
 ## Admin
 
@@ -438,3 +439,15 @@ The adapter verifies the original journal's SHA-256 before returning JSONL with 
 redacted and line numbers preserved. `hashAssessment(text)` uses the same Keccak-256 calculation as
 the stand's master certificate fields. Package receipts record local submission; accreditation and the Master
 Certificate go through the certification API (see "Accreditation and Master Certificate").
+
+## Studio workflow cabinet
+
+The public read-only `GET /studio/projects/workflows` returns both built-in methodologies and their recorded stand results. Refresh the shared reference data by running `bun scripts/studio-controls.ts` from this service directory.
+
+For a signed-in issuer, `GET /studio/projects/workflows/:template/control-run` returns the account's latest control report or `null`. Add `?download=1` for the JSON attachment. An approved issuer can `POST` to the same path to run the built-in control pair through `agent-check`. The x402 run uses `test1` and `test2`. SpendGuard uses the `onchain` scenario in the simulator. The report records the parameters, observed outcomes, expected outcomes, evidence lines and journal hashes. A retry during the same run shares its result. The latest completed report is stored per wallet and template. These control runs are independent of project accreditation, applicant assessment and certificate issuance.
+
+A wallet session can read `GET /studio/projects/dashboard` to list its projects, current methodology revisions, recorded Master Certificates and received agent applications. Projects retain their original template, package and issuer boundaries.
+
+An applicant opens `/studio/?apply=<Master UID>`. The signed-in wallet reads the assessment version with `GET /studio/projects/intake/:uid` and posts `{name, codeDigest}` to the same URL. Intake checks the recorded Master and accreditation state. Repeating the same application returns its existing receipt. The supplied digest identifies the applicant's claimed version and is not an assessment result.
+
+`GET /studio/projects/:id/children/:uid` returns Agent Certificate attestations from Base EAS, filtered by the issued Master UID, signing issuer and Agent Certificate schema. Pass `?after=<next>` for another page. Indexer failures return 503. The read does not submit a transaction.

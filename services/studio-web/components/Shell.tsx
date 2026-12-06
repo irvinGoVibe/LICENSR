@@ -11,10 +11,10 @@ export function TopBar({ crumb }: { crumb?: React.ReactNode }) {
   const approved = state.application.status === "approved";
   return (
     <header className="app-top">
-      <Link href="/demo" aria-label="Licensr Studio, на главную"><img className="logo-l" src={`${BASE}/brand/logo.svg`} alt="Licensr" /><img className="logo-d" src={`${BASE}/brand/logo-dark.svg`} alt="Licensr" /></Link>
-      <span className="crumb">{crumb ?? <>Методологии / <b>{PROJECT}</b></>}</span>
+      <Link href="/demo" aria-label="Licensr Studio home"><img className="logo-l" src={`${BASE}/brand/logo.svg`} alt="Licensr" /><img className="logo-d" src={`${BASE}/brand/logo-dark.svg`} alt="Licensr" /></Link>
+      <span className="crumb">{crumb ?? <>Methodology / <b>{PROJECT}</b></>}</span>
       <div className="right">
-        {approved && <Link href="/demo" className="btn sm">В Студию</Link>}
+        {approved && <Link href="/demo" className="btn sm">Open Studio</Link>}
         {state.wallet.address && <span className="net main">Base mainnet</span>}
         {state.wallet.address ? (
           <span className="addr">{short(state.wallet.address, 6, 4)}</span>
@@ -34,7 +34,7 @@ export function PageTitle({ title, sub, children }: { title: string; sub?: React
   );
 }
 
-export function Copy({ text, label = "Копировать" }: { text: string; label?: string }) {
+export function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
   return (
     <button
       type="button"
