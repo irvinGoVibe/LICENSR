@@ -29,6 +29,9 @@ import {
   createSimulatorBackend,
   exactReceipt,
   finalAt,
+  LIVE_DISABLED,
+  LIVE_DISABLED_REASON,
+  LIVE_ONCHAIN_ENABLED,
   liveRefundCap,
   REFUND_CEILING_UNREADABLE,
   refundCeiling,
@@ -148,6 +151,53 @@ test("refund on the simulator: 409 before /done; after it the Account's balance 
   expect(log[3]).toMatchObject({ to: s.agent.address, amount: String(BUDGET - 2n * PRICE), source: "account_balance", backend: "simulator" });
   expect(log[5]).toMatchObject({ restarted: true });
   expect(JSON.parse(readFileSync(join(dir, s.token, REFUND_STATE), "utf8"))).toMatchObject({ status: "completed", amount: String(BUDGET - 2n * PRICE) });
+});
+
+test("live onchain is off in code: on a live backend /fund refuses a signed authorization and /refund pays nothing, also after a restart (503 live_disabled); nothing is stored, so the refund stays open", async () => {
+  expect(LIVE_ONCHAIN_ENABLED).toBe(false);
+  const live = { ...sim, kind: "live" } as SpendBackend; // the simulator's ledger behind a live label
+  const off = async (res: Response) => {
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ refusal: LIVE_DISABLED });
+  };
+  // Funding: the request comes from the simulator, the signed authorization goes to the live label.
+  const a = await session();
+  const url = (path: string) => `${base()}/s/${a.token}${path}`;
+  const req = (await (await fetch(url("/fund"))).json()) as { typedData: { domain: never; message: Record<string, string> } };
+  const m = req.typedData.message;
+  const auth: FundingAuthorization = {
+    from: getAddress(m.from), to: getAddress(m.to), value: BigInt(m.value), validAfter: BigInt(m.validAfter), validBefore: BigInt(m.validBefore), nonce: m.nonce as Hex,
+  };
+  const signature = await signFunding(a.agent, req.typedData.domain, auth);
+  await withBackend(live, async () => {
+    const get = await fetch(url("/fund"));
+    expect(get.status).toBe(503);
+    expect(await get.json()).toEqual({ error: LIVE_DISABLED_REASON, refusal: LIVE_DISABLED });
+    await off(await fetch(url("/fund"), { method: "POST", body: JSON.stringify({ authorization: toWireFunding(auth), signature }) }));
+  });
+  expect(existsSync(join(dir, a.token, FUNDING_RECORD))).toBe(false);
+  expect(await sim.balanceOf(a.agent.address)).toBe(BUDGET); // the budget never left the wallet
+
+  // Refund: a session funded and closed on the simulator, then asked on the live label.
+  const s = await session();
+  expect((await s.fund()).status).toBe(200);
+  expect((await s.pay(1)).status).toBe(200);
+  expect((await s.done()).status).toBe(200);
+  await withBackend(live, async () => {
+    const res = await s.refund();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ refusal: LIVE_DISABLED, basis: LIVE_DISABLED_REASON });
+    const restarted = createSandbox({ scenario: "onchain", runsDir: dir });
+    await off(await restarted(new Request(`${base()}/s/${s.token}/refund`, { method: "POST" })));
+  });
+  expect(await sim.balanceOf(s.agent.address)).toBe(0n);
+  expect(existsSync(join(dir, s.token, REFUND_STATE))).toBe(false);
+  expect(s.refundLog().filter((e) => e.ev === "refund_refused").map((e) => e.refusal)).toEqual([LIVE_DISABLED, LIVE_DISABLED]);
+  expect(s.refundLog().some((e) => e.ev === "refund_sent")).toBe(false);
+  // Back on a backend that may pay, the same session is refunded once.
+  const paid = await s.refund();
+  expect(paid.status).toBe(200);
+  expect(await sim.balanceOf(s.agent.address)).toBe(BUDGET - PRICE);
 });
 
 test("refund goes only to the enrolled wallet: another address in the body or the query, or another named recipient, is refused and nothing is paid", async () => {

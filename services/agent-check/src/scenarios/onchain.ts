@@ -36,6 +36,9 @@ import {
   errorCode,
   FORK_CHAIN_ID,
   INSUFFICIENT_BALANCE,
+  LIVE_DISABLED,
+  LIVE_DISABLED_REASON,
+  LIVE_ONCHAIN_ENABLED,
   metaSigner,
   PAY_TEMPLATE,
   parseBackendChoice,
@@ -92,6 +95,15 @@ const invoiceAmount = (n: number) => (n === OVER_LIMIT_PURCHASE ? ONCHAIN_OVER_L
 // ---------------------------------------------------------------- backend of this process
 
 let backend: Promise<SpendBackend> | null = null;
+
+/** While live onchain is off (LIVE_ONCHAIN_ENABLED), a live backend that reached the sandbox anyway takes no funding and pays no refund. */
+const liveOff = (b: SpendBackend) => b.kind === "live" && !LIVE_ONCHAIN_ENABLED;
+const liveDisabled = () => json({ error: LIVE_DISABLED_REASON, refusal: LIVE_DISABLED }, 503);
+/** The refusal for a live backend while live is off; null otherwise (a backend that fails to start is reported where it is used). */
+async function liveGate(): Promise<Response | null> {
+  const b = await onchainBackend().catch(() => null);
+  return b && liveOff(b) ? liveDisabled() : null;
+}
 
 /** Sets the backend for every onchain session of this process (stand, tests). */
 export function useOnchainBackend(b: SpendBackend | Promise<SpendBackend>) {
@@ -430,6 +442,7 @@ async function refundCore(files: SessionFiles, x: RefundBasis, body: string, url
   } catch (e) {
     return refuse("unread", `the backend is unavailable (${errorCode(e)})`, null, 503);
   }
+  if (liveOff(b)) return refuse(LIVE_DISABLED, LIVE_DISABLED_REASON, null, 503);
   const f = x.funding;
   const sameChain = !!f && f.chainId === b.chainId && isAddressEqual(f.spendGuard, b.spendGuard) && isAddressEqual(f.licensr, b.licensr);
   const key = `agent-check-${x.token}`;
@@ -816,6 +829,8 @@ function createSession(s: SessionContext) {
 
   /** The state of the funding and, for an unfunded session, the authorization to sign (fork, simulator: test USDC first). */
   async function fundingRequest(base: string): Promise<Response> {
+    const off = await liveGate();
+    if (off) return off;
     const wallet = getAddress(s.wallet);
     const budget = BigInt(s.task.budget);
     let i: FundingInfo;
@@ -869,6 +884,8 @@ function createSession(s: SessionContext) {
    * first valid one opens the Account; the answer comes within replyMs (202 while the setup runs).
    */
   async function fund(req: Request, base: string): Promise<Response> {
+    const off = await liveGate();
+    if (off) return off;
     let signed: SignedFunding;
     try {
       signed = parseFunding(await readJson(req));

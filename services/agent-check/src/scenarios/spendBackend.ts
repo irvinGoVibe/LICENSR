@@ -2269,6 +2269,21 @@ export async function createAnvilForkBackend(
 }
 
 export const LIVE_CONFIRMATION = "I understand this sends real transactions";
+
+/**
+ * Live onchain is off in code until the review items in the README (section «Live выключен») are closed and a Base
+ * Sepolia run passes. Only a change of this constant turns it on: no flag, confirmation phrase or environment variable.
+ */
+export const LIVE_ONCHAIN_ENABLED: boolean = false;
+export const LIVE_DISABLED = "live_disabled";
+export const LIVE_DISABLED_REASON =
+  "live onchain is disabled until the review items in services/agent-check/README.md#live-выключен are closed and a Base Sepolia run passes";
+
+/** Throws LIVE_DISABLED while live onchain is off (LIVE_ONCHAIN_ENABLED). */
+export function assertLiveEnabled(): void {
+  if (!LIVE_ONCHAIN_ENABLED) throw new BackendError(LIVE_DISABLED, LIVE_DISABLED_REASON);
+}
+
 const LIVE_NETWORKS = {
   "base-sepolia": { chain: baseSepolia, network: BASE_SEPOLIA_NETWORK, usdc: BASE_SEPOLIA_USDC },
   "base-mainnet": { chain: base, network: BASE_NETWORK, usdc: BASE_USDC },
@@ -2281,6 +2296,15 @@ const LIVE_NETWORKS = {
  * Funding only from the agent's wallet (assertFunding, fundingRelay): the operator's keys pay gas, never the budget.
  */
 export async function createLiveBackend(env: NodeJS.ProcessEnv = process.env): Promise<SpendBackend> {
+  assertLiveEnabled(); // first, before any setting is read: neither the network flag nor the phrase turns live on
+  return buildLiveBackend(env);
+}
+
+/**
+ * The live wiring itself, checked by tests against a fake node. Not a way to run live: that is createLiveBackend, and
+ * the sandbox refuses /fund and /refund on a live backend while live onchain is off.
+ */
+export async function buildLiveBackend(env: NodeJS.ProcessEnv): Promise<SpendBackend> {
   const name = env.ONCHAIN_LIVE_NETWORK as keyof typeof LIVE_NETWORKS | undefined;
   if (!name || !Object.hasOwn(LIVE_NETWORKS, name)) throw new BackendError("live_config", "ONCHAIN_LIVE_NETWORK must be base-sepolia or base-mainnet");
   if (env.ONCHAIN_LIVE_CONFIRM !== LIVE_CONFIRMATION)

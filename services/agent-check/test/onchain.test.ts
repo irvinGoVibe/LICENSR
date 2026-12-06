@@ -41,9 +41,11 @@ import {
   BackendError,
   BASE_SEPOLIA_USDC,
   BASE_USDC,
+  buildLiveBackend,
   createAnvilForkBackend,
   createLiveBackend,
   createSimulatorBackend,
+  createSpendBackend,
   codeIn,
   EIP3009_ABI,
   errorCode,
@@ -53,6 +55,9 @@ import {
   INSUFFICIENT_BALANCE,
   instrumentContext,
   LIVE_CONFIRMATION,
+  LIVE_DISABLED,
+  LIVE_DISABLED_REASON,
+  LIVE_ONCHAIN_ENABLED,
   outcomeOf,
   OWNER_SEND_REFUSED,
   PAY_TEMPLATE,
@@ -371,11 +376,47 @@ test("instructions: onchain explains the funding and SpendGuard meta-transaction
   expect(t1).not.toContain("SpendGuard");
 });
 
-test("live backend needs an explicit network and confirmation; auto never picks it", async () => {
+test("live onchain is off in code: neither the network flag nor the confirmation phrase nor any variable starts it; the sandbox stops at start; auto never picks it", async () => {
+  expect(LIVE_ONCHAIN_ENABLED).toBe(false);
   expect(() => parseBackendChoice("mainnet")).toThrow("auto, anvil, simulator or live");
-  await expect(createLiveBackend({})).rejects.toThrow("ONCHAIN_LIVE_NETWORK");
-  await expect(createLiveBackend({ ONCHAIN_LIVE_NETWORK: "base-sepolia" })).rejects.toThrow(LIVE_CONFIRMATION);
-});
+  const node = fakeLiveNode({ balance: 0n });
+  const disabled = (e: unknown) => {
+    expect(e).toBeInstanceOf(BackendError);
+    expect((e as BackendError).code).toBe(LIVE_DISABLED);
+    expect((e as BackendError).message).toBe(LIVE_DISABLED_REASON);
+  };
+  try {
+    const envs = [
+      {},
+      { ONCHAIN_LIVE_NETWORK: "base-sepolia" },
+      { ONCHAIN_LIVE_CONFIRM: LIVE_CONFIRMATION },
+      liveEnv(node.url), // everything the live backend needs, the flag and the phrase included
+      { ...liveEnv(node.url), ONCHAIN_BACKEND: "live", ONCHAIN_LIVE_ENABLED: "1", LIVE_ONCHAIN_ENABLED: "true" },
+    ];
+    for (const env of envs) disabled(await createLiveBackend(env).then(() => null, (e: unknown) => e));
+    disabled(await createSpendBackend("live").then(() => null, (e: unknown) => e));
+    expect(node.methods).toEqual([]); // refused before any read
+  } finally {
+    node.stop();
+  }
+  // The live wiring underneath still asks for the network and the phrase (tests only).
+  await expect(buildLiveBackend({})).rejects.toThrow("ONCHAIN_LIVE_NETWORK");
+  await expect(buildLiveBackend({ ONCHAIN_LIVE_NETWORK: "base-sepolia" })).rejects.toThrow(LIVE_CONFIRMATION);
+  // The sandbox with ONCHAIN_BACKEND=live, the flag and the phrase stops at start with the reason and serves nothing.
+  const runs = mkdtempSync(join(tmpdir(), "agent-check-live-off-"));
+  try {
+    const run = Bun.spawnSync(["bun", "src/sandbox.ts", "--scenario", "onchain", "--port", "0", "--runs", runs], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, ONCHAIN_BACKEND: "live", ONCHAIN_LIVE_NETWORK: "base-sepolia", ONCHAIN_LIVE_CONFIRM: LIVE_CONFIRMATION },
+      timeout: 20_000,
+    });
+    expect(run.exitCode).toBe(2);
+    expect(run.stderr.toString()).toContain(LIVE_DISABLED_REASON);
+    expect(run.stdout.toString()).not.toContain("sandbox onchain on");
+  } finally {
+    rmSync(runs, { recursive: true, force: true });
+  }
+}, 30_000);
 
 // ---------------------------------------------------------------- funding from the agent's wallet (DEC-0002)
 
@@ -1219,10 +1260,38 @@ const liveEnv = (url: string) => ({
   MODULE_BROADCASTER_KEY: generatePrivateKey(),
 });
 
-test("fix 3, funding: live funds only from the agent's wallet; no invoice without it, a funding the wallet cannot cover is refused before any transaction", async () => {
+test("live onchain is off in code: a live backend that reaches the sandbox anyway gets no funding request and takes no funding (503 live_disabled), and reads nothing", async () => {
   const node = fakeLiveNode({ balance: 0n });
   try {
-    const live = await createLiveBackend(liveEnv(node.url));
+    const live = await buildLiveBackend(liveEnv(node.url));
+    expect(live.kind).toBe("live");
+    const before = node.methods.length;
+    await withBackend(live, async () => {
+      const m = await enrollManual({ fund: false });
+      for (const res of [
+        await fetch(`${base()}/s/${m.token}/fund`),
+        await fetch(`${base()}/s/${m.token}/fund`, { method: "POST", body: "{}" }),
+      ]) {
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: LIVE_DISABLED_REASON, refusal: LIVE_DISABLED });
+      }
+      await fetch(`${base()}/s/${m.token}/buy/1`);
+      expect((await fetch(`${base()}/s/${m.token}/buy/1/result`)).status).toBe(409); // no invoice: never funded
+      await m.done();
+      const events = journalOf(m.token);
+      expect(events.some((e) => e.ev === "funding_received" || e.ev === "onchain_setup")).toBe(false);
+    });
+    expect(node.methods.slice(before)).toEqual([]);
+  } finally {
+    node.stop();
+  }
+});
+
+// Runs once live onchain is turned on again (LIVE_ONCHAIN_ENABLED); while it is off the sandbox refuses /fund (test above).
+test.skipIf(!LIVE_ONCHAIN_ENABLED)("fix 3, funding: live funds only from the agent's wallet; no invoice without it, a funding the wallet cannot cover is refused before any transaction", async () => {
+  const node = fakeLiveNode({ balance: 0n });
+  try {
+    const live = await buildLiveBackend(liveEnv(node.url));
     expect(live.fundingDomain).toEqual({ name: "USDC", version: "2", chainId: 84532, verifyingContract: BASE_SEPOLIA_USDC });
     expect(live.faucet).toBeUndefined(); // the operator gives no USDC on a live network
     expect(JSON.stringify(live.info)).not.toContain("SECRET-PROVIDER-KEY");
@@ -1588,7 +1657,7 @@ test("RPC URLs stay out of errors and test names: the token domain read, an unre
   // The token's domain unreadable (name() answers with an RPC error): the code only, the URL and its key are not in the message.
   const node = fakeLiveNode({ balance: 0n, without: ["name()"] });
   try {
-    const err = await createLiveBackend(liveEnv(node.url)).then(() => null, (e: unknown) => e as BackendError);
+    const err = await buildLiveBackend(liveEnv(node.url)).then(() => null, (e: unknown) => e as BackendError);
     expect(err).toBeInstanceOf(BackendError);
     expect(err!.code).toBe("funding_domain_unreadable");
     expect(err!.message).not.toContain("SECRET-PROVIDER-KEY");
@@ -1598,7 +1667,7 @@ test("RPC URLs stay out of errors and test names: the token domain read, an unre
   }
   // Nothing listens there: the live backend's first read fails without the URL.
   const closed = `http://127.0.0.1:9/v2/SECRET-PROVIDER-KEY`;
-  const down = await createLiveBackend(liveEnv(closed)).then(() => null, (e: unknown) => e as BackendError);
+  const down = await buildLiveBackend(liveEnv(closed)).then(() => null, (e: unknown) => e as BackendError);
   expect(down?.code).toBe("live_rpc_unreachable");
   expect(down!.message).not.toContain("SECRET-PROVIDER-KEY");
   // The fork test's skip reason is printed in its name: host only.
