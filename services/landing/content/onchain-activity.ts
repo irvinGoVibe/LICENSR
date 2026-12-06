@@ -17,6 +17,18 @@ export interface OnchainEvent {
  time: string;
  explorer: string;
 }
+/** v2 fields are optional: the v1 snapshot in main has none of them, and the script writes null
+ * where it has no data (no SpendGuard address yet, USDC lookup skipped). The UI hides a missing or null value. */
+export interface OnchainSpendGuardOperation {
+ step: string;
+ label: string;
+ tx: string;
+ block: number;
+ account?: string | null;
+ usdc?: string | null;
+ time: string;
+ explorer: string;
+}
 export interface OnchainActivity {
  generatedAt: string;
  totals: {
@@ -27,12 +39,52 @@ export interface OnchainActivity {
   accreditations: number;
   revocations: number;
   sentByLicensr: Record<OnchainChain, number>;
+  ensNames?: number | null;
+  uniqueAgents?: number | null;
+  uniqueIssuers?: number | null;
+  activeCertificates?: number | null;
+  usdcTransfersIn?: number | null;
+  usdcReceived?: string | null;
+  eip3009Transfers?: number | null;
+  eip3009Usdc?: string | null;
+  spendGuardOperations?: number | null;
  };
  byAction: Record<string, number>;
- lastEventAt: string;
+ lastEventAt: string | null;
  events: OnchainEvent[];
+ // Never rendered (NDA: the names identify issuers and agents); the UI shows totals.ensNames only.
+ ensNames?: unknown[];
+ activeCertificateUids?: string[];
+ usdcTransfers?: unknown[];
+ spendGuard?: {
+  chain?: OnchainChain | null;
+  address?: string | null;
+  // Internal note, never rendered.
+  note?: string | null;
+  operations?: OnchainSpendGuardOperation[] | null;
+ } | null;
 }
 
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** A count from the snapshot, or null when the field is missing or null (the cell is then hidden). */
+export const countOrNull = (v: unknown): number | null => (isNum(v) ? v : null);
+/** A USDC amount string like "3.00", or null when missing, null or not a decimal. */
+export const usdcOrNull = (v: unknown): string | null => (typeof v === "string" && /^\d+(\.\d+)?$/.test(v) ? v : null);
+/** NDA: an action string may end in an ENS subname ("ENS issuer name issued: x.licensr.eth").
+ * Drop the subname so only the kind of record is shown; the bare parent name licensr.eth stays. */
+export function publicAction(action: string): string {
+ return action.replace(/:\s*(?:[a-z0-9-]+\.)+licensr\.eth\s*$/i, "").trim();
+}
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+/** SpendGuard operations to show on /proof: only with a deployed address and a non-empty list. */
+export function spendGuardRows(a: OnchainActivity): {address: string; chain: OnchainChain; operations: OnchainSpendGuardOperation[]} | null {
+ const sg = a.spendGuard;
+ if (!sg || typeof sg.address !== "string" || !ADDRESS.test(sg.address)) return null;
+ if (!Array.isArray(sg.operations) || sg.operations.length === 0) return null;
+ const operations = sg.operations.filter(o => o && typeof o.tx === "string" && typeof o.time === "string" && typeof o.explorer === "string" && /^https:\/\//.test(o.explorer));
+ if (!operations.length) return null;
+ return {address: sg.address, chain: sg.chain === "ethereum" ? "ethereum" : "base", operations};
+}
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 /** "2026-12-05T20:38:41Z" → "05 Dec 2026, 20:38 UTC" */
