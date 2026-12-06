@@ -41,6 +41,14 @@ sign-in, receipt submission, and scheduled jobs are disabled.
 The main site proxies the Studio, Workspace API, and MCP discovery routes to
 `STUDIO_ORIGIN`. This defaults to the deployed Workspace host. The public
 methodology catalog uses the same origin as the site.
+The catalogue at `GET /public/methodologies` includes Studio publications and
+the AX1 Public Q-Verdict x402 entry from the public Verify issuer profile.
+The AX1 entry is available only while Verify confirms the designated Master
+Certificate and its assessment version. Its detail endpoint is
+`/public/methodologies/ax1-q-verdict-public-x402`; the optional `version` query
+accepts that exact Master Certificate UID. The entry has no public assessment
+fee or Studio application flow, so `priceMicros` and `publishedAt` are
+`null` and `acceptsApplications` is `false`.
 
 Before promoting these routes, configure the Workspace service with
 `PUBLIC_URL=https://licensr.evallens.io` and add that origin to the existing

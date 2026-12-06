@@ -5,7 +5,7 @@ export type Programme = {
   name: string;
   template: "x402" | "bloxchain";
   summary: string;
-  priceMicros: number;
+  priceMicros: number | null;
   issuer: { address: string; name: string | null };
   rules: { id: string; title: string }[];
   status: "in_review" | "accredited";
@@ -20,7 +20,8 @@ export type Programme = {
   purpose?: string | null;
   requirements?: string | null;
   acceptsApplications?: boolean;
-  publishedAt: string;
+  scoring?: string;
+  publishedAt: string | null;
 };
 
 export const applyUrl = "/agents#apply-for-assessment";
@@ -40,7 +41,7 @@ export function programmeApplication(programme: Programme) {
 const priceFormatter = new Intl.NumberFormat("en", { maximumFractionDigits: 6 });
 
 export function programmePrice(programme: Programme) {
-  return `${priceFormatter.format(programme.priceMicros / 1_000_000)} USDC`;
+  return programme.priceMicros === null ? null : `${priceFormatter.format(programme.priceMicros / 1_000_000)} USDC`;
 }
 
 export function programmeIssuer({ issuer }: Programme) {

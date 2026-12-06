@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { studioOrigin } from "./lib/studio-origin";
 
 const repositoryRoot = path.resolve(__dirname, "../..");
 const certificationPaths = [
@@ -31,9 +32,6 @@ const certificationPaths = [
   "internal/receipts/stats",
 ];
 
-const studioOrigin = new URL(
-  process.env.STUDIO_ORIGIN ?? "https://licensr-149-28-149-116.sslip.io",
-).origin;
 const studioPaths = [
   "/studio/:path*",
   "/auth/:path*",
@@ -48,8 +46,6 @@ const studioPaths = [
   "/.well-known/oauth-authorization-server",
   "/.well-known/oauth-protected-resource",
   "/.well-known/oauth-protected-resource/mcp",
-  "/public/methodologies",
-  "/public/methodologies/:path*",
 ];
 
 const config: NextConfig = {
@@ -64,6 +60,10 @@ const config: NextConfig = {
           destination: `/api/certification/${route}/:path*`,
         })),
       ],
+      fallback: [{
+        source: "/public/methodologies/:path*",
+        destination: `${studioOrigin}/public/methodologies/:path*`,
+      }],
     };
   },
 };
