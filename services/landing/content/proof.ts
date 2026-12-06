@@ -571,13 +571,19 @@ const featuredIssuer = 'ax1.licensr.eth';
 const featuredEns = 'irvin.licensr.eth';
 const featuredAgentId = '1233943';
 const featuredProgramme = 'AX1 Public Q-Verdict x402';
+const featuredMasterUid = '0x34cbef480e91099ce7177cb45010f50567cd10711cab1bb508b4491289764654';
+const featuredAccreditationUid = '0x711a7d7cf65d8df7f419c5a71163f600757e85254070ea66e64e63c591fbe7c2';
 
 // Public Verify, the ERC-8004 card and the Base issuance event describe the same certificate.
 export const proofCase = {
   agent: { name: 'AX1 Crypto Sentinel', ens: featuredEns, registryId: featuredAgentId },
   issuer: featuredIssuer,
   programme: {
+    id: 'ax1-q-verdict-public-x402',
     title: featuredProgramme,
+    masterUid: featuredMasterUid,
+    accreditationUid: featuredAccreditationUid,
+    summary: 'Verifies that an agent can pay for two public AX1 requests on Base through x402 and receive the matching verdicts.',
     version: '1.0',
     scope: 'ax1-q-verdict',
     verified: 2,
@@ -598,14 +604,14 @@ export const proofCase = {
     {
       id: 'issuer-accreditation',
       title: 'Issuer Accreditation',
-      uid: '0x711a7d7cf65d8df7f419c5a71163f600757e85254070ea66e64e63c591fbe7c2',
+      uid: featuredAccreditationUid,
       signedBy: 'Licensr',
       summary: 'Licensr accredited this issuer for the AX1 Q-Verdict scope.',
     },
     {
       id: 'master-certificate',
       title: 'Master Certificate',
-      uid: '0x34cbef480e91099ce7177cb45010f50567cd10711cab1bb508b4491289764654',
+      uid: featuredMasterUid,
       signedBy: featuredIssuer,
       summary: 'The issuer recorded the assessment version, its scope and the criterion the agent had to meet.',
     },
