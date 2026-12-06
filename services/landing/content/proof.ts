@@ -1,3 +1,6 @@
+import "server-only";
+import {truncateHex} from "./certificate-status";
+export {truncateHex,statusAt,certificateStatusAt,certificateStampAt,registryStatusAt,registryStatusLabel} from "./certificate-status";
 /**
  * Licensr website: single source of truth for every number, address, hash,
  * name, status and link shown on the site.
@@ -40,12 +43,6 @@ export interface ProofFact {
   /** For planned items: what exists today ("tested-locally") or nothing yet ("not-implemented"). */
   stage?: 'tested-locally' | 'not-implemented';
   note?: string;
-}
-
-/** Middle-truncate a hex value: 0x9d41…8d92 (DESIGN.md section 4). */
-export function truncateHex(value: string, head = 4, tail = 4): string {
-  if (!value.startsWith('0x') || value.length <= 2 + head + tail + 1) return value;
-  return `0x${value.slice(2, 2 + head)}…${value.slice(-tail)}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -530,47 +527,6 @@ export const certificate: AgentCertificate = {
  * Order (certification-api.md): revoked has priority over expired.
  * Swap in a newer certificate here when one is issued.
  */
-export interface StatusInput {
-  status: CertificateStatus;
-  expiresAt: string;
-  revokedAt?: number;
-}
-
-/** Stored status adjusted for time: revoked > expired > stored value. */
-export function statusAt(rec: StatusInput, now: Date = new Date()): CertificateStatus {
-  if (rec.status === 'revoked' || (rec.revokedAt ?? 0) > 0) return 'revoked';
-  const exp = Date.parse(rec.expiresAt);
-  if (!Number.isNaN(exp) && now.getTime() >= exp) return 'expired';
-  return rec.status;
-}
-
-export function certificateStatusAt(cert: AgentCertificate, now: Date = new Date()): CertificateStatus {
-  return statusAt(cert, now);
-}
-
-export interface CertificateStamp {
-  status: CertificateStatus;
-  /** Main stamp text: "Valid when checked" | "Expired" | "Revoked". Never a bare "VALID". */
-  label: string;
-  /** "Checked 05 Dec 2026, 13:18 UTC" */
-  checked: string;
-  /** "Expires 06 Dec 2026, 02:38 UTC" or "Expired 06 Dec 2026, 02:38 UTC" */
-  expiry: string;
-  checkAgain: { label: 'Check again'; href: string };
-}
-
-export function certificateStampAt(cert: AgentCertificate, now: Date = new Date()): CertificateStamp {
-  const status = statusAt(cert, now);
-  const expiresDisplay = cert.plate.find((f) => f.key === 'expires')?.display ?? cert.expiresAt;
-  return {
-    status,
-    label: status === 'valid' ? cert.checkedLabel : status === 'expired' ? 'Expired' : 'Revoked',
-    checked: `Checked ${cert.checkedDisplay}`,
-    expiry: `${status === 'expired' ? 'Expired' : 'Expires'} ${expiresDisplay}`,
-    checkAgain: { label: 'Check again', href: cert.checkAgainUrl },
-  };
-}
-
 export const certificateFacts = {
   certificate: {
     id: 'agent-certificate',
@@ -713,18 +669,6 @@ export const registryRows: RegistryRow[] = [
    date. All three expire 2026-12-06 02:38:36 UTC. Rows 4-5 illustrate the revoked and
    expired styles that the mainnet e2e run produced (STORY-0001); they must render the
    word "Sample". */
-export function registryStatusAt(row: RegistryRow, now: Date = new Date()): CertificateStatus {
-  if (row.sample) return row.status;
-  return statusAt({ status: row.status, expiresAt: row.expires, revokedAt: row.revokedAt }, now);
-}
-
-/** Label for a registry status cell. */
-export function registryStatusLabel(row: RegistryRow, now: Date = new Date()): string {
-  const st = registryStatusAt(row, now);
-  if (st === 'valid') return 'Valid when checked';
-  return st === 'expired' ? 'Expired' : 'Revoked';
-}
-
 /* ------------------------------------------------------------------ */
 /* Assessment log (real sandbox record)                               */
 /* ------------------------------------------------------------------ */

@@ -1,0 +1,170 @@
+{
+ "$schema": "https://openapi.vercel.sh/vercel.json",
+ "framework": "nextjs",
+ "rewrites": [
+  {
+   "source": "/stand",
+   "destination": "https://licensr-certification.vercel.app/stand"
+  },
+  {
+   "source": "/stand/:path*",
+   "destination": "https://licensr-certification.vercel.app/stand/:path*"
+  },
+  {
+   "source": "/verify",
+   "destination": "https://licensr-certification.vercel.app/verify"
+  },
+  {
+   "source": "/verify/:path*",
+   "destination": "https://licensr-certification.vercel.app/verify/:path*"
+  },
+  {
+   "source": "/accreditations",
+   "destination": "https://licensr-certification.vercel.app/accreditations"
+  },
+  {
+   "source": "/accreditations/:path*",
+   "destination": "https://licensr-certification.vercel.app/accreditations/:path*"
+  },
+  {
+   "source": "/agent-cards",
+   "destination": "https://licensr-certification.vercel.app/agent-cards"
+  },
+  {
+   "source": "/agent-cards/:path*",
+   "destination": "https://licensr-certification.vercel.app/agent-cards/:path*"
+  },
+  {
+   "source": "/agent-certificates",
+   "destination": "https://licensr-certification.vercel.app/agent-certificates"
+  },
+  {
+   "source": "/agent-certificates/:path*",
+   "destination": "https://licensr-certification.vercel.app/agent-certificates/:path*"
+  },
+  {
+   "source": "/certificates",
+   "destination": "https://licensr-certification.vercel.app/certificates"
+  },
+  {
+   "source": "/certificates/:path*",
+   "destination": "https://licensr-certification.vercel.app/certificates/:path*"
+  },
+  {
+   "source": "/holders",
+   "destination": "https://licensr-certification.vercel.app/holders"
+  },
+  {
+   "source": "/holders/:path*",
+   "destination": "https://licensr-certification.vercel.app/holders/:path*"
+  },
+  {
+   "source": "/manifest-profile",
+   "destination": "https://licensr-certification.vercel.app/manifest-profile"
+  },
+  {
+   "source": "/manifest-profile/:path*",
+   "destination": "https://licensr-certification.vercel.app/manifest-profile/:path*"
+  },
+  {
+   "source": "/manifests",
+   "destination": "https://licensr-certification.vercel.app/manifests"
+  },
+  {
+   "source": "/manifests/:path*",
+   "destination": "https://licensr-certification.vercel.app/manifests/:path*"
+  },
+  {
+   "source": "/master-certificates",
+   "destination": "https://licensr-certification.vercel.app/master-certificates"
+  },
+  {
+   "source": "/master-certificates/:path*",
+   "destination": "https://licensr-certification.vercel.app/master-certificates/:path*"
+  },
+  {
+   "source": "/revocations",
+   "destination": "https://licensr-certification.vercel.app/revocations"
+  },
+  {
+   "source": "/revocations/:path*",
+   "destination": "https://licensr-certification.vercel.app/revocations/:path*"
+  },
+  {
+   "source": "/revoke",
+   "destination": "https://licensr-certification.vercel.app/revoke"
+  },
+  {
+   "source": "/revoke/:path*",
+   "destination": "https://licensr-certification.vercel.app/revoke/:path*"
+  },
+  {
+   "source": "/issuer",
+   "destination": "https://licensr-certification.vercel.app/issuer"
+  },
+  {
+   "source": "/issuer/:path*",
+   "destination": "https://licensr-certification.vercel.app/issuer/:path*"
+  },
+  {
+   "source": "/names",
+   "destination": "https://licensr-certification.vercel.app/names"
+  },
+  {
+   "source": "/names/:path*",
+   "destination": "https://licensr-certification.vercel.app/names/:path*"
+  },
+  {
+   "source": "/preview",
+   "destination": "https://licensr-certification.vercel.app/preview"
+  },
+  {
+   "source": "/preview/:path*",
+   "destination": "https://licensr-certification.vercel.app/preview/:path*"
+  },
+  {
+   "source": "/read",
+   "destination": "https://licensr-certification.vercel.app/read"
+  },
+  {
+   "source": "/read/:path*",
+   "destination": "https://licensr-certification.vercel.app/read/:path*"
+  },
+  {
+   "source": "/read-challenge",
+   "destination": "https://licensr-certification.vercel.app/read-challenge"
+  },
+  {
+   "source": "/read-challenge/:path*",
+   "destination": "https://licensr-certification.vercel.app/read-challenge/:path*"
+  },
+  {
+   "source": "/reassessment",
+   "destination": "https://licensr-certification.vercel.app/reassessment"
+  },
+  {
+   "source": "/reassessment/:path*",
+   "destination": "https://licensr-certification.vercel.app/reassessment/:path*"
+  },
+  {
+   "source": "/reassessments",
+   "destination": "https://licensr-certification.vercel.app/reassessments"
+  },
+  {
+   "source": "/reassessments/:path*",
+   "destination": "https://licensr-certification.vercel.app/reassessments/:path*"
+  },
+  {
+   "source": "/start",
+   "destination": "https://licensr-certification.vercel.app/start"
+  },
+  {
+   "source": "/start/:path*",
+   "destination": "https://licensr-certification.vercel.app/start/:path*"
+  },
+  {
+   "source": "/agents/:chain/:path*",
+   "destination": "https://licensr-certification.vercel.app/agents/:chain/:path*"
+  }
+ ]
+}

@@ -1,0 +1,126 @@
+/* Licensr design tokens · brandbook 0.6 · 05.12.2026 · status: draft, authored_by: agent
+   Machine copy: brandbook/tokens.json. Table and rules: licensr-brandbook.html#tokens.
+   Logo colours come from logobook/index.html#colour and must not be changed here.
+   Three layers:
+   1. --lr-color-*   brand and medium colours (slides, documents, certificates, product UI);
+   2. --lr-shell-*   service colours of the brandbook and logobook sites only;
+   3. --lr-space-*, --lr-radius-*, --lr-stroke-*, --lr-font-*, --lr-slide-*: scales. */
+:root {
+  /* Logo (logobook §06). Do not use for anything but the logo. */
+  --lr-logo-mark-light: #15171B;
+  --lr-logo-word-light: #000000;
+  --lr-logo-accent-light: #D83E00;
+  --lr-logo-mark-dark: #F1F3F6;
+  --lr-logo-accent-dark: #FF650F;
+
+  /* Medium, light theme */
+  --lr-color-white: #FFFFFF;
+  --lr-color-black: #000000;
+  --lr-color-ink: #15171B;
+  --lr-color-ink-2: #56585F;
+  --lr-color-surface: #F3F3F2;
+  --lr-color-image: #E8E7E4;
+  --lr-color-line: #D7D8DD;
+  --lr-color-line-strong: #8D8F96;
+  --lr-color-accent: #D83E00;
+  --lr-color-accent-text: #A83200;
+  --lr-color-accent-tint: #FFF3EB;
+
+  /* Medium, dark theme */
+  --lr-color-dark-field: #111318;
+  --lr-color-dark-surface: #20232B;
+  --lr-color-dark-line: #414650;
+  --lr-color-dark-ink: #F1F3F6;
+  --lr-color-dark-ink-2: #C0C4CC;
+  --lr-color-dark-accent: #FF650F;
+  --lr-color-dark-accent-text: #FF8547;
+  --lr-color-dark-accent-tint: #35261E;
+
+  /* Status pair from the pitch (decision 05.12 09:01) */
+  --lr-status-reject-bg: var(--lr-color-ink);
+  --lr-status-reject-text: var(--lr-color-white);
+  --lr-status-note-bg: var(--lr-color-accent-tint);
+  --lr-status-note-text: var(--lr-color-accent-text);
+
+  /* Shell: brandbook and logobook sites only */
+  --lr-shell-canvas: #F1EFED;
+  --lr-shell-surface: #FAF9F7;
+  --lr-shell-page: var(--lr-color-white);
+  --lr-shell-line: #D6D2CE;
+  --lr-shell-dark-canvas: #0C0E12;
+  --lr-shell-dark-surface: #14171D;
+  --lr-shell-dark-page: #1A1D24;
+  --lr-shell-dark-line: #2C3039;
+  --lr-shell-dark-ink-2: #A9AEB8;
+
+  /* Spacing: module 8 px */
+  --lr-space-1: 4px;
+  --lr-space-2: 8px;
+  --lr-space-3: 12px;
+  --lr-space-4: 16px;
+  --lr-space-5: 24px;
+  --lr-space-6: 32px;
+  --lr-space-7: 48px;
+  --lr-space-8: 64px;
+  --lr-space-9: 96px;
+  --lr-icon-gap: 8px;
+
+  /* Radius */
+  --lr-radius-tag: 2px;
+  --lr-radius-plate: 8px;
+  --lr-radius-plate-lg: 10px;
+  --lr-radius-pill: 999px;
+  /* Graphics from the mark (decision 05.12 15:40): smooth corners, superellipse with 0.6 smoothing.
+     In CSS: border-radius as the fallback, corner-shape: squircle under @supports with the radius
+     multiplied by (1 + smoothing). In SVG: the figma-squircle path. */
+  --lr-radius-diagram: 12px;   /* diagram block on a 1280 px slide */
+  --lr-radius-card: 14px;      /* card and sample plate */
+  --lr-radius-chip: 8px;       /* tag, chip, small box inside a diagram */
+  --lr-corner-smoothing: 0.6;
+
+  /* Strokes */
+  --lr-stroke-hairline: 1px;
+  --lr-stroke-step: 1.5px;
+  --lr-stroke-arrow: 2.5px;       /* as thick as the block outline on a 1280 px slide (decision 05.12 15:40) */
+  --lr-arrow-gap: 6px;            /* between the arrow and the block, at both ends */
+  --lr-arrow-head-ratio: 1.1667;  /* solid head of the mark, width : length = 14 : 12 */
+  --lr-stroke-stage-step: 2px;    /* 1600 × 900, proposal */
+  --lr-stroke-stage-arrow: 2.5px; /* 1600 × 900, proposal */
+  --lr-stroke-icon: 1.8;
+
+  /* Type */
+  --lr-font-text: var(--font-inter), Inter, Arial, system-ui, sans-serif;
+  --lr-font-book: var(--font-inter), Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --lr-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Dense deck and PDF, 1280 × 720 */
+  --lr-slide-dense-side: 76px;
+  --lr-slide-dense-col: 72px;
+  --lr-slide-dense-gutter: 24px;
+  --lr-slide-dense-rail-top: 40px;
+  --lr-slide-dense-title-top: 104px;
+  --lr-slide-dense-foot-top: 588px;
+  --lr-slide-dense-bottom: 40px;
+  --lr-slide-dense-title: 28px;
+  --lr-slide-dense-title-lh: 36px;
+  --lr-slide-dense-sub: 17px;
+  --lr-slide-dense-sub-lh: 24px;
+  --lr-slide-dense-body: 15px;
+  --lr-slide-dense-body-lh: 21px;
+  --lr-slide-dense-foot: 12px;
+  --lr-slide-dense-foot-lh: 16px;
+  --lr-slide-dense-step: 20px;
+
+  /* Stage slide, 1600 × 900. Values from licensr-brand-examples/slide.html */
+  --lr-slide-stage-side: 96px;
+  --lr-slide-stage-col: 88px;
+  --lr-slide-stage-gutter: 32px;
+  --lr-slide-stage-top: 64px;
+  --lr-slide-stage-title: 72px;
+  --lr-slide-stage-title-lh: 1.03;
+  --lr-slide-stage-body: 37px;
+  --lr-slide-stage-body-lh: 1.32;
+  --lr-slide-stage-foot: 30px;
+  --lr-slide-stage-foot-lh: 38px;
+  --lr-slide-stage-step: 24px;
+}
