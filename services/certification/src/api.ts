@@ -30,7 +30,8 @@ import {
   type Results,
 } from './schemas.js';
 import { eq, verifyChain, type ChainLinks } from './verify.js';
-import { assessmentProgramme } from './assessment-programmes.js';
+import { assessmentProgramme, ax1AgentProgramme } from './assessment-programmes.js';
+import { ax1CertificateTermSeconds, mountAx1Assessment, type Ax1Assessment } from './ax1-assessment.js';
 import { holderConsentSigner } from './consent.js';
 import {
   easGraphqlIndexer, easIssuerIndexer, easMasterCertificateIndexer, easTransactionLookup, IndexerError,
@@ -141,6 +142,7 @@ export interface AppDeps {
   ens?: EnsNames;
   agentRegistry?: AgentRegistry;
   certificateTransaction?: (uid: string) => Promise<string | null>;
+  ax1Assessment?: Ax1Assessment;
 }
 
 export function createApp({
@@ -156,6 +158,7 @@ export function createApp({
   ens,
   agentRegistry,
   certificateTransaction = easTransactionLookup(),
+  ax1Assessment,
 }: AppDeps) {
   const app = new Hono();
   const uids = config.schemaUids;
@@ -1075,6 +1078,25 @@ export function createApp({
         };
       }),
     });
+  });
+
+  if (ax1Assessment && agentRegistry) mountAx1Assessment(app, {
+    assessment: ax1Assessment, registry: agentRegistry, store: manifestStores.private, publicUrl, now: () => Number(now()),
+    async checkMaster(reserveSeconds = 0) {
+      const master = await load(ax1Assessment.masterUid, [uids.master], 'master certificate');
+      const accreditation = await load(master.refUID, [uids.accreditation], 'accreditation');
+      checkParents({ accreditation, master }, ax1Assessment.issuer);
+      if (assessmentProgramme(decodeMaster(master.data)) !== ax1AgentProgramme)
+        throw new ApiError(503, 'assessment_unavailable', 'The Master Certificate does not authorize this agent programme.');
+      const requiredUntil = now() + BigInt(ax1CertificateTermSeconds + reserveSeconds);
+      if ([master, accreditation].some(record => record.expirationTime > 0n && record.expirationTime < requiredUntil))
+        throw new ApiError(503, 'assessment_unavailable', 'The Master Certificate or accreditation expires too soon for a 30-day certificate.');
+      return accreditation.uid;
+    },
+    async checkManifest(value) {
+      checkManifest(value, await getProfile(ax1Assessment.masterUid));
+      return value as Manifest;
+    },
   });
 
   return app;

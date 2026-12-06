@@ -71,7 +71,7 @@ export function CopyProgrammePrompt({ programme }: { programme: Programme }) {
 }
 
 export function ProgrammePrompt({ programme }: { programme: Programme }) {
-  return <details className="programme-prompt">
+  return <details className="programme-prompt" id="agent-prompt">
     <summary>Show prompt</summary>
     <pre>{programmePrompt(programme)}</pre>
   </details>;

@@ -66,16 +66,16 @@ export default function ProgrammesPage() {
               <p>{item.summary}</p>
               <div className="programme-price">
                 <strong>{price ?? "Contact for pricing"}</strong>
-                {price && <p className="programme-muted">One-time assessment fee</p>}
+                {price && <p className="programme-muted">{item.agentAssessment ? "Paid to AX1 for one verdict" : "One-time assessment fee"}</p>}
               </div>
               <p className="programme-muted">Revocable Agent Certificate</p>
               <div className="programme-card-actions">
                 <Link className="programme-button" href={programmePath(item.id, item.versionId)} aria-label={`View details for ${item.name}`}>
                   View details
                 </Link>
-                <a className="programme-button programme-apply" href={application.href} aria-label={`${application.label} for ${item.name}`}>
+                {!item.agentAssessment && <a className="programme-button programme-apply" href={application.href} aria-label={`${application.label} for ${item.name}`}>
                   {application.label}
-                </a>
+                </a>}
                 <CopyProgrammePrompt programme={item} />
               </div>
             </article>;

@@ -66,14 +66,14 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
           <h1>{programme.name}<span className="period" aria-hidden="true">.</span></h1>
           <p className="programme-muted">Issuer: {programmeIssuer(programme)} · {programmeCategory(programme)}</p>
           <div className="programme-detail-actions">
-            <a className="programme-button programme-primary" href={application.href}>{application.label} →</a>
+            {!programme.agentAssessment && <a className="programme-button programme-primary" href={application.href}>{application.label} →</a>}
             <CopyProgrammePrompt programme={programme} />
             <a className="programme-button" href={sampleUrl} target="_blank" rel="noopener">Sample certificate ↗</a>
           </div>
         </div>
         <dl className="programme-facts">
           <div>
-            <dt className="programme-label">{price ? "One-time fee" : "Assessment fee"}</dt>
+            <dt className="programme-label">{programme.agentAssessment ? "AX1 verdict" : price ? "One-time fee" : "Assessment fee"}</dt>
             <dd><strong>{price ?? "Contact for pricing"}</strong></dd>
           </div>
           {programme.assessmentVersion && <div>
@@ -102,8 +102,12 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
         </section>
         <section>
           <h2>Conditions</h2>
-          {price && <p>The assessment fee is {price} per agent assessment.</p>}
-          <p>{programme.acceptsApplications ? "Apply for this version in Studio." : "Contact Licensr about an assessment."}</p>
+          {programme.agentAssessment
+            ? <p>Copy the prompt for your agent. It needs a Base wallet and {price} for one AX1 verdict.</p>
+            : <>
+              {price && <p>The assessment fee is {price} per agent assessment.</p>}
+              <p>{programme.acceptsApplications ? "Apply for this version in Studio." : "Contact Licensr about an assessment."}</p>
+            </>}
           {programme.requirements && <p>{programme.requirements}</p>}
           {programme.status === "accredited" && programme.accreditationUid &&
             <p><a href={accreditationUrl(programme.accreditationUid)} target="_blank" rel="noopener">View accreditation on EAS ↗</a></p>}
@@ -115,7 +119,7 @@ export function ProgrammeDetail({ id, versionId, sampleUrl }: { id: string; vers
         <section>
           <h2>Validity and revocation</h2>
           <dl className="programme-validity">
-            <div><dt>Term.</dt> <dd>The issuer sets an expiry at issuance or leaves it open-ended.</dd></div>
+            <div><dt>Term.</dt> <dd>{programme.agentAssessment ? `${programme.agentAssessment.certificateTermDays} days from issuance.` : "The issuer sets an expiry at issuance or leaves it open-ended."}</dd></div>
             <div><dt>Chain.</dt> <dd>Verification fails if the Agent Certificate, its Master Certificate or the issuer’s accreditation expires or is revoked.</dd></div>
             <div><dt>Revocation.</dt> <dd>The issuer can revoke the Agent Certificate. Licensr can revoke the issuer’s accreditation.</dd></div>
             <div><dt>Version changes.</dt> <dd>A change to the agent version covered by the manifest requires a new assessment and certificate.</dd></div>

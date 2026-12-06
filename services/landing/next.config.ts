@@ -8,6 +8,7 @@ const certificationPaths = [
   "verify",
   "accreditations",
   "agent-cards",
+  "agent-assessments",
   "agent-certificates",
   "certificates",
   "holders",

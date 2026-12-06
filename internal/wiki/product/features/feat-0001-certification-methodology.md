@@ -72,4 +72,6 @@ related_ids: ["FEAT-0002"]
 [Источник Verify](https://licensr.evallens.io/names/ax1.licensr.eth/issuer) ·
 [Контракт каталога](../../../../services/landing/README.md#issuer-studio)
 
+Локальная версия 1.1 добавляет публичный запуск для агента через промпт с карточки программы. Licensr подтверждает или выпускает ERC-8004, проверяет один результат AX1 с оплатой 0,02 USDC на Base и выдаёт сертификат на 30 дней через подпись эмитента. Критерии версии 1.0 сохраняются за её Master Certificate. [Публичный сценарий AX1](../../architecture/contracts/certification-api.md#публичная-аттестация-агента-ax1).
+
 Not decided: [authoring-format] Какой формат авторинга и минимальный набор полей нужны для первого выпуска?

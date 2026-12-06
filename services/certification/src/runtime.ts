@@ -10,6 +10,7 @@ import { createEnsNames } from './ens.js';
 import { createAgentRegistry } from './erc8004.js';
 import { createReceiptService } from './receipt-service.js';
 import { blobEpochPublisher } from './receipt-store.js';
+import { loadAx1Assessment } from './ax1-assessment-runtime.js';
 
 export function createCertificationApp(env: NodeJS.ProcessEnv): Hono {
   const config = loadConfig(env);
@@ -36,6 +37,8 @@ export function createCertificationApp(env: NodeJS.ProcessEnv): Hono {
   const app: Hono = createApp({
     config, chain, ens, agentRegistry: createAgentRegistry(config), manifestStores, receipts,
     cronSecret: env.CRON_SECRET,
+    ax1Assessment: PRIVATE_MANIFEST_READ_WRITE_TOKEN && BLOB_READ_WRITE_TOKEN
+      ? loadAx1Assessment(env, config, chain) : undefined,
   });
 
   // Demo stand (/stand) — only when its demo keys are configured.
