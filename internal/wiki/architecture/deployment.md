@@ -228,7 +228,7 @@ Cron проверены при выпуске [REL-0001](../releases/rel-0001-ma
 Маршруты квитанций включаются, когда заданы `SCHEMA_UID_RECEIPT_BATCH`,
 `PRIVATE_MANIFEST_READ_WRITE_TOKEN` и `BLOB_READ_WRITE_TOKEN`; для суточных Stats нужны
 ещё `SCHEMA_UID_CERTIFICATE_STATS` и `SCHEMA_UID_ISSUER_STATS`. Cron-вызовы требуют
-`CRON_SECRET`. [`vercel.json`](../../../services/certification/vercel.json) задаёт:
+`CRON_SECRET`. [`vercel.json` основного Vercel-проекта](../../../services/landing/vercel.json) задаёт:
 
 | Маршрут | Расписание (UTC) |
 |---|---|
