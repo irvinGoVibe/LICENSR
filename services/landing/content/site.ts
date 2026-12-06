@@ -272,6 +272,7 @@ export const primaryNav: NavGroup[] = [
     links: [
       { label: 'How it works', href: '/how-it-works' },
       { label: 'Methodology', href: '/methodology' },
+      { label: 'Catalog', href: '/methodologies' },
       { label: 'Proof', href: '/proof' },
       { ...headerCta, label: 'Verify' },
     ],

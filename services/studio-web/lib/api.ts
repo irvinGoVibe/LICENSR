@@ -8,6 +8,8 @@ export type ProjectTemplate = "x402" | "bloxchain";
 export type Step = "overview" | "sources" | "requirements" | "scenarios" | "run" | "verified_package" | "submitted";
 export const STEPS: Step[] = ["overview", "sources", "requirements", "scenarios", "run", "verified_package", "submitted"];
 
+export interface Listing { published: boolean; priceMicros: number | null; summary: string | null; publishedAt: string | null; updatedAt: string | null; status: "in_review" | "accredited" | null; publicUrl: string | null }
+
 export interface Session { address: string; admin: boolean; expiresAt: string }
 export interface Profile { name: string; contact: string; expertise: string; experience: string; links: string[] }
 export type AppStatus = "draft" | "submitted" | "needs_info" | "approved" | "rejected";
@@ -103,6 +105,11 @@ export const api = {
   createProject: (name: string, template: ProjectTemplate = "x402") => call<Project>("POST", "/studio/projects", { name, template }),
   project: (id: string) => call<Project>("GET", P(id)),
 
+  listing: (id: string) => call<Listing>("GET", P(id) + "/listing"),
+  saveListing: (id: string, priceMicros: number, summary: string) => call<Listing>("PUT", P(id) + "/listing", { priceMicros, summary }),
+  publishListing: (id: string) => call<Listing>("POST", P(id) + "/listing/publish", {}),
+  unpublishListing: (id: string) => call<Listing>("POST", P(id) + "/listing/unpublish", {}),
+
   methodology: (id: string) => call<Methodology>("GET", P(id) + "/methodology"),
   revisions: (id: string) => call<RevisionMeta[]>("GET", P(id) + "/methodology/versions"),
   methodologyDiff: (id: string, from: number, to: number) => call<DiffChunk[]>("GET", `${P(id)}/methodology/diff?from=${from}&to=${to}`),
@@ -148,6 +155,22 @@ export const api = {
 
 export const usdc = (micros: number) => String(micros / 1_000_000);
 export const toMicros = (usdcValue: number) => Math.round(usdcValue * 1_000_000);
+/** Listing price limits from the API contract: 1 micro to 1000 USDC. The Studio accepts cents only. */
+export const LISTING_MAX_MICROS = 1_000_000_000;
+export const LISTING_SUMMARY_MAX = 280;
+/** "10", "12.5", "12,50" → micros without floating point. Signs, spaces inside the number or more than two decimals give null, never another number. */
+export function parseUsdcMicros(input: string): number | null {
+  const m = input.trim().match(/^(\d+)(?:[.,](\d{1,2}))?$/);
+  if (!m || m[1].length > 7) return null;
+  return Number(m[1]) * 1_000_000 + Number((m[2] ?? "").padEnd(2, "0")) * 10_000;
+}
+/** 10000000 → "10.00"; amounts finer than a cent keep their digits instead of being rounded away. */
+export function usdcAmount(micros: number): string {
+  const whole = Math.floor(micros / 1_000_000);
+  const frac = String(micros % 1_000_000).padStart(6, "0");
+  return `${whole}.${micros % 10_000 === 0 ? frac.slice(0, 2) : frac.replace(/0+$/, "")}`;
+}
+export const formatUsdc = (micros: number) => `${usdcAmount(micros)} USDC`;
 export const shortHex = (h?: string | null, a = 6, b = 4) => (h ? `${h.slice(0, a)}…${h.slice(-b)}` : "");
 
 export const STEP_LABEL: Record<Step, string> = {
@@ -202,6 +225,8 @@ export function errorText(e: unknown): string {
     return "Нет связи с сервером Licensr. Повторите через минуту.";
   }
   const known: Record<string, string> = {
+    listing_not_ready: "Опубликовать можно после подачи пакета в Licensr.",
+    listing_incomplete: "Укажите цену и короткое описание.",
     stale_revision: "Черновик изменился, пока вы смотрели. Обновил данные, повторите действие.",
     sensitive_confirmation_required: "Правка задевает порог, критичность или вычет: подтвердите эти поля.",
     package_gate_closed: "Пакет пока не собрать: сначала нужна полностью совпавшая матрица на текущей редакции.",

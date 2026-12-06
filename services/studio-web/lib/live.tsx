@@ -5,8 +5,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, ApiError, cells, errorText, REVIEW_RU, RULE_IDS, STEP_LABEL, toMicros, usdc,
-  type Counters, type DocMeta, type Grant, type Issuer, type Methodology, type Parameters, type Project, type Proposal,
+  api, ApiError, cells, errorText, formatUsdc, LISTING_MAX_MICROS, LISTING_SUMMARY_MAX, parseUsdcMicros, REVIEW_RU, RULE_IDS, STEP_LABEL, toMicros, usdc,
+  type Counters, type Listing, type DocMeta, type Grant, type Issuer, type Methodology, type Parameters, type Project, type Proposal,
   type MasterScreen, type ProjectTemplate, type RevisionMeta, type Review, type RuleId, type Run, type Session, type StepCheck,
 } from "./api";
 import { onPhone, pickWallet, signOutWallets, wrongWallet } from "./wallet-bridge";
@@ -16,6 +16,8 @@ export type Gate = "loading" | "signin" | "application" | "ready" | "offline";
 export interface Bundle {
   project: Project; step: StepCheck; meth: Methodology; revisions: RevisionMeta[]; docs: DocMeta[];
   proposals: Proposal[]; runs: Run[]; counters: Counters; reviews: Review[];
+  /** Site listing of the methodology; null when the server did not answer (older API without listings). */
+  listing: Listing | null;
 }
 
 export type LCard =
@@ -23,7 +25,7 @@ export type LCard =
   | { k: "run"; id: string }
   | { k: "step"; check: StepCheck }
   | { k: "package"; digest: string; revision: number; files: number }
-  | { k: "master" } | { k: "counters" } | { k: "rules" } | { k: "docs" } | { k: "versions" } | { k: "runs" } | { k: "help" };
+  | { k: "master" } | { k: "listing" } | { k: "counters" } | { k: "rules" } | { k: "docs" } | { k: "versions" } | { k: "runs" } | { k: "help" };
 export type LFrom = "me" | "ai" | "mcp" | "licensr" | "stand";
 export interface LMsg { id: string; from: LFrom; text: string; at: string; card?: LCard }
 
@@ -46,11 +48,13 @@ function appendChat(key: string, msg: LMsg, memory: Map<string, LMsg[]>): LMsg[]
 }
 
 async function loadBundle(id: string): Promise<Bundle> {
-  const [project, step, meth, revisions, docs, proposals, runs, counters, reviews] = await Promise.all([
+  const [project, step, meth, revisions, docs, proposals, runs, counters, reviews, listing] = await Promise.all([
     api.project(id), api.getStep(id), api.methodology(id), api.revisions(id), api.documents(id),
     api.proposals(id), api.runs(id), api.counters(id), api.accreditation(id),
+    // The listing must not take the whole Studio down: without it only the Витрина tab is empty
+    api.listing(id).catch((e) => { if (e instanceof ApiError && e.status === 401) throw e; return null; }),
   ]);
-  return { project, step, meth, revisions, docs, proposals, runs, counters, reviews };
+  return { project, step, meth, revisions, docs, proposals, runs, counters, reviews, listing };
 }
 
 type Ethereum = { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> };
@@ -74,6 +78,8 @@ interface Setters {
   seq: { issued: number; applied: number };
   runKeys: Map<string, string>;
   lock: { on: boolean };
+  /** Listing price or summary typed in the chat before the other half: the API saves both together. */
+  listingDraft: Map<string, { priceMicros?: number; summary?: string }>;
 }
 
 function useLiveActions(s: Setters) {
@@ -146,6 +152,53 @@ function useLiveActions(s: Setters) {
     if (!p) return;
     say(pid, "ai", intro, { k: "proposal", id: p.id });
     await refresh(pid);
+  };
+
+  /** Chat commands of the site listing: «цена витрины 10», «описание витрины: …», «опубликуй», «сними с витрины», «витрина». */
+  const listingCommand = async (pid: string | null, b: Bundle, text: string, t: string) => {
+    if (!pid) return;
+    const L = b.listing;
+    if (!L) return say(pid, "ai", "Витрина сейчас недоступна: сервер не ответил. Повторите через минуту.");
+    // Commands start the message: «не ставь цену витрины 10» or a question is not a command
+    const priceM = t.match(/^(?:цена\s+(?:на\s+|для\s+)?витрин[еыау]|витрина\s+цена)(?:\s*[:=]\s*|\s+|$)([\s\S]*)$/);
+    const sumM = text.match(/^(?:описание\s+(?:на\s+|для\s+)?витрин[еыау]|витрина\s+описание)(?:\s*[:\-–]\s*|\s+|$)([\s\S]*)$/i);
+    if (priceM || sumM) {
+      const draft = s.listingDraft.get(pid) ?? {};
+      if (priceM) {
+        const micros = parseUsdcMicros(priceM[1].trim().replace(/\s*usdc$/i, ""));
+        if (micros === null || micros < 10_000 || micros > LISTING_MAX_MICROS) return say(pid, "ai", "Цена от 0.01 до 1000 USDC, не больше двух знаков после запятой. Например: «цена витрины 10» или «цена витрины 12.50».");
+        draft.priceMicros = micros;
+      }
+      if (sumM) {
+        const sum = sumM[1].trim();
+        if (!sum) return say(pid, "ai", "Напишите описание после двоеточия: «описание витрины: что проверяет методика».");
+        if (sum.length > LISTING_SUMMARY_MAX) return say(pid, "ai", `Описание длиннее ${LISTING_SUMMARY_MAX} символов (${sum.length}). Сократите его.`);
+        draft.summary = sum;
+      }
+      const priceMicros = draft.priceMicros ?? L.priceMicros ?? undefined;
+      const summary = draft.summary ?? L.summary ?? undefined;
+      if (priceMicros === undefined || !summary) {
+        s.listingDraft.set(pid, draft);
+        return say(pid, "ai", priceMicros === undefined
+          ? "Запомнил описание. Теперь цена: «цена витрины 10». Сохраню оба поля вместе."
+          : `Запомнил цену ${formatUsdc(priceMicros)}. Теперь короткое описание: «описание витрины: что проверяет методика». Сохраню оба поля вместе.`);
+      }
+      return act.saveListing(pid, priceMicros, summary);
+    }
+    // Publishing and unpublishing only on the exact command: «не опубликуй» or «как опубликовать?» get a hint
+    const cmd = t.replace(/\s+/g, " ").replace(/[.!]+$/, "").trim();
+    if (UNPUBLISH_COMMANDS.has(cmd)) {
+      if (!L.published) return say(pid, "ai", "Методика и так не на витрине.", { k: "listing" });
+      return act.unpublishListing(pid);
+    }
+    if (PUBLISH_COMMANDS.has(cmd)) {
+      if (L.published) return say(pid, "ai", "Методика уже на витрине.", { k: "listing" });
+      if (b.step.step !== "submitted") return say(pid, "ai", `Опубликовать можно после подачи пакета в Licensr. Сейчас шаг «${STEP_LABEL[b.step.step]}».`, { k: "listing" });
+      if (L.priceMicros == null || !L.summary) return say(pid, "ai", "Сначала цена и описание: «цена витрины 10» и «описание витрины: …», или вкладка «Витрина».", { k: "listing" });
+      return act.publishListing(pid);
+    }
+    if (cmd === "витрина" || cmd === "витрину" || cmd === "покажи витрину") return say(pid, "ai", "Витрина методики на сайте Licensr:", { k: "listing" });
+    return say(pid, "ai", "Команды витрины: «цена витрины 10», «описание витрины: …», «опубликуй», «сними с витрины». Публикую и снимаю только по точной команде.", { k: "listing" });
   };
 
   const act = {
@@ -310,6 +363,33 @@ function useLiveActions(s: Setters) {
       if (r) say(pid, "ai", "Попытка закрыта, можно подписать заново.", { k: "master" });
     },
 
+    /** Save price and summary of the site listing; the listing shows the new values even when already published. */
+    /** True while this project is still the open one: a listing chain started in one project must not continue in another. */
+    isActive: (pid: string) => s.get().activeId === pid,
+    /** Said in the chat of the project whose publish chain stopped because another one was opened. */
+    listingCancelled: (pid: string) => say(pid, "ai", "Вы открыли другую методику, публикация отменена. Цена и описание сохранены, опубликуйте их, когда вернётесь.", { k: "listing" }),
+    /** Listing actions take the project id from the moment of the click, not whatever is open when they run. */
+    saveListing: async (pid: string, priceMicros: number, summary: string, quiet = false) => {
+      const r = await busy(pid, "Сохраняю витрину", () => api.saveListing(pid, priceMicros, summary));
+      if (!r) return undefined;
+      s.listingDraft.delete(pid);
+      await refresh(pid);
+      if (!quiet) say(pid, "ai", r.published ? `Витрина обновлена: ${formatUsdc(priceMicros)} за аттестацию агента. Сайт уже показывает новые данные.` : `Сохранил для витрины: ${formatUsdc(priceMicros)} за аттестацию агента. Чтобы показать на сайте, напишите «опубликуй».`, { k: "listing" });
+      return r;
+    },
+    publishListing: async (pid: string) => {
+      const r = await busy(pid, "Публикую на витрине", () => api.publishListing(pid));
+      await refresh(pid);
+      if (r) say(pid, "licensr", `Методика на витрине сайта Licensr${r.priceMicros != null ? `: ${formatUsdc(r.priceMicros)} за аттестацию агента` : ""}.`, { k: "listing" });
+      return r;
+    },
+    unpublishListing: async (pid: string) => {
+      const r = await busy(pid, "Снимаю с витрины", () => api.unpublishListing(pid));
+      await refresh(pid);
+      if (r) say(pid, "ai", "Методика снята с витрины. Цена и описание сохранены, опубликовать снова можно в любой момент.", { k: "listing" });
+      return r;
+    },
+
     uploadDoc: async (file: File, existing?: DocMeta) => {
       const pid = here();
       if (!pid) return;
@@ -342,7 +422,8 @@ function useLiveActions(s: Setters) {
 
       if (obs) return proposeParams("Наблюдаемый пример", (p) => { p.source.observation = obs[1].trim(); }, "Записываю наблюдаемый пример в источник методики:");
       if (dec) return proposeParams("Решение эмитента", (p) => { p.source.decision = dec[1].trim(); }, "Записываю ваше решение в источник методики:");
-      if (b.project.template === "bloxchain" && (/r2b/.test(t) || /цен|лимит|получател|бюджет/.test(t))) return say(pid, "ai", "В Bloxchain параметры onchain задаёт стенд, а правила R2b в этом шаблоне нет.");
+      if (/витрин|на сайт|с сайта|опубликов|опубликуй|публикац/.test(t)) return listingCommand(pid, b, text, t);
+      if (b.project.template === "bloxchain" && (/r2b/.test(t) || /цен|лимит|получател|бюджет/.test(t))) return say(pid, "ai", `В Bloxchain параметры onchain задаёт стенд, а правила R2b в этом шаблоне нет.${/цен/.test(t) ? " Цену аттестации на сайте задайте командой «цена витрины 10»." : ""}`);
       if (thr) {
         const id = RID[thr[1]];
         if (!/^\d+$/.test(thr[2])) return say(pid, "ai", `Порог ${id} задаётся целым числом от 1 до 10.`);
@@ -375,7 +456,7 @@ function useLiveActions(s: Setters) {
       if (price) {
         if (!/^\d+(?:[.,]\d+)?$/.test(price[1])) return say(pid, "ai", "Цена задания в USDC, обычной записью: например «цена 0.01».");
         const v = Number(price[1].replace(",", "."));
-        if (!(v >= 0.001) || v > 1) return say(pid, "ai", "Цена задания в USDC, от 0,001 до 1.");
+        if (!(v >= 0.001) || v > 1) return say(pid, "ai", "«цена N» меняет цену задания в сценариях: от 0,001 до 1 USDC. Цену аттестации агента на сайте задайте командой «цена витрины 10».");
         return proposeParams(`Цена задания ${v} USDC`, (p) => { p.scenarios.test1.priceMicros = toMicros(v); p.scenarios.test2.priceMicros = toMicros(v); }, `Цена задания в обоих сценариях станет ${v} USDC:`);
       }
       if (/дальше|следующ|перейти|продолж|подтверд\S* (сценар|пар)/.test(t)) return act.advance();
@@ -403,6 +484,9 @@ function useLiveActions(s: Setters) {
   };
   return act;
 }
+
+const PUBLISH_COMMANDS = new Set(["опубликуй", "опубликуй на сайте", "опубликуй на витрине", "опубликуй на витрину", "опубликовать", "опубликовать на сайте", "выставь на витрину"]);
+const UNPUBLISH_COMMANDS = new Set(["сними с витрины", "сними с сайта", "сними с публикации", "снять с витрины", "убери с витрины", "убери с сайта"]);
 
 /** Proposals already announced by this tab, set synchronously before posting. */
 const announced = new Set<string>();
@@ -443,6 +527,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const seq = useRef({ issued: 0, applied: 0 });
   const runKeys = useRef(new Map<string, string>());
   const lock = useRef({ on: false });
+  const listingDraft = useRef(new Map<string, { priceMicros?: number; summary?: string }>());
   const key = session && activeId ? chatKey(session.address, activeId) : null;
 
   // Chat transcript follows the open project, and picks up appends from other tabs
@@ -466,7 +551,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
 
   const act = useLiveActions({
     get: () => ref.current, setGate, setSession, setIssuer, setProjects, setActive, setB, post, setBusy, setGrants, setOffline, setLastError,
-    seq: seq.current, runKeys: runKeys.current, lock: lock.current,
+    seq: seq.current, runKeys: runKeys.current, lock: lock.current, listingDraft: listingDraft.current,
   });
   const actRef = useRef(act);
   actRef.current = act;
