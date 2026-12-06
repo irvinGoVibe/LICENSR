@@ -130,6 +130,19 @@ accreditation returns `in_review` with both UIDs empty. A returned or rejected p
 If an issuer submits a new revision, they must publish it to update the package shown on the site. Public reads use no session and cache for 30 seconds. Both public paths
 allow CORS from any origin and answer `OPTIONS` with 204.
 
+### Transfer a published programme to another issuer
+
+`POST /admin/programmes/:id/transfer` accepts `{ currentVersionId, successorProjectId, successorDigest }` and
+returns `{ programmeId, versionId }`. The authenticated administrator supplies the current public version ID
+to guard against concurrent publication. The approved successor must own a separate project of the same workflow,
+have its listing prepared as a draft, and obtain a valid Base accreditation for its submitted package.
+The operation checks that accreditation and publishes the successor under the existing programme URL.
+It records the administrator and both version IDs in the same transaction.
+
+Earlier version URLs continue to show their original issuer, assessment and certificate records. The previous
+project cannot publish or unpublish the programme after transfer. The successor remains a separate Studio
+project, managed by its own issuer, and signs its Master Certificate under its own accreditation.
+
 ### Accreditation and Master Certificate
 
 | Method and path | Input and response |

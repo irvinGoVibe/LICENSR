@@ -215,6 +215,16 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
       UNIQUE (project_id, package_digest),
       FOREIGN KEY (project_id, package_digest) REFERENCES package(project_id, digest)
     );
+
+    CREATE TABLE IF NOT EXISTS programme_transfer (
+      previous_project_id TEXT PRIMARY KEY REFERENCES project(id),
+      previous_version_id TEXT NOT NULL REFERENCES listing_publication(id),
+      programme_id TEXT NOT NULL REFERENCES project(id),
+      successor_project_id TEXT NOT NULL UNIQUE REFERENCES project(id),
+      successor_version_id TEXT NOT NULL REFERENCES listing_publication(id),
+      decided_by TEXT NOT NULL,
+      transferred_at TEXT NOT NULL
+    );
   `);
   addColumn(db, "change_proposal", "grant_id", "TEXT");
   // Projects created before templates are x402 projects.

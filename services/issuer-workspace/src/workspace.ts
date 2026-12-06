@@ -94,7 +94,7 @@ type ListingRow = ListingText & {
   priceMicros: number; summary: string; publishedAt: string | null; updatedAt: string; packageDigest: string | null;
 };
 type PublishedListingRow = ListingRow & {
-  id: string; versionId: string; revision: number; name: string; template: Template; issuerAddress: string; issuerName: string | null;
+  id: string; projectId: string; versionId: string; revision: number; name: string; template: Template; issuerAddress: string; issuerName: string | null;
   publishedAt: string; packageDigest: string;
 };
 
@@ -1032,6 +1032,7 @@ export class Workspace {
       SELECT status FROM package_review WHERE project_id = listing.project_id AND digest = submitted.digest
     ) IS ?`;
     this.write(() => {
+      this.requireCurrentProgrammeProject(projectId);
       const result = this.execute(`UPDATE listing SET package_digest = submitted.digest,
           published_at = CASE WHEN package_digest = submitted.digest THEN published_at ELSE ? END, updated_at = ?
         FROM (SELECT digest FROM package WHERE project_id = ? AND digest = ? AND receipt IS NOT NULL) submitted
@@ -1053,21 +1054,78 @@ export class Workspace {
   }
 
   unpublishListing(projectId: string) {
-    this.execute(`UPDATE listing SET package_digest = NULL, published_at = NULL, updated_at = ?
-      WHERE project_id = ? AND published_at IS NOT NULL`, now(), projectId);
+    this.write(() => {
+      this.requireCurrentProgrammeProject(projectId);
+      this.execute(`UPDATE listing SET package_digest = NULL, published_at = NULL, updated_at = ?
+        WHERE project_id = ? AND published_at IS NOT NULL`, now(), projectId);
+    });
+  }
+
+  private requireCurrentProgrammeProject(projectId: string) {
+    if (this.get("SELECT 1 FROM programme_transfer WHERE previous_project_id = ?", projectId)) {
+      conflict("programme_transferred", "This project is part of the published programme history.");
+    }
+  }
+
+  programmeId(projectId: string) {
+    return this.get<{ programmeId: string }>(
+      "SELECT programme_id AS programmeId FROM programme_transfer WHERE successor_project_id = ?", projectId,
+    )?.programmeId ?? projectId;
+  }
+
+  transferProgramme(programmeId: string, previousVersionId: string, successorProjectId: string,
+    successorDigest: string, accreditationUid: string, adminId: string) {
+    return this.write(() => {
+      const existing = this.get<{ versionId: string }>(`SELECT v.id AS versionId
+        FROM programme_transfer t JOIN listing_publication v ON v.id = t.successor_version_id
+        WHERE t.programme_id = ? AND t.previous_version_id = ? AND t.successor_project_id = ? AND v.package_digest = ?`,
+      programmeId, previousVersionId, successorProjectId, successorDigest);
+      if (existing) return existing;
+
+      const current = this.publishedListings(programmeId)[0];
+      if (!current || current.versionId !== previousVersionId) {
+        conflict("programme_version_changed", "The current published version has changed.");
+      }
+      const successor = this.get<Project>(`SELECT ${projectColumns} FROM project WHERE id = ?`, successorProjectId);
+      if (!successor) missing("Successor project");
+      if (successor.template !== current.template || successor.issuerAddress === current.issuerAddress) {
+        conflict("invalid_successor", "Select a project of the same workflow owned by a different issuer.");
+      }
+      this.requireApproved(successor.issuerAddress);
+      this.requireCurrentProgrammeProject(successorProjectId);
+      if (this.get("SELECT 1 FROM listing_publication WHERE project_id = ?", successorProjectId)) {
+        conflict("successor_already_published", "The successor project already has a public programme history.");
+      }
+      if (!this.get(`SELECT 1 FROM package_review
+        WHERE project_id = ? AND digest = ? AND accreditation_uid = ? AND status = 'accredited' AND revoked_at IS NULL`,
+      successorProjectId, successorDigest, accreditationUid)) {
+        conflict("accreditation_required", "The successor accreditation has changed.");
+      }
+      this.publishListing(successorProjectId, successorDigest, "accredited");
+      const version = this.get<{ versionId: string }>(
+        "SELECT id AS versionId FROM listing_publication WHERE project_id = ? AND package_digest = ?", successorProjectId, successorDigest,
+      )!;
+      this.execute(`INSERT INTO programme_transfer (previous_project_id, previous_version_id, programme_id,
+        successor_project_id, successor_version_id, decided_by, transferred_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      current.projectId, previousVersionId, programmeId, successorProjectId, version.versionId, adminId, now());
+      return version;
+    });
   }
 
   publishedListings(projectId?: string, versionId?: string) {
-    return this.all<PublishedListingRow>(`SELECT p.id, v.id AS versionId, k.revision, v.title AS name,
+    return this.all<PublishedListingRow>(`SELECT COALESCE(incoming.programme_id, p.id) AS id, p.id AS projectId,
+        v.id AS versionId, k.revision, v.title AS name,
         v.title AS publicTitle, p.template, p.issuer_address AS issuerAddress, v.issuer_name AS issuerName,
         v.price_micros AS priceMicros, v.summary, v.purpose, v.requirements,
         v.published_at AS publishedAt, v.updated_at AS updatedAt, v.package_digest AS packageDigest
       FROM listing l JOIN project p ON p.id = l.project_id
       JOIN listing_publication v ON v.project_id = l.project_id
       JOIN package k ON k.project_id = v.project_id AND k.digest = v.package_digest
+      LEFT JOIN programme_transfer incoming ON incoming.successor_project_id = p.id
+      LEFT JOIN programme_transfer outgoing ON outgoing.previous_project_id = p.id
       WHERE l.published_at IS NOT NULL
-        AND ${versionId === undefined ? "v.package_digest = l.package_digest" : "v.id = ?"}
-        ${projectId === undefined ? "" : "AND p.id = ?"}
+        AND ${versionId === undefined ? "outgoing.previous_project_id IS NULL AND v.package_digest = l.package_digest" : "v.id = ?"}
+        ${projectId === undefined ? "" : "AND COALESCE(incoming.programme_id, p.id) = ?"}
       ORDER BY l.published_at DESC, p.id`,
     ...(versionId === undefined ? [] : [versionId]), ...(projectId === undefined ? [] : [projectId]));
   }
