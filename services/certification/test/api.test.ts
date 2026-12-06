@@ -1183,7 +1183,8 @@ describe('STORY-0004 ENS names on issuance', () => {
     expect(body.ens).toEqual({ issuerName: 'evallens.licensr.eth', name: 'relay-bot.licensr.eth', txHashes: [h('1'), h('2')], error: null });
     expect(records.get('evallens.licensr.eth')).toEqual({ address: issuer.address, texts: { [ensKeys.accreditation]: accUid } });
     expect(records.get('relay-bot.licensr.eth')).toEqual({
-      address: holder.address, texts: { [ensKeys.certificate]: body.uid, [ensKeys.issuer]: 'evallens.licensr.eth' },
+      address: holder.address,
+      texts: { [ensKeys.certificate]: body.uid, [ensKeys.issuer]: 'evallens.licensr.eth', [ensKeys.agentId]: formatAgentId(1n) },
     });
   });
 
@@ -1195,6 +1196,15 @@ describe('STORY-0004 ENS names on issuance', () => {
     const res = await post('/agent-certificates', { ...(await signAgent(await ctx(issuer), f)), ...(await consent(f)), issuerName: 'evallens' });
     const body = await res.json();
     expect(body.ens).toMatchObject({ issuerName: 'evallens.licensr.eth', name: 'relay-bot.licensr.eth', txHashes: [h('1')], error: null });
+  });
+
+  it('[spec:STORY-0004/ac-agent-name-reserved] issues the certificate without a reserved agent name', async () => {
+    registry.cards.get(1n)!.uri = `data:application/json,${encodeURIComponent(JSON.stringify({ name: 'ChatGPT' }))}`;
+
+    const { body } = await issueNamed('EvalLens');
+    expect((await verify(body.uid)).status).toBe('valid');
+    expect(body.ens).toEqual({ issuerName: 'evallens.licensr.eth', name: null, txHashes: [h('1')], error: 'This ENS name is reserved' });
+    expect(records.has('chatgpt.licensr.eth')).toBe(false);
   });
 
   it('[spec:STORY-0004/ac-name-skipped] issues without names when a label is taken or absent', async () => {

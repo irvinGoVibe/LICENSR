@@ -317,6 +317,24 @@ describe('Licensr EAS and ERC-8004 writes on Base mainnet', () => {
     await expect(registry.certify(1n, h('a1'), 'https://licensr.example/verify')).rejects.toBeInstanceOf(ChainError);
     expect(node.methods).not.toContain('eth_sendRawTransaction');
   });
+
+  it('looks up historical ERC-8004 certification only from the trusted Licensr address', async () => {
+    const registry = createAgentRegistry({ rpcUrl: RPC_URL });
+    const reputation = new Interface(REPUTATION_ABI);
+    const uid = h('a1');
+    const matchingCall = reputation.encodeFunctionData('readAllFeedback', [42n, [licensr.address], 'certification', uid, true]);
+    const empty = reputation.encodeFunctionResult('readAllFeedback', [[], [], [], [], [], [], []]);
+    node.call = (to, data) => {
+      if (getAddress(to) !== getAddress(REPUTATION_REGISTRY)) return null;
+      if (data !== matchingCall) return empty;
+      return reputation.encodeFunctionResult('readAllFeedback', [[licensr.address], [1n], [100n], [0], ['certification'], [uid], [true]]);
+    };
+
+    await expect(registry.hasCertification(42n, uid, licensr.address)).resolves.toBe(true);
+    await expect(registry.hasCertification(43n, uid, licensr.address)).resolves.toBe(false);
+    await expect(registry.hasCertification(42n, uid, ZeroAddress)).resolves.toBe(false);
+    expect(node.sent).toHaveLength(0);
+  });
 });
 
 describe('issuer CLI signs EAS delegations for Base mainnet only', () => {

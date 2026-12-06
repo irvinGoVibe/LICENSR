@@ -2,7 +2,9 @@ import { beforeEach, expect, it } from 'vitest';
 import { createApp } from '../src/api.js';
 import { assessmentProgramme } from '../src/assessment-programmes.js';
 import { EnsNameTaken, EnsUnavailable, ensKeys, type EnsNames, type NameRecords } from '../src/ens.js';
+import { formatAgentId } from '../src/erc8004.js';
 import { encodeAccreditation, encodeAgent, encodeMaster } from '../src/schemas.js';
+import { FakeAgentRegistry } from './fake-agent-registry.js';
 import { FakeChain, ZERO_BYTES32 } from './fake-chain.js';
 import { fakeStores } from './fake-store.js';
 
@@ -49,6 +51,10 @@ beforeEach(() => {
       records.set(target, value);
       return txHash;
     },
+    unlink: async (target) => {
+      records.delete(target);
+      return uid('8');
+    },
   };
   app = createApp({ config, chain, ens, now: () => chain.now,
     manifestStores: fakeStores(), certificateTransaction: async () => txHash,
@@ -78,6 +84,37 @@ it('publishes the normalized name for a valid agent and verifies it against both
     chain: { agent: { uid: certificateUid, issuedAt: Number(chain.now), txHash } },
   });
   expect(await (await get('?scope=other')).json()).toMatchObject({ status: 'out_of_scope' });
+});
+
+it('[spec:STORY-0004/ac-agent-name-reserved] refuses a reserved label case-insensitively on manual issuance', async () => {
+  const response = await issue({ label: 'ApPlE' });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: { code: 'name_reserved' } });
+  expect(records.has('apple.' + parent)).toBe(false);
+  expect((await issue({ label: 'apple-tools' })).status).toBe(201);
+});
+
+it('[spec:STORY-0004/ac-agent-rename-ok] preserves certificate verification after renaming a manually issued name', async () => {
+  const agentId = formatAgentId(42n);
+  chain.store.get(certificateUid)!.data = encodeAgent({ agentId, codeDigest: uid('3'), reportHash: uid('4'), results: '{"quality":8}' });
+  const agentRegistry = new FakeAgentRegistry(licensr);
+  agentRegistry.cards.set(42n, { owner: holder, uri: '' });
+  app = createApp({ config, chain, ens, agentRegistry, now: () => chain.now, manifestStores: fakeStores() });
+
+  expect((await issue()).status).toBe(201);
+  expect(records.get(name)?.texts[ensKeys.agentId]).toBe(agentId);
+  expect(await (await get()).json()).toMatchObject({ status: 'valid', agent: { agentId } });
+  const newName = 'renamed.' + parent;
+  const renamed = await app.request('/agents/42/name', {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${config.adminToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: newName, previousName: name }),
+  });
+  expect(renamed.status).toBe(200);
+  expect((await get()).status).toBe(404);
+  expect(await (await app.request(`/names/${newName}/verify`)).json()).toMatchObject({
+    status: 'valid', name: newName, agent: { agentId }, chain: { agent: { uid: certificateUid } },
+  });
 });
 
 it('does not modify ENS records when an already named certificate is revoked in EAS', async () => {

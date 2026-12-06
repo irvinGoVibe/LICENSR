@@ -48,6 +48,7 @@ export interface AgentRegistry {
   setAgentURI(tokenId: bigint, uri: string): Promise<string>;
   transfer(tokenId: bigint, to: string): Promise<string>;
   certify(tokenId: bigint, uid: string, verifyUrl: string): Promise<string>;
+  hasCertification(tokenId: bigint, uid: string, licensrAddress: string): Promise<boolean>;
   revokeCertification(tokenId: bigint, uid: string): Promise<string | null>;
 }
 
@@ -206,6 +207,13 @@ export function createAgentRegistry({ rpcUrl, licensrPrivateKey }: { rpcUrl: str
     certify: (tokenId, uid, verifyUrl) => registryCall(async () => (
       await confirm(await reputation.giveFeedback(tokenId, 100, 0, CERTIFICATION_TAG, uid, '', verifyUrl, ZeroHash))
     ).hash),
+    hasCertification: (tokenId, uid, licensrAddress) => registryCall(async () => {
+      // Revoking a certification changes its status, but preserves the historical UID-to-token link.
+      const { feedbackIndexes } = await reputation.readAllFeedback(
+        tokenId, [getAddress(licensrAddress.toLowerCase())], CERTIFICATION_TAG, uid, true,
+      );
+      return feedbackIndexes.length > 0;
+    }),
     revokeCertification: (tokenId, uid) => registryCall(async () => {
       const { feedbackIndexes } = await reputation.readAllFeedback(tokenId, [signerAddress()], CERTIFICATION_TAG, uid, false);
       let txHash: string | null = null;
