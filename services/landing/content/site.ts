@@ -150,7 +150,7 @@ export const pages: PageEntry[] = [
     route: '/pricing',
     title: 'Pricing | Licensr',
     description:
-      'Services verify certificates for free. The model for agent teams and issuers is proposed, and payment terms are not decided yet.',
+      'Certificate verification is free for services. Agent teams pay for assessments, and issuers earn a fee for each certificate they sign.',
     status: 'later',
     schemaType: 'WebPage',
     stub: {
