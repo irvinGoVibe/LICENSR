@@ -72,7 +72,7 @@ Licensr видит агента только на стенде, а реальн�
 
 ### Счётчик предъявлений на главной
 
-- **[homepage-presentations]** В блоке **On-chain activity** счётчик **Presentations**
+- **[homepage-presentations]** В блоке **On-chain activity** счётчик **Checked**
   показывает суммарное число предъявлений из подтверждённых
   пакетов на Base по [контракту API](../../architecture/contracts/certification-api.md#get-receiptspresentations--публичный).
   Страница запрашивает значение при открытии. При ошибке запроса счётчик
