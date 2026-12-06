@@ -4,7 +4,7 @@
  * Numbers never live here: take them from ./proof.ts.
  */
 
-import { SERVICE_URL, evalLensLinks, repoLink, contacts } from './proof';
+import { evalLensLinks, repoLink, contacts } from './proof';
 
 export const SITE = {
   name: 'Licensr',
@@ -72,7 +72,7 @@ export const pages: PageEntry[] = [
     route: '/proof',
     title: 'Proof | Licensr',
     description:
-      'Every Licensr claim with its status and a link: EAS schemas and an Agent Certificate on Base mainnet, end-to-end checks, test results.',
+      'Follow an Agent Certificate from its assessment result to the accreditation, signed records and verified manifest on Base.',
     status: 'hackathon',
     copy: 'content/pages/proof.md',
     schemaType: 'CollectionPage',
@@ -142,7 +142,7 @@ export const pages: PageEntry[] = [
       body:
         "Your service decides which issuers and methodologies it trusts, then checks an agent's certificate before granting access. Verification is free for acceptors. Today you can check any certificate by its UID through a public endpoint that walks the chain: the trusted signers, the linked accreditation and its scope, the Master Certificate, expiry, revocation, and the hash of the published manifest.",
       cta: { label: 'See what the check covers', href: '/how-it-works#check' },
-      secondary: { label: 'Open the verify page', href: `${SERVICE_URL}/verify`, external: true },
+      secondary: { label: 'Open the verify page', href: '/verify' },
     },
   },
   {
@@ -262,8 +262,7 @@ export interface NavGroup {
 
 export const headerCta: NavLink = {
   label: 'Verify a certificate',
-  href: `${SERVICE_URL}/verify`,
-  external: true,
+  href: '/verify',
 };
 
 export const primaryNav: NavGroup[] = [

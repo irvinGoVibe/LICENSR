@@ -3,7 +3,6 @@ import { footerContacts, footerNav, headerCta, primaryNav } from "@/content/site
 import { LogoIntroMark } from "./motion/LogoIntroMark";
 import { FooterNavigation } from "./nav/FooterNavigation";
 import { SiteHeader } from "./nav/SiteHeader";
-import { SectionIndex } from "./nav/SectionIndex";
 import { StickySplitGuard } from "./nav/StickySplitGuard";
 
 function Brand({ name }: { name: string }) {
@@ -24,7 +23,6 @@ export function Header() {
         <LogoIntroMark variant="horizontal" />
       </span>
     </SiteHeader>
-    <SectionIndex />
     <StickySplitGuard />
   </>;
 }

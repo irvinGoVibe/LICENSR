@@ -3,8 +3,14 @@ import {pageMetadata} from "@/lib/metadata";
 import Link from "next/link";
 import {Band,Section,Heading,SectionHead,NumberedList,Button,ConcreteBand,Kw} from "@/components";
 import {LockupIntro} from "@/components/LockupIntro";
+import {SectionIndex} from "@/components/nav/SectionIndex";
 import {methodology,methodologyFacts} from "@/content/proof";
 export const metadata=pageMetadata("methodology");
+
+const sectionLinks = [
+ ["scope", "Scope"], ["requirements", "Requirements"], ["stand", "Stand"],
+ ["situations", "Situations"], ["limits", "Limits"], ["cta", "Bring a methodology"],
+] as const;
 
 // The site split section (SITE-RULES §8): heading block on axis 1, everything else on axis 2 (columns 5 to 12 from 1280; stacked below).
 // W24 (owner rule): a text-only part is not split; it stays on axis 1 (.section--text).
@@ -22,6 +28,8 @@ export default function Page(){return <>
   </div>
   <div className="methodology-hero-visual"><LockupIntro/></div>
  </Section></Band>
+
+ <SectionIndex entries={sectionLinks} />
 
  <Part id="scope" ink text title="What we assess">
   <p className="section-text">Whether you can give an AI agent a wallet and let it pay other services on its own. Agents already pay per request for paid APIs, and the payment protocol does not stop them from making a mistake: it does not check that the agent pays the right party, that the price is fair, or that the agent is not paying twice.</p>

@@ -1,67 +1,74 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { useLayoutEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState, type CSSProperties } from "react";
 
-const sections: Record<string, [string, string][]> = {
-  "/methodology": [
-    ["scope", "Scope"], ["requirements", "Requirements"], ["stand", "Stand"], ["situations", "Situations"],
-    ["limits", "Limits"], ["cta", "Bring a methodology"],
-  ],
-  "/proof": [
-    ["certificate", "Certificate"], ["chain", "Chain"], ["contracts", "Contracts"], ["e2e", "End-to-end"],
-    ["test-runs", "Test runs"], ["log", "Assessment log"], ["source", "Source"],
-  ],
-  "/how-it-works": [
-    ["roles", "Roles"], ["journey", "Journey"], ["records", "Records"], ["agent-version", "Agent version"],
-    ["check", "Verification"], ["access", "Access"], ["run", "See it run"], ["glossary", "Glossary"],
-  ],
-};
+export function SectionIndex({ entries }: { entries: readonly (readonly [id: string, label: string])[] }) {
+  const [active, setActive] = useState(entries[0]?.[0]);
 
-export function SectionIndex() {
-  const path = usePathname();
-  const entries = sections[path];
-  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const targets = entries.map(([id]) => document.getElementById(id)).filter(target => target !== null);
+    if (!targets.length) return;
+    let frame: number | null = null;
 
-  useLayoutEffect(() => {
-    const main = document.getElementById("main");
-    if (!main || !entries) return;
-    const container = document.createElement("nav");
-    container.className = "site-section-index";
-    container.setAttribute("aria-label", "On this page");
-
-    // Pages own their heroes. Mount beside the hero band so sticky positioning spans the route.
-    function attach() {
-      const firstSection = main?.querySelector(`section[id="${entries[0][0]}"]`);
-      const heroBand = firstSection?.closest(".m-route")?.querySelector("section#hero")?.closest(".band");
-      if (!heroBand) return false;
-      heroBand.after(container);
-      setHost(container);
-      return true;
+    function update() {
+      const root = document.documentElement;
+      const scrollPadding = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+      const activationLine = scrollPadding + 24;
+      const atBottom = window.scrollY > 0 && window.scrollY + window.innerHeight >= root.scrollHeight - 1;
+      const reached = atBottom ? targets.at(-1) : targets.findLast(target => target.getBoundingClientRect().top <= activationLine);
+      setActive(reached?.id ?? targets[0].id);
     }
 
-    const observer = new MutationObserver(() => { if (attach()) observer.disconnect(); });
-    if (!attach()) observer.observe(main, { childList: true, subtree: true });
+    function schedule() {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        update();
+      });
+    }
+
+    function syncHash() {
+      const anchor = document.getElementById(window.location.hash.slice(1));
+      const section = anchor && targets.findLast(target => target.contains(anchor));
+      if (!anchor || !section) {
+        update();
+        return;
+      }
+
+      const collapsed = anchor.closest<HTMLDetailsElement>("details:not([open])");
+      if (collapsed) {
+        collapsed.open = true;
+        anchor.scrollIntoView();
+      }
+      setActive(section.id);
+    }
+
+    syncHash();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    window.addEventListener("hashchange", syncHash);
     return () => {
-      observer.disconnect();
-      container.remove();
-      setHost(null);
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("hashchange", syncHash);
     };
   }, [entries]);
 
-  if (!host || !entries) return null;
-  // Keyboard focus can land on a chip that is only a few pixels inside the faded edge; scroll the row so the whole chip
-  // clears the 40 px fade (the browser treats a partly visible chip as already in view).
-  const onFocus = (e: React.FocusEvent<HTMLDivElement>) => {
-    const track = e.currentTarget, chip = e.target as HTMLElement;
-    if (chip.tagName !== "A") return;
-    const fade = 48, c = chip.getBoundingClientRect(), t = track.getBoundingClientRect();
-    const left = c.left - t.left + track.scrollLeft, right = left + c.width;
-    if (right > track.scrollLeft + track.clientWidth - fade) track.scrollLeft = right - track.clientWidth + fade;
-    else if (left < track.scrollLeft + fade) track.scrollLeft = Math.max(0, left - fade);
-  };
-  return createPortal(<div className="site-index-track" onFocus={onFocus}>
-    {entries.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-  </div>, host);
+  if (!entries.length) return null;
+
+  const columns = {
+    "--tab-columns": entries.length,
+    "--tab-tablet-columns": entries.length > 4 ? Math.ceil(entries.length / 2) : entries.length,
+  } as CSSProperties;
+
+  return (
+    <nav className="site-section-index ink-band" aria-label="On this page">
+      <div className="tab-strip site-index-track" style={columns}>
+        {entries.map(([id, label]) => (
+          <a key={id} href={`#${id}`} aria-current={active === id ? "location" : undefined}>{label}</a>
+        ))}
+      </div>
+    </nav>
+  );
 }

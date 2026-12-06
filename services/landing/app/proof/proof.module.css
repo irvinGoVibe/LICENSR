@@ -1,0 +1,604 @@
+.page {
+  max-width: 100%;
+}
+
+.page .hero:global(.section) {
+  display: grid;
+  justify-items: center;
+  padding-top: clamp(52px, 8vw, 112px);
+  padding-bottom: clamp(36px, 5vw, 72px);
+  text-align: center;
+}
+
+.hero h1 {
+  max-width: min(1080px, 100%);
+  margin: 0;
+}
+
+.hero h1 > span {
+  display: block;
+}
+
+.hero :global(.lead) {
+  max-width: 49ch;
+  margin: 24px auto 0;
+  color: var(--ink-2);
+}
+
+.hero :global(.actions) {
+  justify-content: center;
+  gap: 12px;
+}
+
+.heroArt {
+  height: clamp(120px, 16vw, 232px);
+  background: var(--surface-sunk);
+  overflow: clip;
+}
+
+.heroArt > div,
+.heroArt :global(.engraved-art) {
+  width: 100%;
+  height: 100%;
+}
+
+.heroArt :global(.engraved-art) {
+  border-radius: 0;
+  background-position: 56% 50%;
+}
+
+.page .certificateSection:global(.section) {
+  padding-top: clamp(32px, 4vw, 56px);
+}
+
+.certificateSection :global(.section-head) {
+  margin-bottom: clamp(24px, 3vw, 40px);
+}
+
+.certificateGrid {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.certificateGrid > * {
+  min-width: 0;
+  padding: clamp(20px, 3vw, 38px);
+  background: var(--surface);
+}
+
+.identity { grid-column: span 8; }
+.verification { grid-column: span 4; }
+.outcome { grid-column: span 5; }
+.programme { grid-column: span 7; }
+
+.certificateGrid h3 {
+  margin: 0;
+  font-size: clamp(20px, 1.6vw, 24px);
+  line-height: 1.2;
+}
+
+.identityTop {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.identity h3 {
+  max-width: 19ch;
+  margin: clamp(18px, 2.5vw, 34px) 0 8px;
+  font-size: clamp(29px, 4vw, 54px);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.ens {
+  color: var(--ink-2);
+  font-size: clamp(16px, 1.6vw, 20px);
+  overflow-wrap: anywhere;
+}
+
+.identityFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: clamp(24px, 3vw, 36px) 0 0;
+  padding-top: clamp(16px, 2vw, 24px);
+  border-top: 1px solid var(--line);
+}
+
+.identityFacts dt,
+.scope dt {
+  margin-bottom: 3px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.identityFacts dd,
+.scope dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.verification {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-sunk);
+}
+
+.reading {
+  margin: 16px 0 22px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.reading p { margin: 4px 0 0; }
+
+.statusValue {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--danger);
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+.statusValue[data-valid="true"] { color: var(--accent-text); }
+.reading .manifestStatus { margin-top: 12px; }
+.manifestStatus strong { margin-inline-start: 5px; color: var(--ink); }
+.reading .checkError { margin-top: 8px; }
+
+.verifyAction {
+  margin: auto 0 0;
+}
+
+.verifyAction button {
+  margin: 0;
+  max-width: 100%;
+  text-align: start;
+  white-space: normal;
+}
+
+.verifyAction button:disabled {
+  cursor: wait;
+}
+
+.outcome p,
+.programme p {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+}
+
+.outcome .tally {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font: 800 clamp(44px, 5vw, 76px)/1 Mona, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+}
+
+.tally span {
+  color: var(--ink-2);
+  font-size: 0.46em;
+  letter-spacing: 0;
+}
+
+.programme h3 span {
+  color: var(--ink-2);
+  font-size: 0.72em;
+  white-space: nowrap;
+}
+
+.programme p { max-width: 53ch; }
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin: 20px 0 0;
+}
+
+.sourceRail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 18px;
+  background: var(--line);
+  border-block: 1px solid var(--line);
+}
+
+.sourceRail a,
+.recordSource a,
+.detailBody a,
+.finalAction a:not(:global(.button)) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.sourceRail a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 12px 16px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.sourceRail a:focus-visible {
+  outline-offset: -4px;
+}
+
+.sourceRail a span,
+.recordSource a span,
+.finalAction a:not(:global(.button)) span {
+  transition: transform 160ms ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sourceRail a:hover span,
+  .recordSource a:hover span,
+  .finalAction a:not(:global(.button)):hover span { transform: translate(2px, -2px); }
+}
+
+.chainLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  align-items: start;
+  gap: clamp(32px, 6.5vw, 104px);
+}
+
+.guideColumn,
+.records { min-width: 0; }
+
+.chainGuide :global(.section-head) { margin: 0; }
+
+.chainGuide > p {
+  max-width: 34ch;
+  margin: 20px 0 24px;
+  color: var(--ink-2);
+}
+
+.inlineSeal {
+  display: inline-block;
+  width: 1.4em;
+  height: 0.76em;
+  vertical-align: 0.065em;
+}
+
+.inlineSeal :global(.engraved-art) {
+  height: 100%;
+  border-radius: 6px;
+  background-position: center 52%;
+}
+
+.chainGuide nav {
+  display: grid;
+  gap: 2px;
+}
+
+.chainGuide nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
+  text-decoration: none;
+}
+
+.chainGuide nav a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.guideNumber {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--accent-text);
+  font: 600 13px/1 var(--font-mono);
+}
+
+.chainRecords {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chainRecords::before {
+  position: absolute;
+  inset: 38px auto 38px 19px;
+  width: 1px;
+  background: var(--line-strong);
+  content: "";
+}
+
+.chainRecords li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  padding: 0 0 32px;
+  margin: 0;
+  scroll-margin-top: 16px;
+}
+
+.chainRecords li:last-child { padding-bottom: 0; }
+
+.recordNumber {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent-text);
+  font: 650 15px/1 var(--font-mono);
+}
+
+.chainRecords li > div {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.chainRecords li:target > div { border-top-color: var(--accent); }
+
+.records h3 {
+  margin: 0;
+  font-size: clamp(21px, 2vw, 28px);
+  line-height: 1.2;
+}
+
+.records p {
+  max-width: 54ch;
+  margin: 10px 0 0;
+  color: var(--ink-2);
+}
+
+.records .signer { font-size: 14px; }
+.signer strong { color: var(--ink); }
+
+.recordSource {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+
+.manifest {
+  margin-top: clamp(28px, 5vw, 64px);
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  scroll-margin-top: 16px;
+}
+
+.page .technical {
+  border-top: 1px solid var(--line);
+}
+
+.details { border-bottom: 1px solid var(--line); }
+
+.detail {
+  border-top: 1px solid var(--line);
+}
+
+.detail summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  padding: 16px 0;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.detail summary::-webkit-details-marker { display: none; }
+
+.detail summary span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.detail summary span::before,
+.detail summary span::after {
+  position: absolute;
+  width: 11px;
+  height: 1px;
+  background: currentColor;
+  content: "";
+}
+
+.detail summary span::after { transform: rotate(90deg); }
+.detail[open] summary span::after { display: none; }
+
+.detailBody {
+  min-width: 0;
+  padding: 4px 0 24px;
+  scroll-margin-top: 16px;
+}
+
+.detailBody > :first-child { margin-top: 0; }
+.detailBody > p { margin: 0 0 20px; color: var(--ink-2); }
+.detailBody a { margin-inline-start: 6px; }
+.detailBody:global(#contracts) { scroll-margin-top: 80px; }
+
+.referenceGrid,
+.referenceContext {
+  display: grid;
+  gap: 1px;
+  background: var(--line);
+}
+
+.referenceGrid {
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  border: 1px solid var(--line);
+}
+
+.referenceContext {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.referenceContext .referenceField {
+  display: block;
+  padding: 14px clamp(14px, 1.6vw, 24px) 8px;
+  background: var(--surface-sunk);
+}
+
+.referencePanel {
+  grid-column: span 5;
+  min-width: 0;
+  padding: 20px clamp(14px, 1.6vw, 24px) 14px;
+  background: var(--surface);
+}
+
+.schemaPanel { grid-column: span 7; }
+
+.referencePanel h3 {
+  margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 20px;
+}
+
+.referencePanel dl { margin: 4px 0 0; }
+
+.referenceField {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-width: 0;
+  min-height: 52px;
+}
+
+.referenceField dt { font-size: 15px; font-weight: 600; }
+
+.referenceValue,
+.referenceActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 0;
+}
+
+.referenceValue :global(.data),
+.referenceActions { white-space: nowrap; }
+
+.referenceActions :global(.copy),
+.referenceActions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.referenceActions :global(.copy) {
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.referenceActions a { color: var(--accent-text); }
+.referenceActions a span { transition: transform 160ms ease-out; }
+
+@media (hover: hover) and (pointer: fine) {
+  .referenceActions :global(.copy):hover { border-color: var(--line-strong); color: var(--ink); }
+  .referenceActions a:hover span { transform: translate(2px, -2px); }
+}
+
+@media (max-width: 959px) {
+  .referenceGrid { grid-template-columns: minmax(0, 1fr); }
+  .referencePanel, .schemaPanel { grid-column: 1; }
+}
+
+@media (max-width: 679px) {
+  .referenceContext { grid-template-columns: minmax(0, 1fr); }
+  .referenceField { display: block; }
+  .referencePanel .referenceField { padding-top: 10px; }
+}
+
+.sandbox {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.finalAction :global(.actions) { align-items: center; }
+
+@media (min-width: 1180px) {
+  .identityFacts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 899px) {
+  .certificateGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .identity, .programme { grid-column: 1 / -1; }
+  .verification, .outcome { grid-column: span 1; }
+  .chainLayout { grid-template-columns: minmax(0, 1fr); }
+  .chainGuide nav { display: flex; flex-wrap: wrap; gap: 0 20px; }
+  .inlineSeal { display: none; }
+  .sandbox { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 560px) {
+  .hero h1 { font-size: clamp(38px, 11vw, 52px); }
+  .hero :global(.actions) { display: grid; width: 100%; max-width: 310px; }
+  .certificateGrid { grid-template-columns: minmax(0, 1fr); }
+  .certificateGrid > * { grid-column: 1; }
+  .sourceRail { grid-template-columns: minmax(0, 1fr); }
+  .chainRecords li { gap: 12px; padding-bottom: 24px; }
+  .chainGuide nav { display: grid; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .referenceActions a span,
+  .sourceRail a span,
+  .recordSource a span,
+  .finalAction a:not(:global(.button)) span { transition: none; }
+}

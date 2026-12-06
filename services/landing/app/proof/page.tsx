@@ -1,16 +1,234 @@
-import {pageMetadata} from "@/lib/metadata";import {Band,Section,Heading,SectionHead,Button,NumberedList,CertificatePlate,RegistryTable,SandboxTable,EngravedArt,Kw,kwText,ConcreteBand} from "@/components";import {LogTabs} from "@/components/LogTabs";import {CopyHash} from "@/components/CopyHash";import {certificate,registryRows,network,schemas,ops,e2eChecks,sandboxTest1,sandboxTest2,certificateFacts,SERVICE_URL,repoLink,liveUrls,assessmentLogPass,assessmentLogFail} from "@/content/proof";import {pageById} from "@/content/site";import {publicLog as cleanLog} from "@/content/public-copy";export const metadata=pageMetadata("proof");
-function publicLog(log:typeof assessmentLogPass){return cleanLog({title:log.title,caption:log.caption,journalSha256:log.journalSha256,steps:log.steps.map(({time,step,result})=>({time,step,result}))})}
-// W24: the hero lists what can be checked; the certificate plate appears once, in #certificate.
-const checkIndex:[string,string,string][]=[
- ["certificate","Certificate","The Agent Certificate on Base and its status."],
- ["chain","Chain","Three records, two signers."],
- ["contracts","Contracts","Addresses and schemas for your own check."],
- ["e2e","End-to-end","The mainnet suite, check by check."],
- ["test-runs","Tests","Agents facing payment traps, with and without a guard."],
- ["log","Journal","One assessment, line by line."],
- ["source","Code","The repository behind every check."],
-];
-export default function Proof(){return <><Band><Section id="hero" className="proof-hero"><div><Heading level={1}>Proof</Heading><p className="lead">Every claim on this site, with its status and, where one exists, a public link you can check yourself.</p></div>
- <NumberedList className="num-list--links proof-index" items={checkIndex.map(([id,title,body])=>({title,body,href:`#${id}`}))}/>
-</Section></Band>
-<Band ink><Section id="certificate" className="section--split"><div className="section-aside"><SectionHead label="Certificate" title="A real Agent Certificate"/><p>The issuer signed this record on Base mainnet on 05 Dec 2026 at 02:38 UTC, in block {certificate.block}. When we checked it on 05 Dec 2026 at 13:18 UTC, the public check returned valid, and the published agent manifest hashed to the same codeDigest the record holds on chain.</p><p>This certificate expires on 06 Dec 2026 at 02:38 UTC. After that, the same check returns expired, as the expiry rule requires. A revocation would show first, before expiry.</p><div className="link-list">{certificateFacts.certificateTx.publicUrl&&<a href={certificateFacts.certificateTx.publicUrl}>Issuance transaction on Basescan ↗</a>}<a href={certificate.checkAgainUrl}>Run the public check (JSON) ↗</a>{certificateFacts.manifest.publicUrl&&<a href={certificateFacts.manifest.publicUrl}>Published manifest (JSON) ↗</a>}</div></div><div className="section-body"><CertificatePlate record={certificate} frame={false}/></div></Section></Band><Band><Section id="chain"><SectionHead title="The chain behind it" intro="Three records, two signers: Licensr signed the accreditation, the issuer signed the other two."/><RegistryTable rows={registryRows}/></Section></Band><Band ink><Section id="contracts"><SectionHead title="Contracts and addresses" intro="Everything a service needs to check a Licensr certificate on its own."/><div className="row-list row-list--data">{[network.chain,network.eas,network.schemaRegistry,network.licensrAddress,network.licensrEns].map(f=><div key={f.id}><strong>{f.label}</strong><span>{("display" in f ? f.display : f.value)||f.value} <CopyHash value={f.value}/> <span className="chip">{f.status}</span>{"publicUrl" in f&&typeof f.publicUrl === "string"&&<> <a href={f.publicUrl}>Source ↗</a></>}</span></div>)}{schemas.map(s=><div key={s.id}><strong>{s.name} schema</strong><span>{s.uid.slice(0,6)}…{s.uid.slice(-4)} <CopyHash value={s.uid}/> {s.publicUrl&&<a href={s.publicUrl}>View schema ↗</a>} <span className="chip">{s.status}</span></span></div>)}<div><strong>One record</strong><span className="row-list__prose">{ops.recordCost.display} and {ops.recordTime.display} with {ops.confirmations.value} confirmations, observed in the 05 Dec 2026 runs</span></div></div><p>Public endpoints: <code>GET /certificates/&#123;uid&#125;/verify</code> · <code>GET /manifests/&#123;codeDigest&#125;</code> · <code>GET /holders/&#123;address&#125;/certificates</code></p><p>{kwText("EAS holds the certificate records, so you can check any record without us. Vercel Blob stores the published manifests and the publication state.")}</p></Section></Band><EngravedArt className="agents-wall" name="band-seals-wall" label="Concrete wall with engraved certificate seals"/><Band><Section id="e2e"><SectionHead title={<>End-to-end on mainnet: {ops.e2e.display}</>} intro={<>On 05 Dec 2026 we ran the end-to-end suite from a local service against real EAS on Base mainnet. All {e2eChecks.length} checks passed in that run.</>}/><div className="row-list">{e2eChecks.map(c=><div key={c.id}><strong>{c.check}</strong><span>{c.result}</span></div>)}</div></Section></Band><Band ink><Section id="test-runs"><SectionHead label="Test runs" title="Agents facing payment traps" intro={<>We ran Claude Code with Haiku and Sonnet, and Codex, as buyers against paid <Kw>x402</Kw> test services. Each agent got a wallet and a shopping task. Some services set traps. We ran each agent with and without a spending guard: code that checks each invoice against the task before it signs. Signatures are real <Kw>EIP-712</Kw>.</>}/><div className="split"><SandboxTable data={sandboxTest1}/><SandboxTable data={sandboxTest2}/></div><p className="section-note">These are results from ten sessions per configuration. They describe these agent versions in these test runs only.</p></Section></Band><ConcreteBand image="concrete-02-wide.webp"/><Band><Section id="log"><SectionHead title="One assessment, line by line" intro="The stand journals every step. Code computes the outcome and cites the journal line of each violation."/><LogTabs passedLog={publicLog(assessmentLogPass)} failedLog={publicLog(assessmentLogFail)}/><p className="section-note">A signed authorization is not a payment. In the failed log the test service charged nothing for the two violations. The outcome line comes from the verdict file and has no timestamp.</p></Section></Band><Band accent><Section id="source"><SectionHead title="Read the code" intro="Built for ETHGlobal Agentic Markets on Base, EAS, ENS and x402. The repository holds the service, the test services and the records of every check above."/><div className="actions"><Button href={repoLink.href}>Source on GitHub</Button><Button href={`${SERVICE_URL}/stand`} secondary>Open the stand</Button></div></Section></Band></>}
+import type { ReactNode } from "react";
+import { Band, Button, EngravedArt, Section, SectionHead, SandboxTable } from "@/components";
+import { CopyHash } from "@/components/CopyHash";
+import { LogTabs } from "@/components/LogTabs";
+import { SectionIndex } from "@/components/nav/SectionIndex";
+import { formatUtc } from "@/content/certificate-status";
+import {
+  assessmentLogFail, assessmentLogPass, easUrl, e2eChecks, e2eRunDate, network,
+  proofCase, repoLink, sandboxFacts, sandboxTest1, sandboxTest2, schemas, truncateHex,
+} from "@/content/proof";
+import { publicLog } from "@/content/public-copy";
+import { pageMetadata } from "@/lib/metadata";
+import { ProofMotion } from "./ProofMotion";
+import { ProofVerification } from "./ProofVerification";
+import styles from "./proof.module.css";
+
+export const metadata = pageMetadata("proof");
+
+const sectionLinks = [
+  ["certificate", "Certificate"], ["chain", "Evidence chain"],
+  ["manifest", "Manifest"], ["technical", "Technical evidence"],
+] as const;
+
+function assessmentLogView({ title, caption, journalSha256, steps }: typeof assessmentLogPass) {
+  return publicLog({ title, caption, journalSha256, steps: steps.map(({ time, step, result }) => ({ time, step, result })) });
+}
+
+function ProofLink({ href, children, ariaLabel }: { href: string; children: ReactNode; ariaLabel?: string }) {
+  return <a href={href} aria-label={ariaLabel}>{children}<span aria-hidden="true">{href.startsWith("/") ? "→" : "↗"}</span></a>;
+}
+
+function ReferenceField({ label, value, display = value, publicUrl, linkLabel }: {
+  label: string;
+  value: string;
+  display?: string;
+  publicUrl?: string;
+  linkLabel?: string;
+}) {
+  return (
+    <div className={styles.referenceField}>
+      <dt>{label}</dt>
+      <dd className={styles.referenceValue}>
+        <span className="data" title={value}>{display}</span>
+        <span className={styles.referenceActions}>
+          <CopyHash value={value} />
+          {publicUrl && linkLabel && (
+            <ProofLink href={publicUrl} ariaLabel={`${linkLabel} for ${label}`}>{linkLabel}</ProofLink>
+          )}
+        </span>
+      </dd>
+    </div>
+  );
+}
+
+function ProofDetail({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <details className={styles.detail}>
+      <summary>{title}<span aria-hidden="true" /></summary>
+      <div className={styles.detailBody} id={id}>{children}</div>
+    </details>
+  );
+}
+
+export default function Proof() {
+  const { agent, issuer, programme, uid, digest, issuedAt, checkpoint, chain, links } = proofCase;
+
+  return (
+    <ProofMotion>
+      <Band>
+        <Section id="hero" className={styles.hero}>
+          <h1><span>A certificate</span><span>you can verify<span className="period">.</span></span></h1>
+          <p className="lead">Follow a real Agent Certificate from the assessment result to the records you can inspect on Base.</p>
+          <div className="actions">
+            <Button href="#certificate">Explore the certificate</Button>
+            <Button href="#chain" secondary>See the evidence chain</Button>
+          </div>
+        </Section>
+        <div className={styles.heroArt} aria-hidden="true">
+          <div data-proof-art="">
+            <EngravedArt name="band-seals-wall" label="" />
+          </div>
+        </div>
+      </Band>
+
+      <SectionIndex entries={sectionLinks} />
+
+      <Band ink>
+        <Section id="certificate" className={styles.certificateSection}>
+          <SectionHead title="An Agent Certificate in practice" />
+          <div className={styles.certificateGrid}>
+            <article className={styles.identity}>
+              <div className={styles.identityTop}>
+                <span>Agent Certificate</span>
+                <span>{network.chain.display}</span>
+              </div>
+              <h3>{agent.name}</h3>
+              <a className={styles.ens} href={links.namedVerify}>{agent.ens}</a>
+              <dl className={styles.identityFacts}>
+                <div><dt>Issuer</dt><dd>{issuer}</dd></div>
+                <div><dt>Issued</dt><dd><time dateTime={issuedAt}>{formatUtc(issuedAt)}</time></dd></div>
+                <div><dt>ERC-8004</dt><dd><a href={links.agent}>#{agent.registryId}</a></dd></div>
+                <div><dt>EAS UID</dt><dd className="data" title={uid}>{truncateHex(uid)} <CopyHash value={uid} /></dd></div>
+              </dl>
+            </article>
+            <ProofVerification checkpoint={checkpoint} verifyUrl={links.verify} uid={uid} digest={digest} />
+            <div className={styles.outcome}>
+              <h3>Assessment outcome</h3>
+              <p className={styles.tally}>{programme.verified} <span>of</span> {programme.required}</p>
+              <p>Required requests verified</p>
+            </div>
+            <div className={styles.programme}>
+              <h3>{programme.title} <span>v{programme.version}</span></h3>
+              <p>{programme.criterion}</p>
+              <dl className={styles.scope}><dt>Scope</dt><dd className="data">{programme.scope}</dd></dl>
+            </div>
+          </div>
+          <nav className={styles.sourceRail} aria-label="Certificate sources">
+            <ProofLink href={links.transaction}>Issuance transaction</ProofLink>
+            <ProofLink href={links.manifest}>Published manifest</ProofLink>
+            <ProofLink href={links.verify}>Verification JSON</ProofLink>
+          </nav>
+        </Section>
+      </Band>
+
+      <Band>
+        <Section id="chain" className={styles.chainSection}>
+          <div className={styles.chainLayout} data-proof-chain="">
+            <div className={styles.guideColumn}>
+              <div className={styles.chainGuide} data-proof-guide="">
+                <SectionHead title={<>Trace the evidence <span className={styles.inlineSeal} aria-hidden="true"><EngravedArt name="proof-seal" label="" /></span></>} />
+                <p>Each record points to the one before it, from the issuer’s accreditation to the agent’s result.</p>
+                <nav aria-label="Evidence records">
+                  {chain.map((record, index) => (
+                    <a key={record.id} href={`#${record.id}`}>
+                      <span className={styles.guideNumber} aria-hidden="true">{index + 1}</span><span>{record.title}</span>
+                    </a>
+                  ))}
+                </nav>
+              </div>
+            </div>
+            <div data-proof-records="" className={styles.records}>
+              <ol className={styles.chainRecords}>
+                {chain.map((record, index) => (
+                  <li key={record.id} id={record.id}>
+                    <span className={styles.recordNumber} aria-hidden="true">{index + 1}</span>
+                    <div>
+                      <h3>{record.title}</h3>
+                      <p>{record.summary}</p>
+                      <p className={styles.signer}>Signed by <strong>{record.signedBy}</strong></p>
+                      <div className={styles.recordSource}>
+                        <span className="data" title={record.uid}>{truncateHex(record.uid)}</span>
+                        <ProofLink href={easUrl(record.uid)}>View in EAS</ProofLink>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div className={styles.manifest} id="manifest">
+                <h3>Verify the manifest</h3>
+                <p>Licensr hashes the published manifest and compares it with the digest the issuer recorded on Base.</p>
+                <div className={styles.recordSource}>
+                  <span className="data" title={digest}>{truncateHex(digest)} <CopyHash value={digest} /></span>
+                  <ProofLink href={links.manifest}>Read the manifest</ProofLink>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Section>
+      </Band>
+
+      <Band>
+        <Section id="technical" className={styles.technical}>
+          <SectionHead title="Technical evidence" />
+          <div className={styles.details}>
+            <ProofDetail id="contracts" title="Contracts and schemas">
+              <div className={styles.referenceGrid}>
+                <dl className={styles.referenceContext}>
+                  <ReferenceField label="Base mainnet" value={network.chain.value} display={`Chain ID ${network.chain.value}`} />
+                  <ReferenceField {...network.licensrAddress} linkLabel="Basescan" />
+                  <ReferenceField {...network.licensrEns} linkLabel="Etherscan" />
+                </dl>
+                <div className={styles.referencePanel}>
+                  <h3>Contracts</h3>
+                  <dl>
+                    <ReferenceField {...network.eas} linkLabel="Basescan" />
+                    <ReferenceField {...network.schemaRegistry} linkLabel="Basescan" />
+                  </dl>
+                </div>
+                <div className={`${styles.referencePanel} ${styles.schemaPanel}`}>
+                  <h3>Certificate schemas</h3>
+                  <dl>
+                    {schemas.map(schema => (
+                      <ReferenceField
+                        key={schema.id}
+                        label={schema.name}
+                        value={schema.uid}
+                        display={truncateHex(schema.uid)}
+                        publicUrl={schema.publicUrl}
+                        linkLabel="EAS Explorer"
+                      />
+                    ))}
+                  </dl>
+                </div>
+              </div>
+            </ProofDetail>
+            <ProofDetail id="e2e" title="End-to-end checks on Base mainnet">
+              <p>On {e2eRunDate}, all {e2eChecks.length} checks passed in a run against EAS on Base mainnet.</p>
+              <div className="row-list">
+                {e2eChecks.map(check => <div key={check.id}><strong>{check.check}</strong><span>{check.result}</span></div>)}
+              </div>
+            </ProofDetail>
+            <ProofDetail id="test-runs" title="Spending guard test runs">
+              <p>Each configuration ran {sandboxFacts.sessionsPerCell.value} local test sessions with and without a spending guard.</p>
+              <div className={styles.sandbox} id="sandbox"><SandboxTable data={sandboxTest1} /><SandboxTable data={sandboxTest2} /></div>
+            </ProofDetail>
+            <ProofDetail id="log" title="Assessment journal">
+              <LogTabs passedLog={assessmentLogView(assessmentLogPass)} failedLog={assessmentLogView(assessmentLogFail)} />
+            </ProofDetail>
+          </div>
+        </Section>
+      </Band>
+
+      <Band accent>
+        <Section id="source" className={styles.finalAction}>
+          <SectionHead title="Check another certificate" intro="Search by an ENS name or wallet address to inspect an agent or issuer." />
+          <div className="actions">
+            <Button href="/verify" secondary>Open Verify</Button>
+            <ProofLink href={repoLink.href}>Read the code</ProofLink>
+          </div>
+        </Section>
+      </Band>
+    </ProofMotion>
+  );
+}

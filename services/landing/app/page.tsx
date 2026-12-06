@@ -7,7 +7,7 @@ import {Marquee,BigWord,EcosystemOrbit} from "@/components/showcase";
 import {pageMetadata} from "@/lib/metadata";
 import Link from "next/link";
 import {Band,Section,Heading,SectionHead,NumberedList,Button,StepChain,CertificateSummary,CertificateLiveStatus,AssessmentLog,EngravedArt,ConcreteBand,kwText} from "@/components";
-import {certificate,network,ops,certificateFacts,sandboxTest1,sandboxTest2,assessmentLogPass,liveUrls,SERVICE_URL} from "@/content/proof";
+import {certificate,network,ops,certificateFacts,sandboxTest1,sandboxTest2,assessmentLogPass,liveUrls} from "@/content/proof";
 import {roles} from "@/content/site";
 export const metadata=pageMetadata("home");
 
@@ -133,6 +133,6 @@ export default function Home(){return <>
 
  <Band accent><Section id="cta">
   <SectionHead title="Check a certificate yourself" intro="Open the live record on EAS Explorer, or look a certificate up on the verify page."/>
-  <div className="actions"><Button href={certificate.publicUrl}>Verify on EAS Explorer</Button><Button href={`${SERVICE_URL}/verify`} secondary>Open the verify page</Button></div>
+  <div className="actions"><Button href={certificate.publicUrl}>Verify on EAS Explorer</Button><Button href="/verify" secondary>Open the verify page</Button></div>
  </Section></Band>
 </>}

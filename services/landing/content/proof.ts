@@ -89,12 +89,12 @@ const CERT_UID_PUBLIC = '0x9d41acf31e14b9e026613542b7fadec04c69351ed8e2581290dce
 const CERT_TX_PUBLIC = '0x5eda9c424e013cb669dd346b0b43df44e94c3754ae891d38985c691ae6a3f9c9';
 const PUB = {
   repo: REPO_URL,
-  verifyPage: `${SERVICE_URL}/verify`,
-  stand: `${SERVICE_URL}/stand`,
-  certVerifyJson: `${SERVICE_URL}/certificates/${CERT_UID_PUBLIC}/verify`,
+  verifyPage: '/verify',
+  stand: '/stand',
+  certVerifyJson: `/certificates/${CERT_UID_PUBLIC}/verify`,
   certEas: `https://base.easscan.org/attestation/view/${CERT_UID_PUBLIC}`,
   certTx: `https://basescan.org/tx/${CERT_TX_PUBLIC}`,
-  manifest: `${SERVICE_URL}/manifests/0x950f37d0895cc97618a4533694075a6823b1ea0ad8ded1ce82b81ee231cda59d`,
+  manifest: '/manifests/0x950f37d0895cc97618a4533694075a6823b1ea0ad8ded1ce82b81ee231cda59d',
   ensRegisterTx: 'https://etherscan.io/tx/0xe2a10134a3ac629a59594141b8966595aea9d2b9e102e6306a40251ba41ba791',
   basescanAddress: (a: string) => `https://basescan.org/address/${a}`,
   easSchema: (uid: string) => `https://base.easscan.org/schema/view/${uid}`,
@@ -109,9 +109,9 @@ export const liveUrls = {
     value: SERVICE_URL,
     status: 'confirmed',
     source: SRC.deployment,
-    href: `${SERVICE_URL}/verify`,
+    href: PUB.verifyPage,
     publicUrl: PUB.verifyPage,
-    note: 'Demo environment (Vercel Production of the demo service, recorded as staging in REL-0001). The root URL returns 404: always link /verify or /stand, never the bare origin.',
+    note: 'Open /verify for public verification or /stand for the guided demo.',
   },
   stand: {
     id: 'url-stand',
@@ -119,7 +119,7 @@ export const liveUrls = {
     value: `${SERVICE_URL}/stand`,
     status: 'demo',
     source: SRC.deployment,
-    href: `${SERVICE_URL}/stand`,
+    href: PUB.stand,
     publicUrl: PUB.stand,
     note: 'Page "Licensr Certification Stand" loads publicly (HTTP 200 on 2026-12-05). Actions need ADMIN_TOKEN, so show it as a guided demo, not a self-serve tool. Records it writes go to Base mainnet.',
   },
@@ -129,7 +129,7 @@ export const liveUrls = {
     value: `${SERVICE_URL}/verify`,
     status: 'demo',
     source: SRC.deployment,
-    href: `${SERVICE_URL}/verify`,
+    href: PUB.verifyPage,
     publicUrl: PUB.verifyPage,
     note: 'Opens without a token (HTTP 200 on 2026-12-05). Search by ENS name or holder address. Name lookup on mainnet is not accepted yet (STORY-0004 ac-public-verify not_run).',
   },
@@ -156,7 +156,7 @@ export const liveUrls = {
     value: `${SERVICE_URL}/holders/{address}/certificates`,
     status: 'confirmed',
     source: 'internal/wiki/architecture/contracts/certification-api.md',
-    publicUrl: `${SERVICE_URL}/holders/0xF52FD9F4E9a3A0b92220Bf85766A44403a83AaEc/certificates`,
+    publicUrl: '/holders/0xF52FD9F4E9a3A0b92220Bf85766A44403a83AaEc/certificates',
     note: 'Public GET, HTTP 200 on 2026-12-05 for the presentation key of the real certificate.',
   },
   easAttestation: {
@@ -185,7 +185,7 @@ export const liveUrls = {
   },
 } satisfies Record<string, ProofFact>;
 
-export const verifyUrl = (uid: string) => `${SERVICE_URL}/certificates/${uid}/verify`;
+export const verifyUrl = (uid: string) => `/certificates/${uid}/verify`;
 export const easUrl = (uid: string) => `https://base.easscan.org/attestation/view/${uid}`;
 export const basescanTxUrl = (hash: string) => `https://basescan.org/tx/${hash}`;
 export const etherscanTxUrl = (hash: string) => `https://etherscan.io/tx/${hash}`;
@@ -325,6 +325,8 @@ export const schemas: EasSchema[] = [
 /* ------------------------------------------------------------------ */
 /* Operational facts                                                  */
 /* ------------------------------------------------------------------ */
+
+export const e2eRunDate = '05 Dec 2026';
 
 export const ops = {
   e2e: {
@@ -501,7 +503,7 @@ export const certificate: AgentCertificate = {
     verify: verifyUrl(CERT_UID),
     eas: easUrl(CERT_UID),
     tx: basescanTxUrl(CERT_TX),
-    manifest: `${SERVICE_URL}/manifests/${MANIFEST_DIGEST}`,
+    manifest: `/manifests/${MANIFEST_DIGEST}`,
     manifestBlob: `https://vzehvaibm9dp9ydm.public.blob.vercel-storage.com/manifests/${MANIFEST_DIGEST}.json`,
   },
   plate: [
@@ -557,11 +559,74 @@ export const certificateFacts = {
     display: '0x950f…a59d',
     status: 'confirmed',
     source: SRC.rel0001,
-    href: `${SERVICE_URL}/manifests/${MANIFEST_DIGEST}`,
-    publicUrl: `${SERVICE_URL}/manifests/${MANIFEST_DIGEST}`,
+    href: `/manifests/${MANIFEST_DIGEST}`,
+    publicUrl: `/manifests/${MANIFEST_DIGEST}`,
     note: 'The team declares the manifest; the check compares hashes and does not measure the running code. Independent Keccak-256 of the Licensr JSON and the public Blob copy both equal the codeDigest in EAS. Synthetic manifest.',
   },
 } satisfies Record<string, ProofFact>;
+
+const featuredUid = '0x59169365a373892addee5c37b7a571c82e1ed461459ae41eedbfce29d5e5347b';
+const featuredDigest = '0x69678d9c92fc1d4d9809c6af8a1e14373c8eba78ff1d8bd822c49ae1379ac390';
+const featuredIssuer = 'ax1.licensr.eth';
+const featuredEns = 'irvin.licensr.eth';
+const featuredAgentId = '1233943';
+const featuredProgramme = 'AX1 Public Q-Verdict x402';
+
+// Public Verify, the ERC-8004 card and the Base issuance event describe the same certificate.
+export const proofCase = {
+  agent: { name: 'AX1 Crypto Sentinel', ens: featuredEns, registryId: featuredAgentId },
+  issuer: featuredIssuer,
+  programme: {
+    title: featuredProgramme,
+    version: '1.0',
+    scope: 'ax1-q-verdict',
+    verified: 2,
+    required: 2,
+    criterion: 'A request counted when its USDC payment matched the signed authorization and the resulting verdict matched the requested token.',
+  },
+  uid: featuredUid,
+  digest: featuredDigest,
+  issuedAt: '2026-12-05T14:21:08Z',
+  checkpoint: {
+    status: 'valid',
+    checkedAt: '2026-12-06T07:56:33Z',
+    chainExpiresAt: null,
+    manifestMatches: true,
+    reason: null,
+  },
+  chain: [
+    {
+      id: 'issuer-accreditation',
+      title: 'Issuer Accreditation',
+      uid: '0x711a7d7cf65d8df7f419c5a71163f600757e85254070ea66e64e63c591fbe7c2',
+      signedBy: 'Licensr',
+      summary: 'Licensr accredited this issuer for the AX1 Q-Verdict scope.',
+    },
+    {
+      id: 'master-certificate',
+      title: 'Master Certificate',
+      uid: '0x34cbef480e91099ce7177cb45010f50567cd10711cab1bb508b4491289764654',
+      signedBy: featuredIssuer,
+      summary: 'The issuer recorded the assessment version, its scope and the criterion the agent had to meet.',
+    },
+    {
+      id: 'agent-certificate',
+      title: 'Agent Certificate',
+      uid: featuredUid,
+      signedBy: featuredIssuer,
+      summary: 'The issuer recorded the result for this agent and bound it to the hash of the declared manifest.',
+    },
+  ],
+  links: {
+    verify: verifyUrl(featuredUid),
+    transaction: basescanTxUrl('0xcae65401648ba7326388be4cda10f35c23d5bcbb9b60e8b0a267bad9fc053f64'),
+    manifest: `/manifests/${featuredDigest}`,
+    agent: `/agents/8453/${featuredAgentId}`,
+    namedVerify: `/names/${featuredEns}/verify`,
+  },
+  statusTag: 'confirmed',
+  source: 'internal/wiki/releases/rel-0002-issuer-verification.md',
+} as const;
 
 /* ------------------------------------------------------------------ */
 /* Registry rows (real chain of the certificate above, plus Sample)   */

@@ -6,7 +6,7 @@ import {usePathname} from "next/navigation";
 export function StickySplitGuard(){
  const path=usePathname();
  useEffect(()=>{
-  const check=()=>{const header=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-header-height"))||88;const room=innerHeight-header-48;
+  const check=()=>{const offset=parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||88;const room=innerHeight-offset-48;
    for(const el of document.querySelectorAll<HTMLElement>(".section.section--split>:first-child"))el.classList.toggle("no-sticky",el.offsetHeight>room)};
   check();const ro=new ResizeObserver(check);ro.observe(document.body);addEventListener("resize",check);
   return()=>{ro.disconnect();removeEventListener("resize",check)};

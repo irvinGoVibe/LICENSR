@@ -74,6 +74,7 @@ Serious, clear, premium, no hype. Trust comes from real data and named people. B
 | Base mainnet, chain ID 8453; EAS contract; three schemas registered with transactions; Licensr trusted address | Confirmed | none |
 | Agent Certificate `0x9d41…8d92`, manifest hash matches | Confirmed | "Demo issuer key, synthetic manifest" next to it. Never a bare VALID: "Valid when checked" + check date (05 Dec 2026, 13:18 UTC) + expiry (06 Dec 2026, 02:38 UTC) + "Check again" link to the live verify endpoint. Revoked has priority over expired (`certificateStampAt`, `registryStatusAt`) |
 | Manifest `0x950f…a59d` published, hash matches the record | Confirmed | "synthetic manifest" when space allows |
+| AX1 Crypto Sentinel Agent Certificate on Proof | Confirmed | Use `proofCase` for the certificate, issuer, programme, result and source links. Show the recorded check time and allow a fresh check against the public Verify API. |
 | `licensr.eth` on Ethereum mainnet, resolves to the Licensr address | Confirmed | Do not say issuers or agents have names yet |
 | End-to-end suite, 8 of 8 | Confirmed | "local service against Base mainnet" |
 | One record cost under one cent and took about 6 seconds | Confirmed | "in that run": an observation, not a tariff or guarantee |
