@@ -142,6 +142,7 @@ export function createReceiptService({
   const chainId = Number(BASE.chainId);
   const store = receiptStore(stores, chainId);
   const acceptors = new Set(config.receiptAcceptors ?? []);
+  const internalBindings = new Set(config.receiptInternalBindings ?? []);
   const interval = config.receiptEpochSeconds ?? DEFAULT_RECEIPT_EPOCH_SECONDS;
   const uids = config.schemaUids;
 
@@ -169,7 +170,10 @@ export function createReceiptService({
     if (receipt.timestamp < nowSeconds - MAX_AGE) return invalid(id, 'stale_timestamp');
     if (receipt.timestamp > nowSeconds + CLOCK_TOLERANCE) return invalid(id, 'future_timestamp');
 
-    if (receipt.kind !== 1) {
+    const observedInternally = receipt.agentSigHash === ZERO_BYTES32
+      && internalBindings.has(`${receipt.acceptor}:${receipt.certificateUid}`);
+    if (observedInternally && receipt.kind === 1) return invalid(id, 'malformed');
+    if (receipt.kind !== 1 && !observedInternally) {
       const presented = (await store.read<StoredReceipt>(receiptPath(presentedId)))?.receipt;
       if (!presented) return invalid(id, 'outcome_without_presented');
       if (presented.certificateUid !== receipt.certificateUid || presented.jobIdHash !== receipt.jobIdHash

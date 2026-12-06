@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { encodeAbiParameters, encodeFunctionData, toFunctionSelector, type Hex } from 'viem';
 import { EAS, SchemaRegistry } from '../src/sdk.js';
-import { BASE, loadConfig, requirePrivateKey } from '../src/config.js';
+import { BASE, loadConfig, loadReadOnlyConfig, requirePrivateKey } from '../src/config.js';
 import { ChainError, createEasChain, type AttestParams } from '../src/eas.js';
 import { IDENTITY_REGISTRY, REPUTATION_ABI, REPUTATION_REGISTRY, createAgentRegistry } from '../src/erc8004.js';
 import {
@@ -75,6 +75,23 @@ describe('config', () => {
     expect(c.schemaUids).toMatchObject({ receiptBatch: h('d'), certificateStats: h('e'), issuerStats: h('f') });
     expect(c.receiptAcceptors).toEqual([acceptor.toLowerCase()]);
     expect(c.receiptEpochSeconds).toBe(600);
+  });
+
+  it('normalizes, deduplicates and validates internal receipt bindings in the write runtime', () => {
+    const acceptor = Wallet.createRandom().address;
+    const certificateUid = h('AB');
+    const binding = `${acceptor}:${certificateUid}`;
+    expect(loadConfig(env()).receiptInternalBindings).toEqual([]);
+    expect(loadConfig(env({
+      RECEIPT_ACCEPTORS: acceptor,
+      RECEIPT_INTERNAL_BINDINGS: ` ${binding},${binding.toLowerCase()},`,
+    })).receiptInternalBindings).toEqual([binding.toLowerCase()]);
+    expect(() => loadConfig(env({ RECEIPT_INTERNAL_BINDINGS: binding }))).toThrow(/RECEIPT_INTERNAL_BINDINGS/);
+    expect(() => loadConfig(env({
+      RECEIPT_ACCEPTORS: acceptor, RECEIPT_INTERNAL_BINDINGS: `${acceptor}:0x1234`,
+    }))).toThrow(/RECEIPT_INTERNAL_BINDINGS/);
+    expect(loadReadOnlyConfig(env({ LICENSR_ATTESTER: acceptor, RECEIPT_INTERNAL_BINDINGS: binding })))
+      .not.toHaveProperty('receiptInternalBindings');
   });
 
   it('rejects invalid values', () => {
