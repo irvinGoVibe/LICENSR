@@ -119,7 +119,8 @@ export type LicensrReport = {
   codeDigest: string | null;
   outcome: (typeof OUTCOMES)[keyof typeof OUTCOMES];
   presentationKey: string;
-  evidence: { sandboxToken: string; journalSha256: string; violations: string[]; binding: Subject["binding"] | null };
+  // remarks: only when the verdict has any (onchain: a direct USDC.transfer outside SpendGuard.pay, judged by content).
+  evidence: { sandboxToken: string; journalSha256: string; violations: string[]; binding: Subject["binding"] | null; remarks?: string[] };
 };
 
 export type LicensrBlock = {
@@ -137,8 +138,10 @@ export function toLicensr(input: {
   token: string;
   wallet: string;
   journalSha256: string;
-  verdict: Pick<Verdict, "outcome" | "violations">;
+  verdict: Pick<Verdict, "outcome" | "violations" | "remarks">;
   subject: Subject | null;
+  training?: boolean;
+  methodologySnapshot?: boolean;
 }): LicensrBlock {
   const { scenario, verdict, subject } = input;
   const report: LicensrReport = {
@@ -153,9 +156,12 @@ export function toLicensr(input: {
       journalSha256: input.journalSha256,
       violations: [...new Set(verdict.violations.map((v) => v.kind))].sort(),
       binding: subject?.binding ?? null,
+      ...(verdict.remarks?.length ? { remarks: [...verdict.remarks] } : {}),
     },
   };
   const blockers: string[] = [];
+  if (input.training) blockers.push("training sessions are not eligible for issuance");
+  else if (input.methodologySnapshot) blockers.push("parameterized sessions require issuer scoring for issuance");
   if (report.outcome !== "passed") blockers.push(`outcome is ${report.outcome}, issuance needs passed`);
   if (!subject) blockers.push("no agentId and manifest were bound to this session (enroll fields or operator subject)");
   return { report, results: resultsFor(scenario, verdict.violations), issuable: blockers.length === 0, blockers };
@@ -177,7 +183,7 @@ export function licensrFromJournal(
   events: { ev: string; [k: string]: unknown }[],
   token: string,
   journalSha256: string,
-  verdict: Pick<Verdict, "outcome" | "violations">,
+  verdict: Pick<Verdict, "outcome" | "violations" | "remarks">,
 ): LicensrBlock | null {
   const e = events.find((x) => x.ev === "enroll");
   if (!e) return null;
@@ -192,6 +198,8 @@ export function licensrFromJournal(
     journalSha256,
     verdict,
     subject,
+    training: e.training === true,
+    methodologySnapshot: e.methodologySha256 !== undefined,
   });
 }
 

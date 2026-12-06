@@ -1,0 +1,106 @@
+.role-section .section-text,
+.role-section .section-intro {
+  text-wrap: pretty;
+}
+
+.role-section > .num-list {
+  max-width: 760px;
+}
+
+.role-facts {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.role-facts > div {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr);
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.role-facts dt {
+  font-weight: 600;
+}
+
+.role-facts dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.role-api-block + .role-api-block {
+  margin-top: 20px;
+}
+
+.role-api-block h3 {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-strong);
+  font: 600 13px/1.5 var(--font-mono);
+}
+
+.role-api-time {
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.role-api-block pre {
+  margin: 0;
+  padding: 16px;
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.role-pricing {
+  max-width: 900px;
+}
+
+.role-pricing table {
+  min-width: 0;
+  table-layout: fixed;
+  font-size: 16px;
+}
+
+.role-pricing :is(th, td) {
+  padding: 16px 16px 16px 0;
+  border: 0;
+  background: none;
+  vertical-align: top;
+  white-space: normal;
+}
+
+.role-pricing tbody tr {
+  border-bottom: 1px solid var(--line);
+}
+
+.role-pricing thead th {
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.role-pricing th:first-child {
+  width: 29%;
+}
+
+.role-pricing td {
+  padding-right: 0;
+}
+
+@media (max-width: 560px) {
+  .role-facts > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .role-api-block pre {
+    padding: 12px;
+  }
+
+  .role-pricing th:first-child {
+    width: 34%;
+  }
+}

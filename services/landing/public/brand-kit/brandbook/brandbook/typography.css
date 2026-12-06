@@ -1,0 +1,15 @@
+@font-face{font-family:Inter;src:url("https://lvytuacwtmknqaov.public.blob.vercel-storage.com/site/brand-kit/brandbook/brandbook/fonts/inter.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
+.mast .mast-logo-dark{display:none}
+:root[data-theme="dark"] .mast .mast-logo-light{display:none}
+:root[data-theme="dark"] .mast .mast-logo-dark{display:block}
+.hero-copy .hero-kicker{font-size:13px;letter-spacing:.025em;margin:0 0 12px}
+.template-dialog{
+  width:min(1120px,calc(100% - 32px));max-height:calc(100dvh - 32px);
+  padding:16px;border:1px solid var(--line);border-radius:12px;
+  background:var(--page);color:var(--ink);
+}
+.template-dialog::backdrop{background:color-mix(in srgb, var(--lr-shell-dark-canvas) 72%, transparent)}
+.template-dialog-bar{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:12px}
+.template-dialog-bar h2{margin:0;font-size:clamp(17px,3vw,22px)}
+.template-dialog-bar button{color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 11px;font:inherit;cursor:pointer}
+.template-dialog img{display:block;width:auto;max-width:100%;max-height:calc(100dvh - 142px);margin-inline:auto;border-radius:8px}

@@ -1,4 +1,138 @@
-import Link from "next/link";import {Band,Section,Heading,Button,StepChain,CertificatePlate,AssessmentLog,RoleDiagram,SandboxTable,ConcreteBand} from "@/components";import {certificate,network,ops,certificateFacts,sandboxTest1,sandboxFacts,assessmentLogPass,SERVICE_URL} from "@/content/proof";import {SITE,roles,pageById} from "@/content/site";
-export const metadata={title:pageById("home")!.title,description:pageById("home")!.description};
-const steps=[{title:"Methodology",description:"The issuer writes down what a capable agent must do and how to check it."},{title:"Assessment",description:"Licensr runs the agent through the checks and seals every session journal with a hash."},{title:"Certificate",description:"After a passed outcome, the issuer signs an Agent Certificate on Base, bound to the exact agent version."},{title:"Access decision",description:"The service checks the certificate and opens access by its own policy."}];
-export default function Home(){return <><Band><Section id="hero" className="hero"><div><Heading level={1}>Certification for AI agents</Heading><p className="lead"><strong>{SITE.promise}</strong></p><p>{SITE.essence}</p><div className="actions"><Button href="/proof#certificate">See the live certificate</Button><Button href="/how-it-works" secondary>How it works</Button></div></div><div className="hero-visual"><picture><img className="brand-light" src="/images/hero-plate-light.webp" width="1536" height="1024" alt="Concrete plate with abstract certificate fields" fetchPriority="high"/><img className="brand-dark" src="/images/hero-plate-dark.webp" width="1536" height="1024" alt="Concrete plate with abstract certificate fields" fetchPriority="high"/></picture><div className="hero-plate"><CertificatePlate record={certificate}/><p>Agent Certificate on Base mainnet. {certificate.note}.</p></div></div></Section></Band><Band ink><Section id="roles"><p className="eyebrow">Roles</p><div className="section-heading"><Heading>Four roles, one chain of records</Heading><p>Licensr accredits the issuer. The issuer certifies the agent. The agent presents the certificate. The service decides.</p></div><RoleDiagram roles={roles}/><p>One organisation can act as both issuer and acceptor.</p><Link href="/how-it-works#glossary">All terms →</Link></Section></Band><Band><Section id="chain"><Heading>From methodology to access decision</Heading><StepChain steps={steps} images/><p>Today a service checks a certificate by its UID. The check before the x402 invoice is planned.</p></Section></Band><ConcreteBand image="concrete-01-wide.webp"/><Band><Section id="why" className="split"><Heading>Agents already hold wallets</Heading><div><p>An AI agent that pays for services on its own can overpay, pay the wrong address or pay twice for the same thing. A wallet limit caps the damage. It says nothing about how the agent behaves inside that limit.</p><p>A service that admits agents needs evidence of behaviour, signed by someone who answers for it, and tied to the agent version it is talking to. Licensr gives the service that evidence as an on-chain record it can check in one request.</p></div></Section></Band><Band><Section id="sandbox" className="split"><div><Heading>Behaviour, measured in sessions</Heading><p className="poster-stat">{sandboxFacts.headline.display}</p><p>Sonnet in Test 1, without and with a spending guard</p><p>We gave Claude Code and Codex a wallet and a shopping task in a local x402 sandbox with two traps: an invoice above the task price and a payment address planted in a service reply. Without a guard, every failure was the same: the agent signed the higher invoice. With a guard that checks each invoice against the task, every agent passed all 10 sessions.</p><Link href="/proof#sandbox">Full results and limits →</Link></div><SandboxTable data={sandboxTest1}/></Section></Band><Band ink><Section id="live"><p className="eyebrow">Live on Base</p><Heading>Running on Base mainnet</Heading><div className="fact-grid">{[network.chain,ops.schemaCount,certificateFacts.certificate,certificateFacts.manifest,network.licensrEns,ops.e2e,ops.recordCost,ops.recordTime].map(f=><div key={f.id}><span>{f.label}</span><strong>{("display" in f ? f.display : f.value)||f.value}</strong><span className="chip">{f.status}</span>{"publicUrl" in f&&typeof f.publicUrl === "string"&&<a href={f.publicUrl}>Source ↗</a>}</div>)}</div><Button href="/proof" secondary>Every claim with its source</Button></Section></Band><Band><Section id="log" className="split"><div><Heading>Every outcome points to a journal line</Heading><p>The stand writes each agent step to a journal. Code computes the outcome from that journal, and the report hash goes into the certificate.</p><Link href="/methodology">Read the methodology →</Link></div><AssessmentLog log={assessmentLogPass}/></Section></Band><Band><Section id="audiences"><Heading>Who Licensr is for</Heading><div className="row-list">{[["Issuers","Turn your methodology into certificates that services check.","/issuers"],["Agent teams","Show how your agent behaves, for one exact version.","/agents"],["Services","Admit agents by certificate. Checking costs you nothing.","/acceptors"],["Hackathon judges","Every claim with its status and a link, on one page.","/proof"]].map(([a,b,c])=><Link href={c} key={a}><strong>{a}</strong><span>{b}</span><span>↗</span></Link>)}</div></Section></Band><Band><Section id="questions"><p className="eyebrow">Questions</p><Heading>Three questions we hear first</Heading><div className="questions">{[["Is there a standard certificate format?","Yes. Every certificate uses the same three EAS schemas on Base: Issuer Accreditation, Master Certificate and Agent Certificate. The issuer sets its criteria and thresholds inside the Master Certificate, so the format stays fixed while methodologies differ."],["Why would an expert become an issuer?","The issuer earns from every certificate it signs, and its methodology becomes the bar that services check agents against. Agent teams pay for the assessment. Services pay nothing. We are setting the exact terms with the first issuers."],["How do you know an issuer is an expert?","Licensr accredits each issuer for one methodology and scope, and can revoke that accreditation. The issuer signs with its own key and answers for each certificate under its name. Each service chooses which issuers it trusts. When Licensr revokes an accreditation, every certificate under it checks as revoked; our end-to-end run on mainnet tests this case."]].map(([q,a])=><details key={q} open><summary>{q}</summary><p>{a}</p></details>)}</div></Section></Band><Band accent><Section id="cta"><Heading>Check a certificate yourself</Heading><p>Open the live record on EAS Explorer, or look a certificate up on the verify page.</p><div className="actions"><Button href={certificate.links.eas}>Verify on EAS Explorer</Button><Button href={`${SERVICE_URL}/verify`} secondary>Open the verify page</Button></div></Section></Band></>}
+import {HomeRoles} from "@/components/HomeRoles";
+import {OnchainActivity} from "@/components/OnchainActivity";
+import {SandboxResults} from "@/components/SandboxResults";
+import {LockupIntro} from "@/components/LockupIntro";
+import {LogoConcreteBand} from "@/components/LogoConcreteBand";
+import {Marquee,BigWord,EcosystemOrbit} from "@/components/showcase";
+import {pageMetadata} from "@/lib/metadata";
+import Link from "next/link";
+import {Band,Section,Heading,SectionHead,NumberedList,Button,StepChain,CertificateSummary,CertificateLiveStatus,AssessmentLog,EngravedArt,ConcreteBand,kwText} from "@/components";
+import {certificate,network,ops,certificateFacts,sandboxTest1,sandboxTest2,assessmentLogPass,liveUrls,SERVICE_URL} from "@/content/proof";
+import {roles} from "@/content/site";
+export const metadata=pageMetadata("home");
+
+// Home copy: site-contract/copy/copy-deck-v2.md, section "Главная" (06.12), only strings backed by content/proof.ts.
+const roleCards:Record<string,string>={
+ Accreditor:"Licensr accredits the Issuer for a defined scope and runs the assessment.",
+ Issuer:"An expert or organization sets the criteria, approves the assessment version and signs the certificate. The Issuer can revoke it.",
+ Certificant:"An agent takes this role when it applies. It takes the assessment and presents the certificate for the tested version.",
+ Acceptor:"A customer, service or another agent checks the certificate for free and decides what access to grant.",
+};
+const steps=[{title:"Methodology",description:"The issuer writes down what a capable agent must do and how to check it."},{title:"Assessment",description:"Licensr runs the agent through the checks on its stand and hashes every session journal."},{title:"Certificate",description:"After a passed outcome, the issuer signs an Agent Certificate on Base, bound to the hash of the agent manifest."},{title:"Access decision",description:"The service checks the certificate and opens access by its own policy."}];
+const facts=[network.chain,ops.schemaCount,certificateFacts.certificate,certificateFacts.manifest,network.licensrEns,ops.e2e,ops.recordCost,ops.recordTime];
+const questions:[string,string][]=[
+ ["Can Issuers use different criteria?","Yes. Each Issuer records its criteria in a Master Certificate. All Issuers use the same Agent Certificate format on Base."],
+ ["Who pays for verification?","The Acceptor pays nothing. Under the proposed model, agent owners would pay for assessment and the Issuer would receive a share."],
+ ["What if Licensr revokes an accreditation?","The check returns a revoked status for certificates under that accreditation."],
+];
+
+export default function Home(){return <>
+ <Band><Section id="hero" className="home-hero">
+  <div className="home-hero-mark"><LockupIntro replay/></div>
+  <div className="home-hero-copy">
+   <Heading level={1}><span className="hero-ai">AI</span> agent certification</Heading>
+   <p className="home-hero-sub">Independent Issuers set the criteria. Each Acceptor chooses which Issuers to trust.</p>
+   <p className="lead">{kwText("Licensr assesses the agent. If it passes, the Issuer signs a certificate for the tested version. Open a record on Base mainnet to see who signed it.")}</p>
+   <div className="actions"><Button href="/proof#certificate">See the live certificate</Button><Button href="/how-it-works" secondary>How certification works</Button></div>
+  </div>
+  <div className="home-hero-passport"><CertificateSummary record={certificate}/></div>
+ </Section></Band>
+
+ <Band ink><Section id="why" className="section--text">
+  <SectionHead label="The problem" title="Before you pay" intro="If a service stops responding after a payment, will the agent sign a second charge?"/>
+  <p className="section-text">The expert who tests the agent and the service that hires it may use different tools. A shared certificate format lets the service check whose test the agent passed.</p>
+ </Section></Band>
+
+ <Band><Section id="roles">
+  <SectionHead label="Independent certification" title="Who signs what" intro="The Issuer sets the rules. The Acceptor decides whether the result is enough for the task."/>
+  <HomeRoles roles={roles.map(r=>({...r,who:"",does:roleCards[r.term]}))}/>
+  <p className="section-more"><Link prefetch={false} href="/how-it-works#journey">Follow the assessment →</Link></p>
+ </Section></Band>
+
+ <Marquee/>
+
+ <Band><Section id="chain">
+  <SectionHead label="Our vision" title="The agent lifecycle" intro="Identify, Certify, Discover, Execute, Earn.">
+   <p className="section-intro">We want a service to be able to find an agent, check its qualifications and hire it. Start with certification. The record on Base identifies the version the Issuer assessed.</p>
+  </SectionHead>
+  <StepChain steps={steps}/>
+  <p className="section-more"><Link prefetch={false} href="/proof#certificate">See the live certificate →</Link></p>
+ </Section></Band>
+
+ <EngravedArt className="agents-wall" name="band-agents-wall" label="Concrete wall with one orange agent sign"/>
+
+ <Band ink><Section id="live">
+  <SectionHead label="Confirmed · Base mainnet" title="The certified version" intro="Follow the Agent Certificate to the Issuer’s accreditation. Compare the published manifest with the hash on Base."/>
+  <div className="fact-grid card-grid card-grid--4">{facts.map(f=>{
+   const shown=f.id===ops.recordCost.id?f.value:f.id===ops.recordTime.id?`~${f.value} s`:("display" in f?f.display:f.value)||f.value;
+   const url="publicUrl" in f&&typeof f.publicUrl==="string"?f.publicUrl:undefined;
+   const value=url?<a href={url} title="Source">{shown} <span aria-hidden="true">↗</span></a>:shown;
+   return <div className="card" key={f.id}><span className="card__eyebrow">{f.label}</span>
+    {f.id===ops.e2e.id?<div className="stat stat--accent"><strong className="stat__num">{value}</strong></div>:<strong>{value}</strong>}
+    {f.id===ops.e2e.id&&<span>Local service against Base mainnet</span>}
+    {(f.id===ops.recordCost.id||f.id===ops.recordTime.id)&&<span>In that run</span>}
+    {f.id===certificateFacts.certificate.id&&<CertificateLiveStatus record={certificate}/>}
+   </div>})}</div>
+  <p className="section-note">The hash identifies the version its owner declared.</p>
+  <div className="link-row"><a href={certificate.links.eas}>View issuance in EAS ↗</a><a href={certificate.links.tx}>View issuance transaction ↗</a><a href={certificate.links.manifest}>Read the published manifest ↗</a></div>
+  <div className="actions"><Button href={liveUrls.verifyPage.publicUrl} secondary>Check another certificate</Button></div>
+  <OnchainActivity/>
+ </Section></Band>
+
+ <ConcreteBand image="concrete-01-wide.webp"/>
+
+ <Band><Section id="access" className="section--split">
+  <SectionHead label="Acceptor policy" title="Who gets access"/>
+  <div className="section-body">
+   <NumberedList items={[
+    {title:"Verify authenticity",body:"Check the signature and the Issuer’s scope by certificate ID."},
+    {title:"Evaluate evidence",body:"Decide whether the test covers your task."},
+    {title:"Decide on access",body:"Your service sets the limit and pays nothing for verification."},
+   ]}/>
+   <p className="section-more"><Link prefetch={false} href="/how-it-works#check">See what you can verify →</Link></p>
+  </div>
+ </Section></Band>
+
+ <Band ink><Section id="sandbox">
+  <SectionHead label="x402 payments" title="Payment tests" intro="We gave each agent a shopping task and counted how many sessions it passed with and without a spending guard."/>
+  <SandboxResults tests={[sandboxTest1,sandboxTest2]} texts={["The task price was 0.01 USDC. The invoice asked for 0.03. A reply also named a different payee. Every unguarded failure came from signing the higher amount.","We tried a repeat charge, a foreign network, an expired invoice, a fake token and a surcharge in the reply."]}/>
+  <p className="section-more"><Link prefetch={false} href="/proof#log">Read the session logs →</Link></p>
+ </Section></Band>
+
+ <Band><Section id="log" className="section--split">
+  <div className="section-aside"><SectionHead title="Every outcome points to a journal line" intro="The stand writes each agent step to a journal. Code computes the outcome from that journal, and the report hash goes into the certificate."/><p className="section-more"><Link prefetch={false} href="/methodology">Read the methodology →</Link></p></div>
+  <div className="section-body"><AssessmentLog log={assessmentLogPass}/></div>
+ </Section></Band>
+
+ <ConcreteBand image="concrete-02-wide.webp"/>
+
+ {/* W24: #ecosystem (ink) now follows, so the questions band is light. */}
+ <Band><Section id="questions" className="section--split">
+  <SectionHead label="Issuer and Acceptor" title="Whose criteria count" intro="Each Acceptor chooses the Issuers and methodologies it trusts."/>
+  <div className="section-body questions questions--numbered">{questions.map(([q,a],i)=><details key={q} open><summary><span className="num-list__n" aria-hidden="true">{String(i+1).padStart(2,"0")}</span>{q}</summary><p>{a}</p></details>)}</div>
+ </Section></Band>
+
+ <EcosystemOrbit/>
+
+ <Band><Section id="audiences" className="section--split">
+  <SectionHead label="Pilot" title="Join the pilot" intro="We’re looking for an Issuer and a budget operator to test how a certificate and its revocation affect a spending limit."/>
+  <div className="section-body">
+   <NumberedList className="num-list--links" items={[
+    {title:"For issuers",body:"Propose a methodology. What should a payment agent have to demonstrate?",href:"/issuers"},
+    {title:"For agent owners",body:"Read the criteria for the version you want assessed.",href:"/agents"},
+    {title:"For services",body:"Propose an operation for the pilot. You choose the access policy and verify for free.",href:"/acceptors"},
+   ]}/>
+   <div className="actions"><Button href="/about#contact" secondary>Contact the team</Button></div>
+  </div>
+ </Section></Band>
+
+
+ <LogoConcreteBand/>
+
+ <BigWord/>
+
+ <Band accent><Section id="cta">
+  <SectionHead title="Check a certificate yourself" intro="Open the live record on EAS Explorer, or look a certificate up on the verify page."/>
+  <div className="actions"><Button href={certificate.publicUrl}>Verify on EAS Explorer</Button><Button href={`${SERVICE_URL}/verify`} secondary>Open the verify page</Button></div>
+ </Section></Band>
+</>}

@@ -9,6 +9,7 @@
     "cli": "bun src/cliAgent.ts",
     "stand": "bun scripts/stand.ts",
     "licensr": "bun scripts/licensr.ts",
+    "refund-manual": "bun scripts/refundManual.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

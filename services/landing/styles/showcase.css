@@ -1,0 +1,132 @@
+/* W18 showcase components: marquee divider, big word reveal, ecosystem orbit.
+   Self-contained: classes start with .sc-, colours come from theme tokens only.
+   Motion: transform and clip only; static under prefers-reduced-motion and without JS. */
+
+.sc-mark-accent{fill:var(--accent)}
+.sc-mark-ink{fill:var(--ink)}
+.sc-mark-line{fill:none;stroke:var(--ink);stroke-linejoin:round}
+
+/* ---------- 1. Marquee divider ---------- */
+.sc-marquee{position:relative;overflow:hidden;padding:48px 0}
+.sc-marquee__viewport{overflow:hidden}
+.sc-marquee__track{display:flex;width:max-content}
+.sc-marquee__group{display:flex;flex:none}
+.sc-marquee__item{display:inline-flex;align-items:center;flex:none;font:800 clamp(64px,10vw,152px)/1 Mona,sans-serif;letter-spacing:.005em;white-space:nowrap;color:var(--ink);padding-block:.06em}
+.sc-marquee__star{width:.56em;height:.56em;margin:0 .42em;flex:none;stroke:var(--accent);stroke-width:3px;overflow:visible}
+.sc-marquee[data-ready] .sc-marquee__track{animation:sc-marquee 52s linear infinite}
+.sc-marquee[data-offscreen] .sc-marquee__track,.sc-marquee:focus-within .sc-marquee__track,.sc-marquee__viewport:hover .sc-marquee__track{animation-play-state:paused}
+@keyframes sc-marquee{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
+@media (max-width:767px){.sc-marquee{padding:32px 0}.sc-marquee__star{stroke-width:2px}}
+@media (prefers-reduced-motion:reduce){.sc-marquee .sc-marquee__track{animation:none!important}}
+
+/* ---------- 2. Big word reveal ---------- */
+.sc-bigword{overflow:hidden}
+.sc-bigword__inner{box-sizing:content-box;max-width:var(--content-max,1312px);margin:0 auto;padding:24px var(--grid-margin,20px) 40px;container-type:inline-size}
+.sc-bigword__line{max-width:none;width:100%;margin:0;overflow:hidden;clip-path:inset(0 0 0 0);line-height:.9;padding-bottom:.04em}
+/* Fallback size before measurement (and without JS): "Certified." in Mona 800 at -.03em is about 4.05em wide. */
+.sc-bigword__word{display:inline-block;white-space:nowrap;font:800 24cqi/.9 Mona,sans-serif;letter-spacing:.005em;color:var(--ink);transform:translate3d(0,0,0);will-change:transform}
+.sc-bigword__dot{color:var(--accent)}
+.sc-bigword__inner[data-state="hidden"] .sc-bigword__word{transform:translate3d(0,105%,0)}
+.sc-bigword__inner[data-state="shown"] .sc-bigword__word{transition:transform 820ms cubic-bezier(.23,1,.32,1)}
+@media (prefers-reduced-motion:reduce){.sc-bigword__inner .sc-bigword__word{transform:none!important;transition:none!important}}
+
+/* ---------- 3. Ecosystem orbit ---------- */
+.sc-orbit{margin-top:16px}
+.sc-orbit__stage{position:relative;aspect-ratio:1200/640;width:100%}
+.sc-orbit__rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.sc-orbit__rings ellipse{fill:none;stroke:var(--line-strong);stroke-width:1px}
+.sc-orbit__mark{position:absolute;left:50%;top:50%;width:clamp(94px,11.7vw,156px);transform:translate(-50%,-50%);display:block;padding:0;border:0;border-radius:12px;background:none;color:inherit;cursor:pointer}
+.sc-orbit__mark .am{display:block;width:100%;height:auto}
+.sc-orbit__group-name{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;margin:0}
+.sc-orbit__list{list-style:none;margin:0;padding:0}
+.sc-orbit__item{position:absolute;transform:translate(-50%,-50%)}
+.sc-orbit__node{position:relative;display:grid;place-items:center;width:clamp(72px,7vw,96px);aspect-ratio:1;border:0;border-radius:12px;background:none;color:var(--ink);font:500 12px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;padding:0}
+.sc-orbit__node[data-node="x402"]{text-transform:none}
+.sc-orbit__node:focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+.sc-orbit__item[data-active] .sc-orbit__node{color:var(--accent-text)}
+/* W23 node outlines (OrbitShape): field-coloured fill hides the ring line behind the node; 1 px line-strong stroke, ink on
+   hover, 2 px orange on the active node (the old border + inset ring). The button box stays the hit area. */
+.sc-orbit__shape{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.sc-orbit__shape-fill{fill:var(--bg);stroke:none}
+.sc-orbit__shape-line{fill:none;stroke:var(--line-strong);stroke-width:1px;stroke-linejoin:round;stroke-linecap:round;transition:stroke 160ms ease}
+.sc-orbit__node:hover .sc-orbit__shape-line{stroke:var(--ink)}
+.sc-orbit__item[data-active] .sc-orbit__shape-line{stroke:var(--accent);stroke-width:2px}
+.sc-orbit__node>:not(.sc-orbit__shape,.sr-only){position:relative}
+.sc-orbit__item-caption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.sc-orbit__caption{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;min-height:3em;margin:24px 0 0;padding-top:16px;border-top:1px solid var(--line);color:var(--ink-2)}
+.sc-orbit__caption-label{font:500 13px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text)}
+@media (max-width:767px){
+ .sc-orbit__stage{aspect-ratio:auto;display:grid;gap:32px}
+ .sc-orbit__rings,.sc-orbit__mark{display:none}
+ .sc-orbit__group-name{position:static;width:auto;height:auto;overflow:visible;clip:auto;font:500 12px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin-bottom:12px}
+ .sc-orbit__list{display:grid;border-top:1px solid var(--line)}
+ .sc-orbit__item{position:static;transform:none;display:grid;grid-template-columns:76px minmax(0,1fr);gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+ .sc-orbit__node{width:76px;font-size:11px;letter-spacing:.02em}
+ .sc-orbit__item-caption{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal;color:var(--ink-2);font-size:15px;line-height:1.45}
+ .sc-orbit__caption{display:none}
+}
+
+/* W15c: orbit node content. Role nodes: line glyph over the caps label. Partner nodes: the official logo as a CSS mask filled
+   with ink (orange on the active node); hover or keyboard focus shows the original-colour file (x402 has none and stays mono). */
+.sc-orbit__node{gap:4px;align-content:center}
+.sc-orbit__node[data-shape="issuers"]{padding-bottom:2%}
+.sc-orbit__node[data-shape="agents"]{padding-left:12%}
+.sc-orbit__node[data-shape="issuers"] .sc-orbit__glyph{width:22%}
+.sc-orbit__node[data-shape="tile"]{grid-template-areas:"logo"}
+.sc-orbit__node[data-shape="tile"]:has(>.sc-orbit__label){grid-template-areas:"logo" "label"}
+.sc-orbit__node[data-shape="tile"] .sc-orbit__label{grid-area:label;font-size:10px;letter-spacing:.08em}
+.sc-orbit__glyph{width:34%;height:auto;color:var(--ink)}
+.sc-orbit__item[data-active] .sc-orbit__glyph{color:var(--accent)}
+.sc-orbit__label{display:block}
+.sc-orbit__logo,.sc-orbit__logo-color{grid-area:logo;display:block;width:min(64%,calc(var(--logo-h,24%)*var(--logo-ratio,1)));height:auto;aspect-ratio:var(--logo-ratio,1);transition:opacity 160ms ease}
+.sc-orbit__node[data-node="eas"]{--logo-h:40%}
+.sc-orbit__node[data-node="base"]{--logo-h:30%}
+.sc-orbit__node[data-node="ens"]{--logo-h:27%}
+.sc-orbit__logo{background:var(--ink);-webkit-mask:var(--logo) center/contain no-repeat;mask:var(--logo) center/contain no-repeat}
+.sc-orbit__logo[data-tonal]{-webkit-mask-source-type:luminance;mask-mode:luminance}
+.sc-orbit__item[data-active] .sc-orbit__logo{background:var(--accent)}
+.sc-orbit__logo-color{object-fit:contain;opacity:0}
+.sc-orbit__node:is(:hover,:focus-visible) .sc-orbit__logo-color{opacity:1}
+.sc-orbit__node:is(:hover,:focus-visible) .sc-orbit__logo:has(+.sc-orbit__logo-color){opacity:0}
+@media (max-width:767px){.sc-orbit__glyph{width:30%}.sc-orbit__item:has(>[data-shape="issuers"]){padding-bottom:24px}}
+
+/* W23: centre mark, the logo intro in code (AnimatedMark + MarkIntro). Timing follows the approved intro (60 fps frames in
+   video-gen 046 tokens.ts, here in seconds): flag .13-.43, route .33-1.37, frame corner .5-1.4, big star 1.0-1.97,
+   arrowhead 1.23-1.5, seal star falls 2.0-2.47 and settles to 2.75, seal pops 2.55-2.85, glint 2.85-3.4, drift 0-3.
+   Static final mark without data-run (no JS, reduced motion, phones hide it). armed holds the first frame until in view. */
+.am{--am-out:cubic-bezier(.05,.7,.1,1);--am-pen:cubic-bezier(.35,0,.2,1);--am-fall:cubic-bezier(.55,0,.9,.45);--am-drift:cubic-bezier(.2,0,0,1);transition:opacity 300ms ease}
+.am[data-run="out"]{opacity:0}
+.am-pen{stroke-dasharray:1 2;stroke-dashoffset:0}
+.am-bigstar{stroke-dasharray:1 1;stroke-dashoffset:0}
+.am-glint{stroke:color-mix(in oklab,var(--accent),var(--ink) 45%);stroke-dasharray:.16 3;opacity:0}
+.am-cam{transform-box:view-box;transform-origin:47px 50px}
+.am-tri{transform-box:view-box;transform-origin:4px 15px}
+.am-seal{transform-box:view-box;transform-origin:76px 74px}
+.am-sealstar{transform-box:fill-box;transform-origin:50% 50%}
+@media (prefers-reduced-motion:no-preference){
+  .am:is([data-run="armed"],[data-run="play"]) .am-cam{animation:am-cam 3s var(--am-drift) both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-tri{animation:am-tri .3s var(--am-out) .13s both,am-fade .13s linear .13s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-pen--route{animation:am-pen 1.03s var(--am-pen) .33s both,am-fade .02s linear .33s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-pen--frame{animation:am-pen .9s var(--am-pen) .5s both,am-fade .02s linear .5s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-bigstar{animation:am-pen .97s var(--am-pen) 1s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-arrow{animation:am-arrow .27s var(--am-out) 1.23s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-sealstar{animation:am-drop .75s 2s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-seal{animation:am-seal .3s var(--am-out) 2.55s both}
+  .am:is([data-run="armed"],[data-run="play"]) .am-glint{animation:am-glint .55s linear 2.85s both}
+  .am[data-run="armed"] *{animation-play-state:paused!important}
+}
+@keyframes am-fade{from{opacity:0}to{opacity:1}}
+@keyframes am-cam{from{transform:scale(1.05)}to{transform:scale(1)}}
+@keyframes am-tri{from{transform:scale(.6)}to{transform:scale(1)}}
+@keyframes am-pen{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes am-arrow{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+/* The small seal star falls in from above (as in the word intro: turns -90 to 0, grows .8 to 1.2 on the way), lands at .47 s,
+   then settles to its size with a 2.5 unit bounce. */
+@keyframes am-drop{
+  0%{opacity:0;transform:translate(12px,-80px) rotate(-90deg) scale(.8);animation-timing-function:cubic-bezier(.55,0,.9,.45)}
+  6%{opacity:1}
+  63%{transform:translate(0,0) rotate(0) scale(1.2);animation-timing-function:cubic-bezier(.33,1,.68,1)}
+  80%{transform:translate(0,-2.5px) rotate(0) scale(1);animation-timing-function:cubic-bezier(.65,0,.35,1)}
+  100%{opacity:1;transform:translate(0,0) rotate(0) scale(1)}}
+@keyframes am-seal{0%{opacity:0;transform:scale(1.15)}30%{opacity:1}70%{transform:scale(.97)}100%{opacity:1;transform:scale(1)}}
+@keyframes am-glint{0%{stroke-dashoffset:.16;opacity:0}50%{opacity:.75}100%{stroke-dashoffset:-1;opacity:0}}

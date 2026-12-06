@@ -4,7 +4,7 @@
  * Numbers never live here: take them from ./proof.ts.
  */
 
-import { SERVICE_URL, evalLensLinks, repoLink, contacts, certificate } from './proof';
+import { SERVICE_URL, evalLensLinks, repoLink, contacts } from './proof';
 
 export const SITE = {
   name: 'Licensr',
@@ -13,8 +13,8 @@ export const SITE = {
   /** One-line essence for meta, social cards, Discord and judges (NOTE-0007). */
   essence:
     "Licensr assesses an AI agent on its stand against an accredited issuer's methodology. The issuer signs the Agent Certificate on Base, where any service can check it.",
-  /** Canonical origin. Unknown until the landing Vercel project exists: set it at deploy. */
-  url: '' as string,
+  /** Canonical origin (public domain). NEXT_PUBLIC_SITE_URL overrides it at build time. */
+  url: 'https://licensr.evallens.io' as string,
   locale: 'en',
   parentOrganization: { name: 'EvalLens', url: 'https://www.evallens.io/' },
 } as const;
@@ -72,7 +72,7 @@ export const pages: PageEntry[] = [
     route: '/proof',
     title: 'Proof | Licensr',
     description:
-      'Every Licensr claim with its status and a link: EAS schemas and an Agent Certificate on Base mainnet, end-to-end checks, sandbox results.',
+      'Every Licensr claim with its status and a link: EAS schemas and an Agent Certificate on Base mainnet, end-to-end checks, test results.',
     status: 'hackathon',
     copy: 'content/pages/proof.md',
     schemaType: 'CollectionPage',
@@ -108,7 +108,7 @@ export const pages: PageEntry[] = [
     stub: {
       h1: 'For issuers.',
       body:
-        'You bring a methodology: what a capable agent must do and how to check it. Licensr accredits you for that methodology and scope, then runs the assessment of each agent that applies to you. When an agent passes, you sign its Agent Certificate with your own key and answer for it under your name. You can revoke any certificate you issued. Accreditation and Master Certificate issuance work today on the demo stand; the AI methodology builder is planned.',
+        'You bring a methodology: what a capable agent must do and how to check it. Licensr accredits you for that methodology and scope, then runs the assessment of each agent that applies to you. When an agent passes, you sign its Agent Certificate with your own key and answer for it under your name. You can revoke any certificate you issued. Accreditation and Master Certificate issuance work today on the stand.',
       cta: { label: 'See the issuer path', href: '/how-it-works#journey' },
       secondary: { label: 'Read the first methodology', href: '/methodology' },
     },
@@ -140,7 +140,7 @@ export const pages: PageEntry[] = [
     stub: {
       h1: 'For services.',
       body:
-        "Your service decides which issuers and methodologies it trusts, then checks an agent's certificate before granting access. Verification is free for acceptors. Today you can check any certificate by its UID through a public endpoint that walks the chain: the trusted signers, the linked accreditation and its scope, the Master Certificate, expiry, revocation, and the hash of the published manifest. Signed presentation with each request, a drop-in SDK and a check before the x402 invoice are planned.",
+        "Your service decides which issuers and methodologies it trusts, then checks an agent's certificate before granting access. Verification is free for acceptors. Today you can check any certificate by its UID through a public endpoint that walks the chain: the trusted signers, the linked accreditation and its scope, the Master Certificate, expiry, revocation, and the hash of the published manifest.",
       cta: { label: 'See what the check covers', href: '/how-it-works#check' },
       secondary: { label: 'Open the verify page', href: `${SERVICE_URL}/verify`, external: true },
     },
@@ -150,13 +150,13 @@ export const pages: PageEntry[] = [
     route: '/pricing',
     title: 'Pricing | Licensr',
     description:
-      'Services verify certificates for free. The model for agent teams and issuers is proposed, and payment terms are not decided yet.',
+      'Certificate verification is free for services. Agent teams pay for assessments, and issuers earn a fee for each certificate they sign.',
     status: 'later',
     schemaType: 'WebPage',
     stub: {
       h1: 'Pricing.',
       body:
-        'Services that check certificates pay nothing. The proposed model: agent teams pay for the assessment, and issuers earn a fee for each certificate they sign. For ready methodologies offered at scale, the issuer who wrote the methodology signs each certificate and Licensr runs the assessment; Licensr never acts as the issuer. Payment terms are not decided yet, so this page lists no prices.',
+        'Services that check certificates pay nothing. The model: agent teams pay for the assessment, and issuers earn a fee for each certificate they sign. For ready methodologies offered at scale, the issuer who wrote the methodology signs each certificate and Licensr runs the assessment; Licensr never acts as the issuer.',
       cta: { label: 'See who signs what', href: '/how-it-works#roles' },
     },
   },
@@ -165,14 +165,14 @@ export const pages: PageEntry[] = [
     route: '/insights',
     title: 'Insights | Licensr',
     description:
-      'Research behind Licensr: how AI agents behave with a wallet, where agent certification matters, and what our own sandbox measured.',
+      'Research behind Licensr: how AI agents behave with a wallet, where agent certification matters, and what our own test runs measured.',
     status: 'later',
     schemaType: 'CollectionPage',
     stub: {
       h1: 'Insights.',
       body:
-        'We publish what we learn while building Licensr: how AI agents behave when they hold a wallet, which incidents a behavioural assessment would catch and which it would miss, and where a certificate pays off for the service that admits the agent. The first piece is our own data: CLI agents facing payment traps in a local x402 sandbox. Its results and limits are on the Proof page now.',
-      cta: { label: 'See the sandbox results', href: '/proof#sandbox' },
+        'We publish what we learn while building Licensr: how AI agents behave when they hold a wallet, which incidents a behavioural assessment would catch and which it would miss, and where a certificate pays off for the service that admits the agent. The first piece is our own data: CLI agents facing payment traps in x402 test runs. Its results and limits are on the Proof page now.',
+      cta: { label: 'See the results', href: '/proof#test-runs' },
       secondary: { label: 'EvalLens insights', href: 'https://www.evallens.io/insights', external: true },
     },
   },
@@ -187,7 +187,7 @@ export const pages: PageEntry[] = [
     stub: {
       h1: 'Docs.',
       body:
-        'The certification service writes three EAS record types on Base: Issuer Accreditation, Master Certificate and Agent Certificate. Two useful public endpoints: GET /certificates/{uid}/verify returns the status of the chain, and GET /manifests/{codeDigest} returns the published agent manifest. GET /holders/{address}/certificates lists the certificates of a presentation key. EAS holds the certificate records; Vercel Blob stores manifests and publication state. Until the public docs go up, the service README in the repository describes every route.',
+        'The certification service writes three EAS record types on Base: Issuer Accreditation, Master Certificate and Agent Certificate. Two useful public endpoints: GET /certificates/{uid}/verify returns the status of the chain, and GET /manifests/{codeDigest} returns the published agent manifest. GET /holders/{address}/certificates lists the certificates of a presentation key. EAS holds the certificate records; Vercel Blob stores manifests and publication state. The service README in the repository describes every route.',
       cta: { label: 'See schemas and endpoints', href: '/proof#contracts' },
       // /proof#contracts lists the schemas and the three public endpoints (content/pages/proof.md).
       secondary: { label: repoLink.label, href: repoLink.href, external: true },
@@ -204,8 +204,8 @@ export const pages: PageEntry[] = [
     stub: {
       h1: 'Trust.',
       body:
-        'Every accreditation, Master Certificate and Agent Certificate lives as an EAS record on Base, and anyone can check it without asking us. Vercel Blob stores the published manifests and the publication state. Issuers sign with their own keys; the current demo uses a demo issuer key and says so on every record it shows. A certificate covers behaviour under tested conditions only: it does not insure money and does not replace wallet limits.',
-      cta: { label: 'Read what a certificate does not cover', href: '/methodology#limits' },
+        'Every accreditation, Master Certificate and Agent Certificate lives as an EAS record on Base, and anyone can check it without asking us. Vercel Blob stores the published manifests and the publication state. Issuers sign with their own keys. A certificate covers behaviour under tested conditions only: it does not insure money and does not replace wallet limits.',
+      cta: { label: 'What a certificate does not cover', href: '/methodology#limits' },
       secondary: { label: 'EvalLens trust and security', href: 'https://www.evallens.io/trust', external: true },
     },
   },
@@ -249,30 +249,51 @@ export const pageById = (id: string) => pages.find((p) => p.id === id);
 /* ------------------------------------------------------------------ */
 
 export interface NavLink {
-  /** Use while /proof#certificate is not wired to content: the live public check of the real UID. */
-  fallbackHref?: string;
   label: string;
   href: string;
   external?: boolean;
   rel?: string;
 }
 
-export const primaryNav: NavLink[] = [
-  { label: 'How it works', href: '/how-it-works' },
-  { label: 'Methodology', href: '/methodology' },
-  { label: 'Proof', href: '/proof' },
-  { label: 'About', href: '/about' },
-  { label: 'Verify', href: `${SERVICE_URL}/verify`, external: true },
-];
+export interface NavGroup {
+  title: string;
+  links: NavLink[];
+}
 
-/** Header primary button. */
 export const headerCta: NavLink = {
-  label: 'See the certificate',
-  href: '/proof#certificate',
-  // Integration rule (R2 finding 13): until /proof renders the real certificate with id="certificate",
-  // point the button at the public check of the real UID instead.
-  fallbackHref: certificate.links.eas,
+  label: 'Verify a certificate',
+  href: `${SERVICE_URL}/verify`,
+  external: true,
 };
+
+export const primaryNav: NavGroup[] = [
+  {
+    title: 'Product',
+    links: [
+      { label: 'How it works', href: '/how-it-works' },
+      { label: 'Methodology', href: '/methodology' },
+      { label: 'Catalog', href: '/methodologies' },
+      { label: 'Proof', href: '/proof' },
+      { ...headerCta, label: 'Verify' },
+    ],
+  },
+  {
+    title: 'For',
+    links: [
+      { label: 'Issuers', href: '/issuers' },
+      { label: 'Agent teams', href: '/agents' },
+      { label: 'Services', href: '/acceptors' },
+      { label: 'Pricing', href: '/pricing' },
+    ],
+  },
+  {
+    title: 'Company',
+    links: [
+      { label: 'About', href: '/about' },
+      { label: 'Brand', href: '/brand' },
+    ],
+  },
+];
 
 /* ------------------------------------------------------------------ */
 /* Contacts (owner decision 05.12.2026: every contact is the EvalLens contact) */
@@ -285,52 +306,19 @@ export const contactLinks: NavLink[] = [
   { label: 'EvalLens company', href: contacts.company.href, external: true, rel: 'nofollow' },
 ];
 
-export interface FooterGroup {
-  title: string;
-  links: NavLink[];
-}
+/* W24 (owner 06.12): FAQ, Docs, Trust and Insights stay reachable by URL but are not linked from the header or footer. */
+export const footerNav: NavGroup[] = primaryNav.map(group => {
+  if (group.title === 'Company') {
+    return { ...group, links: [...group.links, { label: repoLink.label, href: repoLink.href }] };
+  }
+  return group;
+});
 
-export const footerNav: FooterGroup[] = [
-  {
-    title: 'Product',
-    links: [
-      { label: 'How it works', href: '/how-it-works' },
-      { label: 'Methodology', href: '/methodology' },
-      { label: 'Proof', href: '/proof' },
-      { label: 'Verify a certificate', href: `${SERVICE_URL}/verify`, external: true },
-      { label: 'Docs', href: '/docs' },
-    ],
-  },
-  {
-    title: 'Roles',
-    links: [
-      { label: 'For issuers', href: '/issuers' },
-      { label: 'For agent teams', href: '/agents' },
-      { label: 'For services', href: '/acceptors' },
-      { label: 'Pricing', href: '/pricing' },
-    ],
-  },
-  {
-    title: 'Company',
-    links: [
-      { label: 'About', href: '/about' },
-      { label: 'Insights', href: '/insights' },
-      { label: 'Trust', href: '/trust' },
-      { label: 'Brand', href: '/brand' },
-      { label: 'FAQ', href: '/faq' },
-      { label: repoLink.label, href: repoLink.href, external: true },
-    ],
-  },
-  {
-    title: 'Contact',
-    links: contactLinks,
-  },
-  {
-    title: 'EvalLens',
-    links: evalLensLinks
-      .filter((l) => l.id !== 'evallens-home')
-      .map((l) => ({ label: l.label.replace('EvalLens ', ''), href: l.href, external: true, rel: l.rel })),
-  },
+export const footerContacts: NavLink[] = [
+  ...contactLinks,
+  ...evalLensLinks
+    .filter(link => link.id !== 'evallens-home' && !contactLinks.some(contact => contact.href === link.href))
+    .map(({ label, href, rel }) => ({ label, href, rel })),
 ];
 
 /**
@@ -359,7 +347,7 @@ export const headerLockup = {
 };
 
 export const footerNote =
-  'Records shown on this site live on Base mainnet. Demo records use a demo issuer key and a synthetic manifest, and say so.';
+  'Records shown on this site live on Base mainnet.';
 
 /* ------------------------------------------------------------------ */
 /* Roles and glossary (glossary v8)                                   */
@@ -377,13 +365,15 @@ export interface Role {
 export const roles: Role[] = [
   { n: 1, term: 'Accreditor', who: 'Licensr', does: 'Accredits an issuer for a methodology and scope, runs the assessment, keeps the evidence and can revoke the accreditation.', edge: 'accredits' },
   { n: 2, term: 'Issuer', who: 'An expert or organisation', does: 'Brings the methodology, approves each assessment version and signs Agent Certificates with its own key.', edge: 'certifies' },
-  { n: 3, term: 'Certificant', who: 'The AI agent', does: 'Applies to an issuer, passes the assessment and holds the certificate on its presentation key. Signed presentation with each request is planned.', edge: 'is checked by' },
+  { n: 3, term: 'Certificant', who: 'The AI agent', does: 'Applies to an issuer, passes the assessment and holds the certificate on its presentation key.', edge: 'is checked by' },
   { n: 4, term: 'Acceptor', who: 'A service', does: 'Chooses which issuers it trusts, checks the certificate and decides what access it opens. Pays nothing.' },
 ];
 
 export interface GlossaryTerm {
   term: string;
   definition: string;
+  /** Not in live use: kept in the data, not rendered on public pages (W15d). */
+  planned?: boolean;
 }
 
 export const glossary: GlossaryTerm[] = [
@@ -397,6 +387,6 @@ export const glossary: GlossaryTerm[] = [
   { term: 'Master Certificate', definition: 'The record an issuer signs after accreditation. It fixes the assessment version and its criteria.' },
   { term: 'Agent Certificate', definition: 'The record an issuer signs when a specific agent version passes. It points to the Master Certificate.' },
   { term: 'Agent version', definition: 'The hash of the agent manifest: model snapshot, prompt hash, tools, knowledge, permissions. Any change gives a new version.' },
-  { term: 'Presentation key', definition: 'The key the agent holds. The certificate is issued to it. Signing each request with it (RFC 9421) is planned.' },
-  { term: 'AI assessor', definition: 'An AI assessor calibrated on the expert: a model inside Licensr that will judge criteria that need reasoning. Planned.' },
+  { term: 'Presentation key', definition: 'The key the agent holds. The certificate is issued to it.' },
+  { term: 'AI assessor', definition: 'An AI assessor calibrated on the expert: a model inside Licensr that will judge criteria that need reasoning. Planned.', planned: true },
 ];
