@@ -1,6 +1,6 @@
 .programme-shell {
   --programme-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  min-height: 100svh;
+  min-height: calc(100svh - var(--site-header-height));
   display: flex;
   flex-direction: column;
   color: var(--ink);
@@ -34,24 +34,11 @@
 .programme-shell h1 { font-size: clamp(38px, 6.1vw, 86px); }
 .programme-shell .programme-muted { color: var(--ink-2); font-size: 14px; }
 
-.programme-header { border-bottom: 1px solid var(--line); }
-.programme-header .programme-container,
 .programme-footer .programme-container {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-}
-.programme-header .programme-container { min-height: 76px; }
-.programme-logo { width: min(206px, 100%); flex-shrink: 1; }
-.programme-logo img { display: block; width: 100%; height: auto; }
-.programme-header nav {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px 20px;
-  font-size: 14px;
-  font-weight: 650;
 }
 
 .programme-footer {
@@ -279,9 +266,6 @@
 }
 @media (max-width: 600px) {
   .programme-container { width: calc(100% - 32px); }
-  .programme-header .programme-container { min-height: 64px; gap: 8px; }
-  .programme-logo { width: 168px; }
-  .programme-header nav { gap: 4px 10px; font-size: 13px; }
   .programme-intro { padding-top: 32px; }
   .programme-intro p { font-size: 16px; }
   .programme-grid, .programme-board { grid-template-columns: minmax(0, 1fr); }

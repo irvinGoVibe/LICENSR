@@ -266,13 +266,17 @@ export const headerCta: NavLink = {
   href: '/verify',
 };
 
+export const programmesNav: NavLink = {
+  label: 'Certification programmes',
+  href: '/methodologies',
+};
+
 export const primaryNav: NavGroup[] = [
   {
     title: 'Product',
     links: [
       { label: 'How it works', href: '/how-it-works' },
       { label: 'Methodology', href: '/methodology' },
-      { label: 'Catalog', href: '/methodologies' },
       { label: 'Proof', href: '/proof' },
       { ...headerCta, label: 'Verify' },
     ],
@@ -308,6 +312,9 @@ export const contactLinks: NavLink[] = [
 
 /* W24 (owner 06.12): FAQ, Docs, Trust and Insights stay reachable by URL but are not linked from the header or footer. */
 export const footerNav: NavGroup[] = primaryNav.map(group => {
+  if (group.title === 'Product') {
+    return { ...group, links: [...group.links, programmesNav] };
+  }
   if (group.title === 'Company') {
     return { ...group, links: [...group.links, { label: repoLink.label, href: repoLink.href }] };
   }

@@ -7,7 +7,12 @@ import type { NavGroup, NavLink } from "@/content/site";
 import { ThemeToggle } from "../ThemeToggle";
 import { DesktopGroups, GroupLinks } from "./DesktopGroups";
 
-export function SiteHeader({ groups, verify, children }: { groups: NavGroup[]; verify: NavLink; children: ReactNode }) {
+export function SiteHeader({ groups, programmes, verify, children }: {
+  groups: NavGroup[];
+  programmes: NavLink;
+  verify: NavLink;
+  children: ReactNode;
+}) {
   const path = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -61,12 +66,20 @@ export function SiteHeader({ groups, verify, children }: { groups: NavGroup[]; v
     }
   }
 
+  const programmePage = path === programmes.href;
+  const programmeDetail = path.startsWith(`${programmes.href}/`);
+  const programmesLink = <Link className="site-nav-trigger site-nav-direct" href={programmes.href} prefetch={false}
+    aria-current={programmePage ? "page" : programmeDetail ? "location" : undefined}
+    onClick={() => setMenuOpen(false)}>
+    <span>{programmes.label}</span>
+  </Link>;
+
   return <header className="header site-header" ref={header} data-hidden={hidden || undefined}
     role={menuOpen ? "dialog" : undefined} aria-modal={menuOpen || undefined}
     aria-label={menuOpen ? "Site menu" : undefined} onKeyDown={menuKeys}>
     <Link href="/" className="lockup" aria-label="Licensr home" data-motion="logo-intro"
       aria-current={path === "/" ? "page" : undefined} onClick={() => setMenuOpen(false)}>{children}</Link>
-    <DesktopGroups key={path} groups={groups} path={path} />
+    <DesktopGroups key={path} groups={groups} path={path}>{programmesLink}</DesktopGroups>
     <div className="site-nav-actions">
       <a className="button secondary site-nav-verify" href={verify.href}>{verify.label}<span className="button-arrow" aria-hidden="true">↗</span></a>
       <span className="site-nav-theme">
@@ -84,6 +97,7 @@ export function SiteHeader({ groups, verify, children }: { groups: NavGroup[]; v
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={menuOpen ? "M6 6l12 12M6 18 18 6" : "M3 7h18M3 12h18M3 17h18"} /></svg>
     </button>
     <nav id="site-nav-mobile" className="site-nav-mobile" aria-label="Main navigation" hidden={!menuOpen}>
+      {programmesLink}
       {groups.map(group => <div key={group.title}>
         <p className="site-nav-caption">{group.title}</p>
         <GroupLinks group={group} path={path} onChoose={() => setMenuOpen(false)} />
