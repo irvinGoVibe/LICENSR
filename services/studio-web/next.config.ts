@@ -10,6 +10,8 @@ const config: NextConfig = {
   basePath: "/studio",
   ...(exportMode
     ? { output: "export" as const, distDir: "out", trailingSlash: true, images: { unoptimized: true } }
-    : { async rewrites() { return { beforeFiles: [], afterFiles: [], fallback: [{ source: "/:path*", destination: `${API}/:path*`, basePath: false as const }] }; } }),
+    : { async rewrites() { return { beforeFiles: [], afterFiles: [
+      { source: "/names/ax1.licensr.eth/issuer", destination: "https://licensr.evallens.io/names/ax1.licensr.eth/issuer", basePath: false as const },
+    ], fallback: [{ source: "/:path*", destination: `${API}/:path*`, basePath: false as const }] }; } }),
 };
 export default config;

@@ -32,7 +32,10 @@ import {
 import { eq, verifyChain, type ChainLinks } from './verify.js';
 import { assessmentProgramme } from './assessment-programmes.js';
 import { holderConsentSigner } from './consent.js';
-import { easGraphqlIndexer, easIssuerIndexer, easTransactionLookup, IndexerError, type HolderIndexer, type IssuerIndexer } from './holders.js';
+import {
+  easGraphqlIndexer, easIssuerIndexer, easMasterCertificateIndexer, easTransactionLookup, IndexerError,
+  type HolderIndexer, type IssuerIndexer, type MasterCertificateIndexer,
+} from './holders.js';
 import { digestManifestText, manifestText, type Manifest } from './manifest.js';
 import {
   DEFAULT_MANIFEST_PROFILE, MANIFEST_GENERATOR, manifestProfileError, manifestProfileSigner,
@@ -129,6 +132,7 @@ export interface AppDeps {
   /** Lists agent certificates by presentation key; default — EAS GraphQL indexer of Base. */
   holderIndexer?: HolderIndexer;
   issuerIndexer?: IssuerIndexer;
+  masterCertificateIndexer?: MasterCertificateIndexer;
   manifestStores: ManifestStores;
   receipts?: ReceiptService;
   cronSecret?: string;
@@ -143,6 +147,7 @@ export function createApp({
   now = () => BigInt(Math.floor(Date.now() / 1000)),
   holderIndexer = easGraphqlIndexer(config.schemaUids.agent),
   issuerIndexer = easIssuerIndexer([config.schemaUids.master, config.schemaUids.agent]),
+  masterCertificateIndexer = easMasterCertificateIndexer(config.schemaUids.agent),
   manifestStores,
   receipts,
   cronSecret,
@@ -829,6 +834,38 @@ export function createApp({
     return c.json(await responseBody(c, certificate));
   });
 
+  async function mapBounded<T, R>(values: T[], map: (value: T) => Promise<R>): Promise<R[]> {
+    const results: R[] = [];
+    for (let offset = 0; offset < values.length; offset += 10)
+      results.push(...await Promise.all(values.slice(offset, offset + 10).map(map)));
+    return results;
+  }
+
+  app.get('/master-certificates/:uid/agent-certificates', async (c) => {
+    const after = c.req.query('after');
+    if (after !== undefined && !BYTES32.test(after)) throw bad('Invalid certificate cursor');
+    const master = await load(c.req.param('uid'), [uids.master], 'master certificate');
+    const accreditation = await chain.getAttestation(master.refUID);
+    const options = { schemaUids: uids, licensrAddress: config.licensrAddress, now: now() };
+    if (verifyChain({ master, accreditation }, options).status === 'invalid_chain') {
+      throw new ApiError(422, 'invalid_chain', 'Master Certificate does not link to a trusted accreditation');
+    }
+    const page = await masterCertificateIndexer(master.uid, master.attester, after);
+    const items = await mapBounded(page.uids, async (uid) => {
+      const agent = await chain.getAttestation(uid);
+      if (!agent) throw new ApiError(503, 'chain_unavailable', 'An indexed certificate is unavailable on Base');
+      const { status } = verifyChain({ master, accreditation, agent }, options);
+      if (status === 'invalid_chain') return null;
+      return {
+        uid: agent.uid, agentId: safe(() => decodeAgent(agent.data))?.agentId ?? null, status,
+        issuedAt: agent.time === undefined ? null : Number(agent.time), expiresAt: Number(agent.expirationTime),
+      };
+    });
+    const { assessmentId, assessmentVersion } = decodeMaster(master.data);
+    c.header('Cache-Control', 'public, max-age=15');
+    return c.json({ masterCertificateUid: master.uid, assessmentId, assessmentVersion, items: items.filter(item => item !== null), next: page.next });
+  });
+
   const ensReader = () => {
     if (!ens) throw new ApiError(503, 'ens_unavailable', 'ENS lookup is not configured');
     return ens;
@@ -901,12 +938,6 @@ export function createApp({
       throw new ApiError(422, 'issuer_name_mismatch', 'ENS name does not match a trusted issuer accreditation');
 
     const issuer = accreditation.recipient;
-    async function mapBounded<T, R>(values: T[], map: (value: T) => Promise<R>): Promise<R[]> {
-      const results: R[] = [];
-      for (let offset = 0; offset < values.length; offset += 10)
-        results.push(...await Promise.all(values.slice(offset, offset + 10).map(map)));
-      return results;
-    }
     async function readAll(ids: Iterable<string>) {
       const unique = [...new Set([...ids].filter((uid) => BYTES32.test(uid)).map((uid) => uid.toLowerCase()))];
       const items = await mapBounded(unique, (id) => chain.getAttestation(id));

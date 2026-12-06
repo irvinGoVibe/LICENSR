@@ -302,6 +302,7 @@ describe("methodology listing", () => {
     }));
     expect((await t.call(listing, t.issuerCookie)).body).toEqual({
       published: false, priceMicros: null, summary: null, publishedAt: null, updatedAt: null, status: null, publicUrl: null,
+      publicTitle: null, purpose: null, requirements: null, publishedDigest: null, versions: [],
     });
     expect((await t.call(listing)).status).toBe(401);
     expect(await t.call(`${listing}/publish`, t.issuerCookie, {})).toMatchObject({
@@ -349,7 +350,7 @@ describe("methodology listing", () => {
     const otherProject = t.workspace.createProject(t.issuerAddress, "Unpublished methodology", "bloxchain");
     t.workspace.updateListing(otherProject.id, 10_000, "Unpublished");
     const list = await t.call("/public/methodologies");
-    expect(list.body.items).toEqual([{
+    expect(list.body.items).toMatchObject([{
       id: t.projectId, name: "Spend checks", template: "x402", summary, priceMicros, currency: "USDC",
       issuer: { address: t.issuerAddress, name: "Test Issuer" },
       rules: [
@@ -358,6 +359,8 @@ describe("methodology listing", () => {
       ],
       scenarios: ["test1", "test2"], status: "in_review", accreditationUid: null, masterCertificateUid: null,
       publishedAt: published.body.publishedAt, updatedAt: published.body.updatedAt,
+      versionId: expect.stringMatching(/^[a-f0-9]{32}$/), assessmentId: `agent-spending-${t.projectId}`,
+      assessmentVersion: expect.stringContaining("issuer-spending-"), acceptsApplications: false,
     }]);
     expect(JSON.stringify(list.body)).not.toMatch(/email|contact|digest|issuer@example.test/i);
 
@@ -365,7 +368,7 @@ describe("methodology listing", () => {
     const edited = await edit({ priceMicros: 1_000_000_000, summary: updatedSummary });
     expect(edited.status).toBe(200);
     expect((await t.call(detail)).body).toMatchObject({
-      priceMicros: 1_000_000_000, summary: updatedSummary, publishedAt: published.body.publishedAt,
+      priceMicros, summary, publishedAt: published.body.publishedAt,
     });
 
     const approved = await approve(t, digest);
@@ -376,6 +379,7 @@ describe("methodology listing", () => {
     expect((await t.call(listing, t.issuerCookie)).body.status).toBe("accredited");
     expect((await t.call(detail)).body).toMatchObject({
       status: "accredited", accreditationUid: approved.body.accreditationUid, masterCertificateUid: issued.body.issue.uid,
+      acceptsApplications: true, criteria: expect.arrayContaining([expect.objectContaining({ min: expect.any(Number) })]),
     });
 
     expect(await t.call(`${listing}/unpublish`, t.issuerCookie, {})).toMatchObject({
@@ -383,6 +387,42 @@ describe("methodology listing", () => {
     });
     expect((await t.call("/public/methodologies")).body).toEqual({ items: [] });
     expect((await t.call(detail)).status).toBe(404);
+  });
+
+  test("publishing an explicit version preserves previous programme URLs and Master Certificate references", async () => {
+    const t = await setup("https://licensr.site");
+    const listing = `${project(t)}/listing`;
+    const detail = `/public/methodologies/${t.projectId}`;
+    const first = await submitPackage(t);
+    expect((await approve(t, first)).status).toBe(200);
+    const master = await prepared(t, first);
+    const issued = await submitMaster(t, first, await sign(t.issuer, master.typedData));
+    expect(issued.status).toBe(200);
+
+    t.workspace.createDocument(t.projectId, "next.md", "# New version\n", "Add a public assessment revision");
+    const second = await submitPackage(t);
+    t.workspace.updateListing(t.projectId, 15_000_000, "First description", {
+      publicTitle: "First version title", purpose: "First purpose", requirements: null,
+    });
+    const publishFirst = await t.call(`${listing}/publish`, t.issuerCookie, { digest: first });
+    expect(publishFirst).toMatchObject({ status: 200, body: { publishedDigest: first } });
+    const initial = (await t.call(detail)).body;
+    expect(initial).toMatchObject({ name: "First version title", masterCertificateUid: issued.body.issue.uid });
+    const firstUrl = `${detail}?version=${initial.versionId}`;
+
+    t.workspace.updateListing(t.projectId, 25_000_000, "Second description");
+    expect((await t.call(detail)).body).toEqual(initial);
+    expect((await t.call(`${listing}/publish`, t.issuerCookie, { digest: second })).body.publishedDigest).toBe(second);
+    const current = (await t.call(detail)).body;
+    expect(current).toMatchObject({ summary: "Second description", priceMicros: 25_000_000, masterCertificateUid: null });
+    expect(current.versionId).not.toBe(initial.versionId);
+    expect(current.assessmentVersion).not.toBe(initial.assessmentVersion);
+    expect((await t.call("/public/methodologies")).body.items).toEqual([current]);
+    expect((await t.call(firstUrl)).body).toEqual(initial);
+    expect((await t.call(`${detail}?version=unknown`)).status).toBe(404);
+
+    expect((await t.call(`${listing}/unpublish`, t.issuerCookie, {})).status).toBe(200);
+    expect((await t.call(firstUrl)).status).toBe(404);
   });
 
   test("public Studio shows both built-in control runs without exposing issuer records", async () => {
@@ -996,7 +1036,8 @@ describe("Master Certificate issuance", () => {
     const cookie = await login({ ...t, call: legacyCall(t.service) } as never, t.issuer);
     expect((await t.call(listing, cookie)).body).toMatchObject({ published: true, status: "in_review" });
     expect((await t.call(detail)).body).toMatchObject({
-      status: "in_review", accreditationUid: null, masterCertificateUid: null,
+      status: "in_review", accreditationState: "expired", accreditationUid: null,
+      masterCertificateUid: issued.body.issue.uid, acceptsApplications: false,
     });
   });
 });

@@ -22,7 +22,7 @@
 .wc h1 { font-size:clamp(30px,3vw,42px); letter-spacing:-.05em; line-height:1.1 }
 .wc h2 { font-size:clamp(23px,2.2vw,31px); letter-spacing:-.04em; line-height:1.15 }
 .wc h3 { font-size:17px; letter-spacing:-.02em; margin:5px 0 8px }
-.wc-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-bottom:20px }
+.wc-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:20px }
 .wc-picker button { display:flex; align-items:center; gap:14px; min-height:74px; text-align:left; border:1px solid var(--rule); border-radius:10px; background:var(--paper); color:var(--ink); padding:14px 18px }
 .wc-picker button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--signal); border-color:var(--signal) }
 .wc-picker button>span:last-child { margin-left:auto; color:var(--ink-2) }
@@ -31,8 +31,6 @@
 .wc-panel { background:var(--paper); border:1px solid var(--rule); border-radius:12px; margin-bottom:16px; overflow:hidden }
 .wc-panel>header,.wc-body { padding:clamp(16px,2.3vw,30px) }
 .wc-panel header p { margin-top:7px; font-size:14px }
-.wc-panel header .wc-line { margin-top:18px; justify-content:start }
-.wc-line label { font-size:13px; display:flex; align-items:center; gap:8px }
 .wc-tabs { display:flex; gap:24px; padding:0 clamp(16px,2.3vw,30px); border-bottom:1px solid var(--rule) }
 .wc-tabs button { font-size:14px; padding:12px 0; border-bottom:2px solid transparent; }
 .wc-tabs button[aria-pressed=true] { color:var(--ink); border-color:var(--signal); font-weight:600 }
@@ -71,9 +69,14 @@
   .wc-account { grid-column:2; grid-row:1; display:flex; align-items:center; margin:0; padding:0; border:0 }
   .wc-account>b,.wc-account>.theme,.wc-account .mono { display:none }
   .wc-heading { margin:20px 0 15px }
-  .wc-picker { gap:8px }
+  .wc-picker { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
   .wc-picker button { padding:10px; gap:8px; font-size:13px }
   .wc-picker button>span:last-child { display:none }
-  .wc-line label { flex-wrap:wrap; max-width:100% }
 }
 @media(max-width:500px) { .wc-picker { grid-template-columns:1fr } .wc-picker button { min-height:48px } }
+
+.wc-listing { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr); align-items:start; gap:24px }
+.wc-listing-preview { overflow-wrap:anywhere }
+.wc-listing-project { display:grid; gap:6px; max-width:30rem; margin-bottom:20px }
+.wc-listing .wc-actions { flex-wrap:wrap }
+@media(max-width:760px) { .wc-listing { grid-template-columns:minmax(0, 1fr) } }
