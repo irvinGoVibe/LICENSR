@@ -475,6 +475,7 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}, certi
         const template = choice(path[3], TEMPLATES, "template");
         if (req.method === "GET") {
           const report = workflowControls.latest(principal.address, template);
+          if (url.searchParams.has("status")) return json({ report, canRun: workflowControls.canRun(principal.address) });
           if (!url.searchParams.has("download")) return json(report);
           if (!report) return notFound();
           return Response.json(report, { headers: {
