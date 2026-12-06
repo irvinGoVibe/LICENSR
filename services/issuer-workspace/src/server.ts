@@ -1,7 +1,8 @@
 import { requireAdmin, requireHuman, requireIssuer, requireScope, type AuthOptions, type IssuerPrincipal } from "./auth";
 import { reviewFilter, type Certification } from "./certification";
 import {
-  choice, fields, integer, invalid, MAX_DOCUMENT_BYTES, MAX_PLAN_CELLS, methodology, object, string, TEMPLATES, WorkspaceError,
+  choice, conflict, fields, integer, invalid, MAX_DOCUMENT_BYTES, MAX_PLAN_CELLS, methodology, object, RULE_TITLES, string,
+  TEMPLATE_RULES, TEMPLATE_SCENARIOS, TEMPLATES, WorkspaceError,
 } from "./domain";
 import { STEPS, Workspace } from "./workspace";
 
@@ -331,7 +332,72 @@ async function projectAction(
   return notFound();
 }
 
-async function studioRoute(workspace: Workspace, req: Request, url: URL, path: string[], principal: IssuerPrincipal, certification?: Certification) {
+async function listingRoute(
+  workspace: Workspace, req: Request, projectId: string, path: string[], siteUrl: string, certification?: Certification,
+) {
+  if (path.length === 1 && req.method === "PUT") {
+    const data = await body(req);
+    fields(data, "priceMicros", "summary");
+    const priceMicros = integer(data.priceMicros, "priceMicros", 10_000, 1_000_000_000);
+    if (priceMicros % 10_000 !== 0) invalid("priceMicros must be a multiple of 10000");
+    const summary = string(data.summary, "summary", 560);
+    if ([...summary].length > 280) invalid("summary must be at most 280 characters");
+    workspace.updateListing(projectId, priceMicros, summary);
+  } else if (path.length === 2 && path[1] === "publish" && req.method === "POST") {
+    if (!workspace.listing(projectId)) conflict("listing_incomplete", "Set a price and summary before publishing");
+    const digest = workspace.submittedPackageDigest(projectId);
+    if (!digest) conflict("listing_not_ready", "Submit a verified package before publishing");
+    const review = certification?.listingReview(projectId, digest);
+    if (review && !review.canPublish) conflict("listing_not_ready", "The package review status does not allow publication");
+    workspace.publishListing(projectId, digest, review?.storedStatus);
+  } else if (path.length === 2 && path[1] === "unpublish" && req.method === "POST") {
+    workspace.unpublishListing(projectId);
+  } else if (path.length !== 1 || req.method !== "GET") {
+    return notFound();
+  }
+
+  const row = workspace.listing(projectId);
+  const digest = row?.packageDigest ?? workspace.submittedPackageDigest(projectId);
+  const review = digest ? certification?.listingReview(projectId, digest) : undefined;
+  const published = row?.publishedAt != null && !review?.hidden;
+  return json({
+    published, priceMicros: row?.priceMicros ?? null, summary: row?.summary ?? null,
+    publishedAt: published ? row.publishedAt : null, updatedAt: row?.updatedAt ?? null,
+    status: digest && !review?.hidden ? (review?.accreditationUid ? "accredited" : "in_review") : null,
+    publicUrl: published && siteUrl ? `${siteUrl}/methodologies#${projectId}` : null,
+  });
+}
+
+const PUBLIC_METHODOLOGY_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Cache-Control": "public, max-age=30",
+};
+
+function publicMethodologies(workspace: Workspace, req: Request, path: string[], certification?: Certification) {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: PUBLIC_METHODOLOGY_HEADERS });
+  if (req.method !== "GET") return notFound();
+  const items = workspace.publishedListings(path[2]).flatMap(row => {
+    const review = certification?.listingReview(row.id, row.packageDigest);
+    if (review?.hidden) return [];
+    return [{
+      id: row.id, name: row.name, template: row.template, summary: row.summary, priceMicros: row.priceMicros, currency: "USDC",
+      issuer: { address: row.issuerAddress, name: row.issuerName },
+      rules: TEMPLATE_RULES[row.template].map(id => ({ id, title: RULE_TITLES[id] })),
+      scenarios: TEMPLATE_SCENARIOS[row.template],
+      status: review?.accreditationUid ? "accredited" : "in_review",
+      accreditationUid: review?.accreditationUid ?? null, masterCertificateUid: review?.masterCertificateUid ?? null,
+      publishedAt: row.publishedAt, updatedAt: row.updatedAt,
+    }];
+  });
+  if (path.length === 2) return Response.json({ items }, { headers: PUBLIC_METHODOLOGY_HEADERS });
+  if (items.length) return Response.json(items[0], { headers: PUBLIC_METHODOLOGY_HEADERS });
+  return Response.json({ error: { code: "not_found", message: "Published methodology not found" } }, {
+    status: 404, headers: PUBLIC_METHODOLOGY_HEADERS,
+  });
+}
+
+async function studioRoute(workspace: Workspace, req: Request, url: URL, path: string[], principal: IssuerPrincipal, siteUrl: string, certification?: Certification) {
   const [studio, projects, projectId, ...action] = path;
   if (studio !== "studio" || projects !== "projects") return notFound();
   if (!projectId) {
@@ -346,22 +412,28 @@ async function studioRoute(workspace: Workspace, req: Request, url: URL, path: s
     }
     return notFound();
   }
-  if (req.method === "GET") requireScope(principal, projectId, "project:read");
+  if (action[0] === "listing") requireHuman(principal);
+  else if (req.method === "GET") requireScope(principal, projectId, "project:read");
   else if (req.method === "POST" && action.length === 1 && action[0] === "check_step") requireScope(principal, projectId, "project:check");
   else if (req.method === "POST" && action.length === 1 && action[0] === "proposals") requireScope(principal, projectId, "project:propose");
   else requireHuman(principal);
   const project = workspace.requireProject(principal.address, projectId);
   if (!action.length && req.method === "GET") return json({ ...project, step: workspace.getStep(projectId) });
+  if (action[0] === "listing") return listingRoute(workspace, req, projectId, action, siteUrl, certification);
   return projectAction(workspace, projectId, action, req, url, principal, certification);
 }
 
 /** `certification` enables package accreditation and Master Certificate issuance; without it those routes return 503. */
-export function createApp(workspace: Workspace, options: AuthOptions = {}, certification?: Certification) {
+export function createApp(workspace: Workspace, options: AuthOptions = {}, certification?: Certification, siteUrl = "") {
+  siteUrl = siteUrl.trim().replace(/\/+$/, "");
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname.split("/").slice(1);
     try {
       if (url.pathname === "/health" && req.method === "GET") return json({ status: "ok" });
+      if (path[0] === "public" && path[1] === "methodologies" && (path.length === 2 || (path.length === 3 && path[2]))) {
+        return publicMethodologies(workspace, req, path, certification);
+      }
       if (path[0] === "admin") {
         const adminId = await requireAdmin(req, options);
         return await adminRoute(workspace, req, url, path, adminId, certification);
@@ -372,7 +444,7 @@ export function createApp(workspace: Workspace, options: AuthOptions = {}, certi
         requireHuman(principal);
         return await issuerRoute(workspace, req, principal.address, path);
       }
-      return await studioRoute(workspace, req, url, path, principal, certification);
+      return await studioRoute(workspace, req, url, path, principal, siteUrl, certification);
     } catch (error) {
       if (error instanceof WorkspaceError) return json({ error: { code: error.code, message: error.message } }, error.status);
       console.error("Workspace request failed", error instanceof Error ? error.name : "unknown");

@@ -11,6 +11,7 @@ import type { Workspace } from "./workspace";
 export interface ServiceConfig {
   /** Public origin, e.g. https://licensr.example. SIWE domain, OAuth issuer and MCP resource derive from it. */
   publicUrl: string;
+  siteUrl?: string;
   adminAddresses?: readonly string[];
   /** Development only: accept `x-issuer-address` when no wallet session is present. */
   devAuth?: boolean;
@@ -160,7 +161,7 @@ export function createService(workspace: Workspace, config: ServiceConfig) {
     const address = req.headers.get("x-issuer-address");
     return address ? { kind: "human", address } : null;
   };
-  const core = createApp(workspace, { resolveIssuer, resolveAdmin: wallet.resolveAdmin, adminToken: config.adminToken }, config.certification);
+  const core = createApp(workspace, { resolveIssuer, resolveAdmin: wallet.resolveAdmin, adminToken: config.adminToken }, config.certification, config.siteUrl);
 
   const requireSession = (req: Request) => {
     const session = wallet.session(req);
@@ -268,6 +269,7 @@ export function createService(workspace: Workspace, config: ServiceConfig) {
 
   async function fetch(req: Request, server?: ClientAddressSource): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/public/")) return core(req);
     const requestOrigin = req.headers.get("origin");
     if (url.pathname === "/mcp") {
       // Streamable HTTP security: reject browser requests from untrusted origins before the SDK or a preflight.

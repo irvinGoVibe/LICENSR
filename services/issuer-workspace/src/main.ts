@@ -24,7 +24,7 @@ const certification = new Certification(workspace, certificationOptionsFromEnv()
 if (!certification.client) console.warn("CERTIFICATION_API_URL is empty: accreditation and Master Certificate issuance are disabled");
 else if (!certification.client.canAccredit) console.warn("ADMIN_TOKEN is empty: package approval cannot write accreditations");
 const service = createService(workspace, {
-  publicUrl: publicUrl.origin, adminAddresses, devAuth, trustProxy: Bun.env.TRUST_PROXY === "1", certification,
+  publicUrl: publicUrl.origin, siteUrl: Bun.env.SITE_URL, adminAddresses, devAuth, trustProxy: Bun.env.TRUST_PROXY === "1", certification,
 });
 const server = Bun.serve({ hostname, port, maxRequestBodySize: DOCUMENT_JSON_LIMIT, fetch: service.fetch });
 console.log(`Issuer workspace listening on ${server.url} (public ${publicUrl.origin}, MCP ${service.oauth.resource})`);

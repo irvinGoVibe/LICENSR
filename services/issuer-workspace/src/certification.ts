@@ -951,6 +951,19 @@ export class Certification {
     };
   }
 
+  listingReview(projectId: string, digest: string) {
+    const row = this.reviewRow(projectId, digest);
+    const status = this.reviewStatus(row);
+    const accreditationUid = this.accreditationState(row) === "valid" ? row?.accreditationUid ?? null : null;
+    return {
+      storedStatus: row?.status ?? null,
+      canPublish: status === "submitted" || status === "needs_reconciliation" || status === "accredited",
+      hidden: status === "returned" || status === "rejected",
+      accreditationUid,
+      masterCertificateUid: accreditationUid ? this.masterRow(projectId, digest)?.uid ?? null : null,
+    };
+  }
+
   /** Review status of each submitted digest of the project, newest first. */
   projectReviews(projectId: string) {
     return this.all<SubmittedPackage>(`SELECT ${packageColumns} FROM package p JOIN project pr ON pr.id = p.project_id

@@ -89,6 +89,14 @@ export interface WorkspaceOptions {
 }
 
 type Receipt = { id: string; projectId: string; digest: string; submittedAt: string };
+type ListingRow = {
+  priceMicros: number; summary: string; publishedAt: string | null; updatedAt: string; packageDigest: string | null;
+};
+type PublishedListingRow = ListingRow & {
+  id: string; name: string; template: Template; issuerAddress: string; issuerName: string | null;
+  publishedAt: string; packageDigest: string;
+};
+
 type PackageRow = { digest: string; revision: number; manifest: string; receipt: string | null; createdAt: string };
 
 const projectColumns = "id, issuer_address AS issuerAddress, name, area, template, created_at AS createdAt";
@@ -98,6 +106,12 @@ const proposalColumns = `id, base_revision AS baseRevision, change, diff, sensit
 const runColumns = `id, revision, request_hash AS requestHash, input_hash AS inputHash, plan, status, retry_of AS retryOf,
   budget_micros AS budgetMicros, reserved_micros AS reservedMicros, held_cells AS heldCells, spent_micros AS spentMicros,
   result, matches, error, created_at AS createdAt, completed_at AS completedAt`;
+const listingColumns = `l.price_micros AS priceMicros, l.summary, l.published_at AS publishedAt,
+  l.updated_at AS updatedAt, l.package_digest AS packageDigest`;
+const submittedPackage = `SELECT p.digest FROM package p JOIN step_state s
+  ON s.project_id = p.project_id AND s.revision = p.revision
+  WHERE p.project_id = ? AND s.step = 'submitted' AND p.receipt IS NOT NULL
+  ORDER BY p.rowid DESC LIMIT 1`;
 const packageColumns = "digest, revision, manifest, receipt, created_at AS createdAt";
 
 const now = () => new Date().toISOString();
@@ -975,6 +989,48 @@ export class Workspace {
       this.execute("UPDATE step_state SET step = 'submitted' WHERE project_id = ?", projectId);
       return receipt;
     });
+  }
+
+  listing(projectId: string) {
+    return this.get<ListingRow>(`SELECT ${listingColumns} FROM listing l WHERE l.project_id = ?`, projectId);
+  }
+
+  submittedPackageDigest(projectId: string) {
+    return this.get<{ digest: string }>(submittedPackage, projectId)?.digest ?? null;
+  }
+
+  updateListing(projectId: string, priceMicros: number, summary: string) {
+    this.execute(`INSERT INTO listing (project_id, price_micros, summary, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (project_id) DO UPDATE SET price_micros = excluded.price_micros,
+        summary = excluded.summary, updated_at = excluded.updated_at`,
+    projectId, priceMicros, summary, now());
+  }
+
+  publishListing(projectId: string, digest: string, reviewStatus?: string | null) {
+    const timestamp = now();
+    // A submission or review can change between validation and this write in another service process.
+    const reviewGuard = reviewStatus === undefined ? "" : `AND (
+      SELECT status FROM package_review WHERE project_id = listing.project_id AND digest = submitted.digest
+    ) IS ?`;
+    const result = this.execute(`UPDATE listing SET package_digest = submitted.digest,
+        published_at = CASE WHEN package_digest = submitted.digest THEN published_at ELSE ? END, updated_at = ?
+      FROM (${submittedPackage}) submitted
+      WHERE project_id = ? AND submitted.digest = ? ${reviewGuard}`,
+    timestamp, timestamp, projectId, projectId, digest, ...(reviewStatus === undefined ? [] : [reviewStatus]));
+    if (!result.changes) conflict("listing_not_ready", "The submitted package or its review status changed");
+  }
+
+  unpublishListing(projectId: string) {
+    this.execute(`UPDATE listing SET package_digest = NULL, published_at = NULL, updated_at = ?
+      WHERE project_id = ? AND published_at IS NOT NULL`, now(), projectId);
+  }
+
+  publishedListings(projectId?: string) {
+    return this.all<PublishedListingRow>(`SELECT p.id, p.name, p.template, p.issuer_address AS issuerAddress,
+        NULLIF(json_extract(i.profile, '$.name'), '') AS issuerName, ${listingColumns}
+      FROM listing l JOIN project p ON p.id = l.project_id JOIN issuer i ON i.address = p.issuer_address
+      WHERE l.published_at IS NOT NULL ${projectId === undefined ? "" : "AND p.id = ?"}
+      ORDER BY l.published_at DESC, p.id`, ...(projectId === undefined ? [] : [projectId]));
   }
 
   receipt(projectId: string, digest: string) {
