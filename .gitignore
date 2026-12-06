@@ -87,3 +87,10 @@ __pycache__/
 .vercel
 .env*
 !.env.example
+
+# Binaries never go to Git: videos live in Vercel Blob (licensr-site-media), brand files in GitHub Releases.
+services/landing/public/**/*.mp4
+services/landing/public/**/*.mov
+services/landing/public/**/*.webm
+services/landing/public/**/*.wav
+services/landing/public/**/*.pdf
