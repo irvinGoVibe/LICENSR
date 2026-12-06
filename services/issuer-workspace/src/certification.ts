@@ -1055,6 +1055,23 @@ export class Certification {
     return { pkg, row, request: parse<AccreditationRequest>(row.request!) };
   }
 
+  async verifySuccessorAccreditation(projectId: string, digest: string) {
+    const { pkg, row, request } = this.accredited(projectId, digest);
+    if (!same(request.issuer, pkg.issuerAddress)) {
+      conflict("issuer_mismatch", "The successor project owner must be the accredited issuer.");
+    }
+    const uid = row.accreditationUid!;
+    const [chainId, record] = await this.chain(() => Promise.all([this.reader.chainId(), this.reader.getAttestation(uid)]));
+    if (chainId !== BASE_CHAIN_ID) conflict("wrong_chain", "The RPC endpoint is not Base mainnet");
+    if (!record || !same(record.uid, uid)) conflict("accreditation_mismatch", "No EAS record has the accreditation UID");
+    this.checkAccreditation(record, request);
+    if (record.revocationTime !== 0n) conflict("accreditation_revoked", "The accreditation is revoked");
+    if (record.expirationTime !== 0n && record.expirationTime <= BigInt(this.nowSeconds())) {
+      conflict("accreditation_expired", "The accreditation has expired");
+    }
+    return uid;
+  }
+
   /** Master fields recomputed from the approved package: the assessment file must still match the manifest. */
   private masterBase(pkg: SubmittedPackage, accreditationUid: string, scope: string) {
     const manifest = parse<PackageManifest>(pkg.manifest);
