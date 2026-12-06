@@ -48,15 +48,15 @@ let publishFile: PublishEpochFile;
 let service: ReturnType<typeof createReceiptService>;
 let app: ReturnType<typeof createApp>;
 
-function restart() {
+function restart(settings = config) {
   service = createReceiptService({
-    config, chain, stores: { private: stores.private, publishEpochFile: (path, bytes) => publishFile(path, bytes) },
+    config: settings, chain, stores: { private: stores.private, publishEpochFile: (path, bytes) => publishFile(path, bytes) },
     now: () => chain.now,
     issuerIndexer: async (address) => [...chain.store.values()]
       .filter(({ schema, attester }) => schema === schemaUids.agent && attester === address)
       .map(({ uid }) => ({ uid, issuedAt: Number(chain.now) })),
   });
-  app = createApp({ config, chain, receipts: service, manifestStores: stores, cronSecret: cronToken });
+  app = createApp({ config: settings, chain, receipts: service, manifestStores: stores, cronSecret: cronToken });
 }
 
 beforeEach(() => {
@@ -123,6 +123,27 @@ async function signed(job: number, kind: ReceiptKind, options: Partial<SignedRec
 }
 
 describe('receipt intake', () => {
+  it('counts one outcome observed by an authorized internal acceptor without counting a presentation', async () => {
+    const certificateUid = issueAgent(issueMaster());
+    restart({...config, receiptInternalBindings: [`${acceptor}:${certificateUid}`]});
+    const completed = await signed(1, 2, {certificateUid, agentSigHash: ZERO_BYTES32});
+    const failed = await signed(2, 3, {certificateUid, agentSigHash: ZERO_BYTES32});
+    const unauthorized = await signed(3, 2, {certificateUid, agentSigHash: ZERO_BYTES32}, secondKey);
+    const missingPresented = await signed(4, 2, {certificateUid});
+    const otherCertificate = await signed(5, 2, {certificateUid: hex(77), agentSigHash: ZERO_BYTES32});
+    const presentation = await signed(6, 1, {certificateUid, agentSigHash: ZERO_BYTES32});
+    const conflictingOutcome = await signed(1, 3, {certificateUid, agentSigHash: ZERO_BYTES32});
+    const response = await post([completed, completed, failed, unauthorized, missingPresented, otherCertificate,
+      presentation, conflictingOutcome]);
+    expect((await response.json()).results.map(({status, reason}: {status: string; reason?: string}) => reason ?? status)).toEqual([
+      'accepted', 'duplicate', 'accepted', 'outcome_without_presented', 'outcome_without_presented', 'outcome_without_presented',
+      'malformed', 'conflicting_outcome',
+    ]);
+    await publish('epoch');
+    await publish('stats');
+    expect(await service.certificateWorkStats(certificateUid)).toMatchObject({presented: 0, completed: 1, failed: 1});
+  });
+
   it('deduplicates a 100-item SDK batch and publishes each ID once (ac-idempotent-retry)', async () => {
     const agent = issueAgent(issueMaster());
     let firstReply: unknown;

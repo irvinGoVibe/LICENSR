@@ -19,6 +19,8 @@ export interface AppConfig {
   publicUrl?: string;
   /** STORY-0010: acceptor addresses allowed to sign receipts, lowercase. */
   receiptAcceptors?: string[];
+  /** Lowercase acceptor address and certificate UID pairs for internally observed outcomes. */
+  receiptInternalBindings?: string[];
   /** STORY-0010: receipt epoch length in seconds. */
   receiptEpochSeconds?: number;
 }
@@ -89,6 +91,13 @@ function positiveInteger(name: string, env: NodeJS.ProcessEnv, fallback: number)
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
   const licensrPrivateKey = requirePrivateKey('LICENSR_PRIVATE_KEY', env);
+  const receiptAcceptors = addressList('RECEIPT_ACCEPTORS', env);
+  const receiptInternalBindings = (env.RECEIPT_INTERNAL_BINDINGS ?? '').split(',')
+    .map((binding) => binding.trim().toLowerCase()).filter(Boolean);
+  if (receiptInternalBindings.some((binding) => !/^0x[0-9a-f]{40}:0x[0-9a-f]{64}$/.test(binding) ||
+      !receiptAcceptors.includes(binding.split(':')[0]))) {
+    throw new Error('RECEIPT_INTERNAL_BINDINGS requires address:certificateUid pairs with allowlisted addresses');
+  }
   return {
     rpcUrl: env.RPC_URL || BASE.rpcUrl,
     easAddress: env.EAS_ADDRESS || BASE.easAddress,
@@ -104,7 +113,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
       certificateStats: optionalUid('SCHEMA_UID_CERTIFICATE_STATS', env),
       issuerStats: optionalUid('SCHEMA_UID_ISSUER_STATS', env),
     },
-    receiptAcceptors: addressList('RECEIPT_ACCEPTORS', env),
+    receiptAcceptors,
+    receiptInternalBindings,
     receiptEpochSeconds: positiveInteger('RECEIPT_EPOCH_SECONDS', env, DEFAULT_RECEIPT_EPOCH_SECONDS),
   };
 }
