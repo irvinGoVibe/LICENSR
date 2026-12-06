@@ -77,21 +77,22 @@ describe('config', () => {
     expect(c.receiptEpochSeconds).toBe(600);
   });
 
-  it('normalizes, deduplicates and validates internal receipt bindings in the write runtime', () => {
+  it.each([
+    ['RECEIPT_INTERNAL_BINDINGS', 'receiptInternalBindings'],
+    ['RECEIPT_INTERNAL_ACCREDITATIONS', 'receiptInternalAccreditations'],
+  ] as const)('normalizes, deduplicates and validates %s in the write runtime', (setting, property) => {
     const acceptor = Wallet.createRandom().address;
-    const certificateUid = h('AB');
-    const binding = `${acceptor}:${certificateUid}`;
-    expect(loadConfig(env()).receiptInternalBindings).toEqual([]);
+    const binding = `${acceptor}:${h('AB')}`;
+    expect(loadConfig(env())[property]).toEqual([]);
     expect(loadConfig(env({
       RECEIPT_ACCEPTORS: acceptor,
-      RECEIPT_INTERNAL_BINDINGS: ` ${binding},${binding.toLowerCase()},`,
-    })).receiptInternalBindings).toEqual([binding.toLowerCase()]);
-    expect(() => loadConfig(env({ RECEIPT_INTERNAL_BINDINGS: binding }))).toThrow(/RECEIPT_INTERNAL_BINDINGS/);
+      [setting]: ` ${binding},${binding.toLowerCase()},`,
+    }))[property]).toEqual([binding.toLowerCase()]);
+    expect(() => loadConfig(env({ [setting]: binding }))).toThrow(setting);
     expect(() => loadConfig(env({
-      RECEIPT_ACCEPTORS: acceptor, RECEIPT_INTERNAL_BINDINGS: `${acceptor}:0x1234`,
-    }))).toThrow(/RECEIPT_INTERNAL_BINDINGS/);
-    expect(loadReadOnlyConfig(env({ LICENSR_ATTESTER: acceptor, RECEIPT_INTERNAL_BINDINGS: binding })))
-      .not.toHaveProperty('receiptInternalBindings');
+      RECEIPT_ACCEPTORS: acceptor, [setting]: `${acceptor}:0x1234`,
+    }))).toThrow(setting);
+    expect(loadReadOnlyConfig(env({ LICENSR_ATTESTER: acceptor, [setting]: binding }))).not.toHaveProperty(property);
   });
 
   it('rejects invalid values', () => {
