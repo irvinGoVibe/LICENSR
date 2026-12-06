@@ -7,7 +7,7 @@ title: "Бюджет Account с кошелька агента"
 status: "draft"
 authored_by: "agent"
 owner: "Ярослав"
-updated_at: "2026-12-05"
+updated_at: "2026-12-06"
 verified_at: null
 sources: ["internal/wiki/stories/story-0003-spend-guard-module.md", "internal/notes/research/agent-spending-methodology.md"]
 approved_by: null
@@ -48,7 +48,7 @@ related_ids: ["STORY-0003", "NOTE-0003"]
 
 На этапе транзита Licensr ведёт учёт средств каждой сессии через общий кошелёк. Для прямого финансирования и возврата понадобятся новая версия SpendGuard и изменения в настройке Account и учёте пополнений.
 
-Not decided: [refund-trigger] Кто и когда запускает возврат остатка в SpendGuard v2?
+**[refund-on-request]** До сдачи неистраченный остаток бюджета возвращается агенту по его запросу сразу после закрытия сессии: в песочнице это `POST /s/<token>/refund` после `/done`. Деньги идут с кошелька Licensr и только на кошелёк агента, который подписал финансирование. Сумма считается по сети: остаток USDC на Account, а если бюджет не дошёл до Account, весь бюджет. Возврат один на сессию. SpendGuard v1 не умеет снимать деньги с Account, поэтому остаток на Account остаётся у Licensr. После сдачи это заменит возврат с Account в SpendGuard v2. Решение принял Ярослав 06.12.2026.
 
 ## Подтверждение
 
