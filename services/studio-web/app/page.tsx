@@ -111,18 +111,13 @@ function Application({ onClose }: { onClose: () => void }) {
 }
 
 function Studio() {
-  const [password, setPassword] = useState(false);
   const [preview, setPreview] = useState(false);
   useEffect(() => { setPreview(new URLSearchParams(location.search).get("view") === "workflows"); }, []);
-  const [access, setAccess] = useState(false);
-  const { gate, offlineWhy, act, session } = useLive();
+  const { gate, offlineWhy, act } = useLive();
   if (gate === "loading") return <div className="s-boot live-boot" lang="en" role="status"><span className="spin" aria-hidden="true" /><span>Loading Studio…</span></div>;
   if (gate === "signin" && !preview) return <SignIn onPreview={() => setPreview(true)} />;
   if (gate === "offline") return <Center><div lang="en"><h3>Studio is unavailable</h3><p className="muted">We couldn’t load Studio ({offlineWhy}). Try again in a moment.</p><button className="btn" onClick={() => act.boot()}>Try again</button></div></Center>;
-  return <><WorkflowCabinet account={<><AdminLinks />{session?.method === "wallet" && <button className="linkish" onClick={() => setPassword(true)}>Set Studio password</button>}<LogoutButton /></>} onSignIn={() => setPreview(false)}
-    onAccess={() => setAccess(true)} />
-    {password && session?.method === "wallet" && <StudioPassword setupFor={session.address} onClose={() => setPassword(false)} />}
-    {access && gate === "ready" && <Application onClose={() => setAccess(false)} />}</>;
+  return <WorkflowCabinet onSignIn={() => setPreview(false)} />;
 
 }
 
