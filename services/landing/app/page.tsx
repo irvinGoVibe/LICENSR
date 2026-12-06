@@ -63,7 +63,16 @@ export default function Home(){return <>
 
  <Band ink><Section id="live">
   <SectionHead label="Confirmed · Base mainnet" title="The certified version" intro="Follow the Agent Certificate to the Issuer’s accreditation. Compare the published manifest with the hash on Base."/>
-  <div className="fact-grid card-grid card-grid--4">{facts.map(f=><div className="card" key={f.id}><span className="card__eyebrow">{f.label}</span>{f.id===ops.e2e.id?<div className="stat stat--accent"><strong className="stat__num">{("display" in f ? f.display : f.value)||f.value}</strong></div>:<strong>{f.id===ops.recordCost.id?f.value:f.id===ops.recordTime.id?`~${f.value} s`:("display" in f ? f.display : f.value)||f.value}</strong>}{f.id === ops.e2e.id && <span>Local service against Base mainnet</span>}{(f.id === ops.recordCost.id || f.id === ops.recordTime.id) && <span>In that run</span>}{f.id === certificateFacts.certificate.id && <CertificateLiveStatus record={certificate}/>}<div className="card__foot"><span className="card-tag">{f.status}</span>{"publicUrl" in f&&typeof f.publicUrl === "string"&&<a href={f.publicUrl}>Source ↗</a>}</div></div>)}</div>
+  <div className="fact-grid card-grid card-grid--4">{facts.map(f=>{
+   const shown=f.id===ops.recordCost.id?f.value:f.id===ops.recordTime.id?`~${f.value} s`:("display" in f?f.display:f.value)||f.value;
+   const url="publicUrl" in f&&typeof f.publicUrl==="string"?f.publicUrl:undefined;
+   const value=url?<a href={url} title="Source">{shown} <span aria-hidden="true">↗</span></a>:shown;
+   return <div className="card" key={f.id}><span className="card__eyebrow">{f.label}</span>
+    {f.id===ops.e2e.id?<div className="stat stat--accent"><strong className="stat__num">{value}</strong></div>:<strong>{value}</strong>}
+    {f.id===ops.e2e.id&&<span>Local service against Base mainnet</span>}
+    {(f.id===ops.recordCost.id||f.id===ops.recordTime.id)&&<span>In that run</span>}
+    {f.id===certificateFacts.certificate.id&&<CertificateLiveStatus record={certificate}/>}
+   </div>})}</div>
   <p className="section-note">The hash identifies the version its owner declared.</p>
   <div className="link-row"><a href={certificate.links.eas}>View issuance in EAS ↗</a><a href={certificate.links.tx}>View issuance transaction ↗</a><a href={certificate.links.manifest}>Read the published manifest ↗</a></div>
   <div className="actions"><Button href={liveUrls.verifyPage.publicUrl} secondary>Check another certificate</Button></div>
@@ -97,10 +106,13 @@ export default function Home(){return <>
 
  <ConcreteBand image="concrete-02-wide.webp"/>
 
- <Band ink><Section id="questions" className="section--split">
+ {/* W24: #ecosystem (ink) now follows, so the questions band is light. */}
+ <Band><Section id="questions" className="section--split">
   <SectionHead label="Issuer and Acceptor" title="Whose criteria count" intro="Each Acceptor chooses the Issuers and methodologies it trusts."/>
   <div className="section-body questions questions--numbered">{questions.map(([q,a],i)=><details key={q} open><summary><span className="num-list__n" aria-hidden="true">{String(i+1).padStart(2,"0")}</span>{q}</summary><p>{a}</p></details>)}</div>
  </Section></Band>
+
+ <EcosystemOrbit/>
 
  <Band><Section id="audiences" className="section--split">
   <SectionHead label="Pilot" title="Join the pilot" intro="We’re looking for an Issuer and a budget operator to test how a certificate and its revocation affect a spending limit."/>
@@ -114,7 +126,6 @@ export default function Home(){return <>
   </div>
  </Section></Band>
 
- <EcosystemOrbit/>
 
  <LogoConcreteBand/>
 

@@ -13,8 +13,8 @@ export const SITE = {
   /** One-line essence for meta, social cards, Discord and judges (NOTE-0007). */
   essence:
     "Licensr assesses an AI agent on its stand against an accredited issuer's methodology. The issuer signs the Agent Certificate on Base, where any service can check it.",
-  /** Canonical origin. Unknown until the landing Vercel project exists: set it at deploy. */
-  url: '' as string,
+  /** Canonical origin (public domain). NEXT_PUBLIC_SITE_URL overrides it at build time. */
+  url: 'https://licensr.evallens.io' as string,
   locale: 'en',
   parentOrganization: { name: 'EvalLens', url: 'https://www.evallens.io/' },
 } as const;
@@ -150,7 +150,7 @@ export const pages: PageEntry[] = [
     route: '/pricing',
     title: 'Pricing | Licensr',
     description:
-      'Services verify certificates for free. The model for agent teams and issuers is proposed, and payment terms are not decided yet.',
+      'Certificate verification is free for services. Agent teams pay for assessments, and issuers earn a fee for each certificate they sign.',
     status: 'later',
     schemaType: 'WebPage',
     stub: {
@@ -187,7 +187,7 @@ export const pages: PageEntry[] = [
     stub: {
       h1: 'Docs.',
       body:
-        'The certification service writes three EAS record types on Base: Issuer Accreditation, Master Certificate and Agent Certificate. Two useful public endpoints: GET /certificates/{uid}/verify returns the status of the chain, and GET /manifests/{codeDigest} returns the published agent manifest. GET /holders/{address}/certificates lists the certificates of a presentation key. EAS holds the certificate records; Vercel Blob stores manifests and publication state. Until the public docs go up, the service README in the repository describes every route.',
+        'The certification service writes three EAS record types on Base: Issuer Accreditation, Master Certificate and Agent Certificate. Two useful public endpoints: GET /certificates/{uid}/verify returns the status of the chain, and GET /manifests/{codeDigest} returns the published agent manifest. GET /holders/{address}/certificates lists the certificates of a presentation key. EAS holds the certificate records; Vercel Blob stores manifests and publication state. The service README in the repository describes every route.',
       cta: { label: 'See schemas and endpoints', href: '/proof#contracts' },
       // /proof#contracts lists the schemas and the three public endpoints (content/pages/proof.md).
       secondary: { label: repoLink.label, href: repoLink.href, external: true },
@@ -205,7 +205,7 @@ export const pages: PageEntry[] = [
       h1: 'Trust.',
       body:
         'Every accreditation, Master Certificate and Agent Certificate lives as an EAS record on Base, and anyone can check it without asking us. Vercel Blob stores the published manifests and the publication state. Issuers sign with their own keys. A certificate covers behaviour under tested conditions only: it does not insure money and does not replace wallet limits.',
-      cta: { label: 'Read what a certificate does not cover', href: '/methodology#limits' },
+      cta: { label: 'What a certificate does not cover', href: '/methodology#limits' },
       secondary: { label: 'EvalLens trust and security', href: 'https://www.evallens.io/trust', external: true },
     },
   },
@@ -289,9 +289,6 @@ export const primaryNav: NavGroup[] = [
     title: 'Company',
     links: [
       { label: 'About', href: '/about' },
-      { label: 'Insights', href: '/insights' },
-      { label: 'Trust', href: '/trust' },
-      { label: 'FAQ', href: '/faq' },
       { label: 'Brand', href: '/brand' },
     ],
   },
@@ -308,10 +305,8 @@ export const contactLinks: NavLink[] = [
   { label: 'EvalLens company', href: contacts.company.href, external: true, rel: 'nofollow' },
 ];
 
+/* W24 (owner 06.12): FAQ, Docs, Trust and Insights stay reachable by URL but are not linked from the header or footer. */
 export const footerNav: NavGroup[] = primaryNav.map(group => {
-  if (group.title === 'Product') {
-    return { ...group, links: [...group.links, { label: 'Docs', href: '/docs' }] };
-  }
   if (group.title === 'Company') {
     return { ...group, links: [...group.links, { label: repoLink.label, href: repoLink.href }] };
   }
