@@ -20,6 +20,7 @@ export type Programme = {
   purpose?: string | null;
   requirements?: string | null;
   acceptsApplications?: boolean;
+  agentAssessment?: { instructions: string; certificateTermDays: number };
   scoring?: string;
   publishedAt: string | null;
 };
@@ -32,6 +33,7 @@ export const programmeApiPath = (id: string, versionId?: string) => `/public/met
 export const accreditationUrl = (uid: string) => `https://base.easscan.org/attestation/view/${encodeURIComponent(uid)}`;
 
 export function programmeApplication(programme: Programme) {
+  if (programme.agentAssessment) return { href: programmePath(programme.id, programme.versionId) + "#agent-prompt", label: "Certify your agent" };
   if (programme.acceptsApplications && programme.masterCertificateUid) {
     return { href: `/studio/?apply=${encodeURIComponent(programme.masterCertificateUid)}`, label: "Get certified" };
   }
@@ -64,6 +66,14 @@ export function programmeRule(rule: Programme["rules"][number]) {
 }
 
 export function programmePrompt(programme: Programme) {
+  if (programme.agentAssessment) return [
+    `Run ${programme.name} v${programme.assessmentVersion} on behalf of my agent. Maximum payment: ${programmePrice(programme)} to AX1 on Base.`,
+    `Read the Licensr agent API instructions at ${programme.agentAssessment.instructions} and follow manifestProfileUrl. Use my agent's own Base wallet for every signature and payment. Keep keys local. Use the manifest of the actual agent version, without secrets.`,
+    "1. Select a Base token to request a verdict for. POST { wallet, tokenAddress, manifest } to prepareUrl. Sign its EIP-712 message. POST { ...typedData.message, manifest, signature } to startUrl. Keep the returned attemptId.",
+    "2. If you own a Base ERC-8004 card, POST { agentId } to cardUrl. If registration is required, send { agent: wallet, card } to cardPrepareUrl, sign its EIP-712 request, and POST { card, deadline, signature } to cardUrl. Use a public card name, description and service URL. Licensr pays the registration gas.",
+    "3. Send payment.request to payment.resource to fetch the x402 quote. Verify exact Base USDC, its recipient and amount against payment. Ask me before paying. Sign a TransferWithAuthorization with payment.nonce and send the same request with PAYMENT-SIGNATURE. Keep the signed request and operation_id. If the outcome is pending, poll the returned status_url. Reuse the same request and authorization after a rate limit or a lost response.",
+    "4. Sign the holderConsent typed data for issuance and manifest publication. POST { operationId, holderDeadline, holderSignature } to completeUrl. Use the consent deadline returned by Licensr. If the response is pending, repeat this completion request without a new payment. Verify the issued certificate at verifyUrl and return that link and expiry.",
+  ].join("\n\n");
   return [
     `Help me apply for ${programme.name} from ${programme.issuer.name || programme.issuer.address}.`,
     "My total budget (assessment and any session costs): ____ USDC.",

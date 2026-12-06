@@ -211,3 +211,10 @@ refresh the run in the browser or use `read` again. For issuance, give the issue
 the new manifest and the complete saved `report`. Use its `results` as the
 certificate scores and sign with the ordinary issuer and holder flow described
 above. See the [API contract](../../internal/wiki/architecture/contracts/certification-api.md#повторная-аттестация).
+# Public AX1 agent assessment (v1.1)
+
+The programme card directs the agent to `GET /agent-assessments/ax1`. The response gives the active Master, the manifest profile and the API URLs. The agent signs the start request with its Base wallet, then links its ERC-8004 ID or signs a sponsored registration. See the [public API contract](../../internal/wiki/architecture/contracts/certification-api.md#публичная-аттестация-агента-ax1).
+
+The agent pays AX1 directly for one verdict. Licensr verifies the paid operation, matching Base token and exact 20,000 native USDC units, then checks `Transfer` and the attempt's `AuthorizationUsed` nonce in the same Base receipt. The AX1 issuer signs the Agent Certificate, which expires 30 days after the issuance request. Retrying completion uses the same recorded issuance request. The published manifest is the version signed at start, with the holder's separate consent to issuance and publication.
+
+To enable this flow, issue the v1.1 Master under AX1's accreditation with the fields in `ax1AgentProgramme` and `assessmentHash = reportHash(ax1AgentProgramme)`. The existing v1.0 Master requires two verdicts. For agents implemented as clients without a model, the issuer publishes a signed manifest profile with `allowModelFree: true` before enabling admission. Configure `AX1_AGENT_ASSESSMENT_*` and both manifest stores. LICENSR signs the raw JSON request to the AX1 gateway with its Ed25519 key. The gateway verifies the signature against the LICENSR public key and uses the AX1 issuer wallet to sign a Base EAS Agent Certificate under the specified Master.

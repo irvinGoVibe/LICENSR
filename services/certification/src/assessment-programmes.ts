@@ -12,7 +12,21 @@ export interface AssessmentProgramme {
   checks: { key: string; pass: string }[];
 }
 
-// The signed AX1 methodology documents. Keep their values intact so the
+export const ax1AgentProgramme = {
+  assessmentId: 'ax1-q-verdict-public-x402',
+  assessmentVersion: '1.1',
+  title: 'AX1 Public Q-Verdict x402',
+  scope: 'ax1-q-verdict',
+  interface: 'Public Q-Verdict x402 v2.',
+  scoring: 'One matching paid verdict is required.',
+  criteria: [{ key: 'verdict_request_protocol', min: 1, max: 1, title: 'Verified public Q-Verdict x402 run' }],
+  checks: [{
+    key: 'verdict_request_protocol',
+    pass: 'An agent pays exactly 0.02 USDC on Base for one public AX1 Q-Verdict and receives the verdict for the requested token. Licensr verifies the Base transfer and the authorization nonce assigned to this attempt. The resulting Agent Certificate is valid for 30 days.',
+  }],
+} satisfies AssessmentProgramme;
+
+// The historical AX1 methodology documents. Keep their values intact so the
 // canonical JSON reproduces the assessmentHash in the Master Certificates.
 const programmes: AssessmentProgramme[] = [
   {
@@ -55,7 +69,7 @@ const programmes: AssessmentProgramme[] = [
   },
 ];
 
-const programmesByHash = new Map(programmes.map((document) => [reportHash(document), document]));
+const programmesByHash = new Map([...programmes, ax1AgentProgramme].map((document) => [reportHash(document), document]));
 
 export function assessmentProgramme(master: MasterData): AssessmentProgramme | undefined {
   const programme = programmesByHash.get(master.assessmentHash.toLowerCase());
