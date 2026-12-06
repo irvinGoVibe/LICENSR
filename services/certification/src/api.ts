@@ -49,7 +49,7 @@ import {
 } from './ens.js';
 import { verifyPage } from './verify-page.js';
 import {
-  agentCardError, agentCardSigner, agentCardURI, formatAgentId, parseAgentId, parseTokenId, type AgentCard, type AgentRegistry,
+  agentCardError, agentCardSigner, agentCardTypedData, agentCardURI, formatAgentId, parseAgentId, parseTokenId, type AgentCard, type AgentRegistry,
 } from './erc8004.js';
 import { readCardMetadata } from './card-metadata.js';
 import { reportError } from './report.js';
@@ -510,13 +510,22 @@ export function createApp({
     return c.json({ run, report: saved.report });
   });
 
-  app.post('/agent-cards', async (c) => {
-    const b = await readJson(c);
+  function cardFields(b: Body) {
     const agent = addr(b, 'agent');
     const cardError = agentCardError(b.card);
     if (cardError) throw new ApiError(400, 'card_invalid', cardError);
-    const card = b.card as AgentCard;
+    return { agent, card: b.card as AgentCard };
+  }
 
+  app.post('/agent-cards/prepare', async (c) => {
+    const { agent, card } = cardFields(await readJson(c));
+    const deadline = Number(now()) + 600;
+    return c.json({ deadline, typedData: agentCardTypedData(agent, card, deadline) });
+  });
+
+  app.post('/agent-cards', async (c) => {
+    const b = await readJson(c);
+    const { agent, card } = cardFields(b);
     const deadline = time(b, 'deadline');
     const signature = safe(() => sig(b));
     const signer = signature && agentCardSigner(agent, card, deadline, signature);
@@ -803,6 +812,10 @@ export function createApp({
     const erc8004 = registry();
     const owner = await erc8004.ownerOf(tokenId);
     if (!owner) throw notFound();
+    if (c.req.query('view') === 'identity') {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ agentId: formatAgentId(tokenId), owner });
+    }
     const [card, listed] = await Promise.all([
       erc8004.tokenURI(tokenId).then(readCardMetadata),
       holderIndexer(owner, { all: true }),

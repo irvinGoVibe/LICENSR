@@ -166,6 +166,11 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
     );
     CREATE INDEX IF NOT EXISTS agent_submission_project ON agent_submission(project_id, created_at);
 
+    CREATE TABLE IF NOT EXISTS agent_card_intake (
+      applicant TEXT PRIMARY KEY,
+      agent_id TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS workflow_control_result (
       issuer_address TEXT NOT NULL REFERENCES issuer(address),
       template TEXT NOT NULL CHECK (template IN ('x402', 'bloxchain')),
@@ -206,6 +211,9 @@ export function openDatabase(dataDir = Bun.env.DATA_DIR ?? "data"): Database {
   addColumn(db, "listing", "public_title", "TEXT");
   addColumn(db, "listing", "purpose", "TEXT");
   addColumn(db, "listing", "requirements", "TEXT");
+  addColumn(db, "agent_submission", "agent_id", "TEXT");
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS agent_submission_identity
+    ON agent_submission(master_uid, applicant, agent_id, code_digest) WHERE agent_id IS NOT NULL`);
   db.exec(`
     INSERT INTO listing_publication (id, project_id, package_digest, title, summary, price_micros,
       purpose, requirements, issuer_name, published_at, updated_at)

@@ -7,6 +7,13 @@ package submission.
 cd services/issuer-workspace
 bun install --frozen-lockfile
 ADMIN_ADDRESSES=0xYourAdminEoa bun run start
+```
+
+For local checks, also install the sibling dependencies used by the integration tests.
+
+```sh
+bun --cwd ../agent-check install --frozen-lockfile
+npm ci --prefix ../certification
 bunx tsc --noEmit && bun test
 ```
 
@@ -450,6 +457,15 @@ With `?status=1`, the same `GET` returns `{ report, canRun }`. `WORKFLOW_CONTROL
 
 A wallet session can read `GET /studio/projects/dashboard` to list its projects, current methodology revisions, recorded Master Certificates and received agent applications. Projects retain their original template, package and issuer boundaries.
 
-An applicant opens `/studio/?apply=<Master UID>`. The signed-in wallet reads the assessment version with `GET /studio/projects/intake/:uid` and posts `{name, codeDigest}` to the same URL. Intake checks the recorded Master and accreditation state. Repeating the same application returns its existing receipt. The supplied digest identifies the applicant's claimed version and is not an assessment result.
+An applicant opens `/studio/?apply=<Master UID>` with a wallet session. `GET /studio/projects/intake/:uid` returns the assessment version and the wallet's card issuance state. Use the following `POST` routes under that intake URL:
+
+| Route suffix | Request | Result |
+| --- | --- | --- |
+| `/prepare-card` | `{card}` | EIP-712 data and `deadline` for the session wallet. |
+| `/issue-card` | `{card, deadline, signature}` | Confirmed `agentId`. `signature` is the hex signature from the session wallet. |
+| `/check-card` | `{agentId}` | Canonical `agentId` after the registry confirms that the session wallet owns the card. Accepts a Base token number or a full Agent ID. |
+| none | `{name, codeDigest, agentId}` | Application receipt. Intake rechecks ownership and the assessment state before saving the record. |
+
+The Studio uses `CERTIFICATION_API_URL` for card operations. A repeated confirmed registration returns the recorded Agent ID. If the outcome is unknown, Studio holds the request and lets the applicant continue using a confirmed existing card. Retrying the same application returns its receipt. The digest identifies the submitted version. The application appears in the issuer's inbox with its Agent ID and Master UID.
 
 `GET /studio/projects/:id/children/:uid` returns Agent Certificate attestations from Base EAS, filtered by the issued Master UID, signing issuer and Agent Certificate schema. Pass `?after=<next>` for another page. Indexer failures return 503. The read does not submit a transaction.
