@@ -1,10 +1,12 @@
 "use client";
 import {useEffect,useRef,useState,type CSSProperties} from "react";
-import {AnimatedMark,OrbitGlyph} from "./marks";
+import {AnimatedMark,OrbitGlyph,OrbitShape} from "./marks";
 
-// glyph: line glyph name for a role node. logo: partner logo; mono is any one-colour file (used as a CSS mask, filled with ink
-// or, on the active node, orange), color is the original-colour file shown on hover or keyboard focus (none: stays mono).
-export type OrbitNode={id:string;label:string;caption:string;glyph?:string;logo?:{mono:string;color?:string;ratio:number}};
+// shape: node outline (agents, issuers, services; partners default to a rounded tile). glyph: line glyph name for a role node.
+// logo: partner logo; mono is a one-colour file used as a CSS mask, filled with ink or, on the active node, orange (tonal: the
+// file's luminance is the mask, so a multi-tone logo keeps its layers), color is the original-colour file shown on hover or
+// keyboard focus (none: stays mono), label shows the name under a logo that has no lettering.
+export type OrbitNode={id:string;label:string;caption:string;shape?:string;glyph?:string;logo?:{mono:string;color?:string;ratio:number;tonal?:boolean;label?:boolean}};
 type Ring={id:string;name:string;rx:number;ry:number;angles:number[];nodes:OrbitNode[];period:number};
 
 // Diagram space matches the CSS aspect ratio of .sc-orbit__stage (1200 x 640).
@@ -19,7 +21,29 @@ const MAX_NODE_UNITS=104;
 // W15b: inner ring turns clockwise once in 70 s, outer ring counter-clockwise once in 105 s, linear. Transform only, one rAF loop.
 // W15c: paused only while the pointer is over a node or a node has keyboard focus (the diagram keeps turning under the pointer
 // elsewhere), while the section is off screen, on phones (list view) and with prefers-reduced-motion (static layout as before).
-// The centre mark (AnimatedMark) starts on the first entry into view and pauses with hover/focus on a node and off screen.
+// W23: the centre mark (AnimatedMark) plays the logo intro once the mark is in view, rests on the final mark, replays every
+// 10 s while in view (waits while a node is hovered or focused) and on click. Reduced motion and phones: the static mark.
+const INTRO_MS=3400,REPLAY_MS=10000,FADE_MS=320;
+function MarkIntro(){
+ const btn=useRef<HTMLButtonElement>(null);const replay=useRef<()=>void>(()=>{});
+ useEffect(()=>{const b=btn.current,svg=b?.querySelector<SVGSVGElement>(".am");if(!b||!svg)return;
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");let timer=0,visible=false,lastStart=-Infinity;
+  const start=()=>{svg.dataset.run="";void svg.getBoundingClientRect();svg.dataset.run="play";lastStart=performance.now();schedule(REPLAY_MS)};
+  const run=(fade:boolean)=>{clearTimeout(timer);if(reduced.matches){delete svg.dataset.run;return}
+   if(fade){svg.dataset.run="out";timer=window.setTimeout(start,FADE_MS)}else start()};
+  const schedule=(ms:number)=>{clearTimeout(timer);timer=window.setTimeout(()=>{if(!visible)return;
+   if(b.closest("[data-mark-paused]")){schedule(1500);return}run(true)},ms)};
+  const arm=()=>{if(reduced.matches){clearTimeout(timer);delete svg.dataset.run}else if(lastStart<0||svg.dataset.run===undefined){svg.dataset.run="armed"}};
+  arm();
+  const io=new IntersectionObserver(([e])=>{visible=e.isIntersecting;if(!visible){clearTimeout(timer);return}
+   if(reduced.matches)return;const since=performance.now()-lastStart;
+   if(since>=REPLAY_MS)run(lastStart>0&&svg.dataset.run!=="armed");else schedule(REPLAY_MS-since)},{threshold:.6});
+  io.observe(b);replay.current=()=>{if(!reduced.matches)run(lastStart>0)};
+  const onReduced=()=>{lastStart=-Infinity;arm();if(!reduced.matches&&visible)run(false)};reduced.addEventListener("change",onReduced);
+  return()=>{clearTimeout(timer);io.disconnect();reduced.removeEventListener("change",onReduced)};
+ },[]);
+ return <button type="button" className="sc-orbit__mark" ref={btn} aria-label="Licensr mark: replay the animation" onClick={()=>replay.current()}><AnimatedMark id="orbit-mark"/></button>;
+}
 export function OrbitDiagram({roles,stack}:{roles:OrbitNode[];stack:OrbitNode[]}){
  const rings:Ring[]=[{id:"roles",name:"Roles",rx:300,ry:150,angles:[205,330,92],nodes:roles,period:70},{id:"stack",name:"Built on",rx:540,ry:262,angles:[160,248,18,300],nodes:stack,period:-105}];
  const all=[...roles,...stack];const [active,setActive]=useState(all[0].id);const current=all.find(n=>n.id===active)??all[0];
@@ -48,14 +72,14 @@ export function OrbitDiagram({roles,stack}:{roles:OrbitNode[];stack:OrbitNode[]}
  return <div className="sc-orbit">
   <div className="sc-orbit__stage" ref={stage}>
    <svg className="sc-orbit__rings" viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">{rings.map(r=><ellipse key={r.id} cx={CX} cy={CY} rx={r.rx} ry={r.ry} transform={`rotate(${TILT*180/Math.PI} ${CX} ${CY})`} vectorEffect="non-scaling-stroke"/>)}</svg>
-   <AnimatedMark className="sc-orbit__mark" id="orbit-mark"/>
+   <MarkIntro/>
    {rings.map(r=><div className="sc-orbit__group" key={r.id}>
     <p className="sc-orbit__group-name" id={`orbit-${r.id}`}>{r.name}</p>
     <ul className="sc-orbit__list" aria-labelledby={`orbit-${r.id}`}>{r.nodes.map((n,i)=><li className="sc-orbit__item" key={n.id} style={place(r.rx,r.ry,r.angles[i]??i*90)} data-active={n.id===active||undefined}>
-     <button type="button" className="sc-orbit__node" data-node={n.id} aria-describedby={`orbit-cap-${n.id}`} onMouseEnter={()=>setActive(n.id)} onFocus={()=>setActive(n.id)} onClick={()=>setActive(n.id)}>{n.logo?<>
-      <span className="sc-orbit__logo" aria-hidden="true" style={{"--logo":`url(${n.logo.mono})`,"--logo-ratio":n.logo.ratio} as CSSProperties}/>
+     <button type="button" className="sc-orbit__node" data-node={n.id} data-shape={n.shape??"tile"} aria-describedby={`orbit-cap-${n.id}`} onMouseEnter={()=>setActive(n.id)} onFocus={()=>setActive(n.id)} onClick={()=>setActive(n.id)}><OrbitShape kind={n.shape??"tile"} className="sc-orbit__shape"/>{n.logo?<>
+      <span className="sc-orbit__logo" aria-hidden="true" data-tonal={n.logo.tonal||undefined} style={{"--logo":`url(${n.logo.mono})`,"--logo-ratio":n.logo.ratio} as CSSProperties}/>
       {n.logo.color&&<img className="sc-orbit__logo-color" src={n.logo.color} alt="" aria-hidden="true" width={Math.round(60*n.logo.ratio)} height={60} loading="lazy" decoding="async" style={{"--logo-ratio":n.logo.ratio} as CSSProperties}/>}
-      <span className="sr-only">{n.label}</span></>
+      {n.logo.label?<span className="sc-orbit__label" aria-hidden="true">{n.label}</span>:null}<span className="sr-only">{n.label}</span></>
      :<>{n.glyph&&<OrbitGlyph name={n.glyph} className="sc-orbit__glyph"/>}<span className="sc-orbit__label">{n.label}</span></>}</button>
      <span className="sc-orbit__item-caption" id={`orbit-cap-${n.id}`}>{n.caption}</span>
     </li>)}</ul>
